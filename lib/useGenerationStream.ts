@@ -3,6 +3,7 @@
 import { useCallback, useRef, useState } from "react";
 import type { DiagramResult } from "@/lib/generation/orchestrator";
 import type { DesignSpec } from "@/lib/schemas";
+import type { ConversationDetail, StoredVersion } from "@/lib/db/store";
 import type { DiagramType } from "@/lib/uml/types";
 
 export type CardState = {
@@ -26,11 +27,15 @@ export type StreamState = {
   model: string | null;
   cards: CardState[];
   done: { status: string; totalMs: number; timings: Record<string, number> } | null;
+  /** Non-fatal messages, e.g. "this chat couldn't be saved". */
+  notices: string[];
 };
 
 /** One prompt and everything generated for it. */
 export type Turn = {
   id: string;
+  /** Version number within the saved conversation (1, 2, ...); missing when not saved. */
+  versionNo?: number;
   prompt: string;
   types: DiagramType[];
   startedAt: number;
@@ -48,6 +53,7 @@ const emptyStream = (): StreamState => ({
   model: null,
   cards: [],
   done: null,
+  notices: [],
 });
 
 /** Applies one SSE event from /api/generate to a turn's stream state. */
@@ -78,6 +84,8 @@ function reduce(s: StreamState, event: string, data: any): StreamState {
       return card(data.id, { phase: "failed", result: data });
     case "error":
       return { ...s, error: data.message };
+    case "notice":
+      return { ...s, notices: [...s.notices, data.message] };
     case "done":
       return { ...finish(s, "Not generated because an earlier step failed."), done: data };
     default:
@@ -94,13 +102,23 @@ function finish(s: StreamState, reason: string): StreamState {
   };
 }
 
-/** A chat: a list of turns, each streamed from POST /api/generate. */
-export function useChat() {
+/** A chat: a list of turns, each streamed from POST /api/generate, optionally saved as a conversation. */
+export function useChat({ onSaved }: { onSaved?: (conversationId: string) => void } = {}) {
   const [turns, setTurns] = useState<Turn[]>([]);
+  const [conversationId, setConversationId] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
+  const conversationRef = useRef<string | null>(null);
+  const onSavedRef = useRef(onSaved);
+  onSavedRef.current = onSaved;
 
-  const update = (id: string, fn: (s: StreamState) => StreamState) =>
-    setTurns((ts) => ts.map((t) => (t.id === id ? { ...t, stream: fn(t.stream) } : t)));
+  const setConversation = (id: string | null) => {
+    conversationRef.current = id;
+    setConversationId(id);
+  };
+
+  const updateTurn = (id: string, fn: (t: Turn) => Turn) => setTurns((ts) => ts.map((t) => (t.id === id ? fn(t) : t)));
+  const update = (id: string, fn: (s: StreamState) => StreamState) => updateTurn(id, (t) => ({ ...t, stream: fn(t.stream) }));
 
   const send = useCallback(async (prompt: string, types: DiagramType[]) => {
     abortRef.current?.abort();
@@ -113,7 +131,7 @@ export function useChat() {
       const res = await fetch("/api/generate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt, diagram_types: types }),
+        body: JSON.stringify({ prompt, diagram_types: types, ...(conversationRef.current ? { conversation_id: conversationRef.current } : {}) }),
         signal: controller.signal,
       });
       if (!res.ok || !res.body) {
@@ -134,7 +152,16 @@ export function useChat() {
           buffer = buffer.slice(sep + 2);
           const event = /^event: (.*)$/m.exec(chunk)?.[1];
           const data = /^data: (.*)$/m.exec(chunk)?.[1];
-          if (event && data) update(id, (s) => reduce(s, event, JSON.parse(data)));
+          if (!event || !data) continue;
+          const parsed = JSON.parse(data);
+          if (event === "conversation") {
+            setConversation(parsed.conversationId);
+            updateTurn(id, (t) => ({ ...t, versionNo: parsed.versionNo }));
+            onSavedRef.current?.(parsed.conversationId);
+          } else {
+            update(id, (s) => reduce(s, event, parsed));
+            if (event === "done" && conversationRef.current) onSavedRef.current?.(conversationRef.current);
+          }
         }
       }
       update(id, (s) => (s.running ? finish(s, "The connection closed before this diagram finished.") : s));
@@ -152,8 +179,57 @@ export function useChat() {
   const reset = useCallback(() => {
     abortRef.current?.abort();
     setTurns([]);
+    setConversation(null);
+  }, []);
+
+  /** Opens a saved conversation. Returns false if it couldn't be loaded. */
+  const load = useCallback(async (conversationId: string): Promise<boolean> => {
+    abortRef.current?.abort();
+    setLoading(true);
+    try {
+      const res = await fetch(`/api/conversations/${conversationId}`);
+      if (!res.ok) return false;
+      const { conversation } = (await res.json()) as { conversation: ConversationDetail };
+      setTurns(conversation.versions.map(versionToTurn));
+      setConversation(conversation.id);
+      return true;
+    } catch {
+      return false;
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
   const running = turns.some((t) => t.stream.running);
-  return { turns, running, send, stop, reset };
+  return { turns, running, loading, conversationId, send, stop, reset, load };
+}
+
+/** Rebuilds a finished turn from a saved version, so old chats look exactly as they did. */
+function versionToTurn(v: StoredVersion): Turn {
+  const byType = new Map(v.diagrams.map((d) => [d.type, d]));
+  const interrupted = v.status === "running";
+  return {
+    id: v.id,
+    versionNo: v.versionNo,
+    prompt: v.prompt,
+    types: v.diagramTypes,
+    startedAt: new Date(v.createdAt).getTime(),
+    stream: {
+      running: false,
+      error: v.error ?? (interrupted && !v.diagrams.length ? "This generation was interrupted." : null),
+      spec: v.spec,
+      specMs: v.specMs,
+      specIssues: v.specIssues,
+      specFixed: v.specFixed,
+      specAutoAdded: v.specAutoAdded,
+      model: v.model,
+      notices: [],
+      done: v.totalMs != null ? { status: v.status, totalMs: v.totalMs, timings: v.timings ?? {} } : null,
+      cards: v.diagramTypes.map((type) => {
+        const d = byType.get(type);
+        if (!d) return { id: `${v.id}-${type}`, type, phase: "failed" as const, lastError: "Not saved: the generation was interrupted." };
+        return { id: d.id, type, phase: d.status === "failed" ? ("failed" as const) : ("done" as const), result: { ...d, attempts: [] } };
+      }),
+    },
+  };
 }

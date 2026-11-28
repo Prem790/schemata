@@ -1,27 +1,81 @@
 "use client";
 
-import { PanelLeft } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Loader2, PanelLeft } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { ConversationSummary } from "@/lib/db/store";
 import { useChat } from "@/lib/useGenerationStream";
 import type { DiagramType } from "@/lib/uml/types";
 import { AssistantMessage } from "./AssistantMessage";
 import { Composer } from "./Composer";
 import { EmptyState } from "./EmptyState";
 import { Sidebar } from "./Sidebar";
+import { SignIn, type SessionUser } from "./SignIn";
 import { UserMessage } from "./UserMessage";
 
-export type Health = { ok: boolean; plantuml: boolean; llmConfigured: boolean; model: string; maxDiagrams: number };
+export type Health = {
+  ok: boolean;
+  plantuml: boolean;
+  llmConfigured: boolean;
+  model: string;
+  maxDiagrams: number;
+  historyEnabled: boolean;
+  db: boolean;
+  sessionSecret: boolean;
+};
 
 const SIDEBAR_KEY = "uml-chat:sidebar";
 
+/** Keeps ?c=<conversation id> in the address bar, so a reload reopens the same chat. */
+function setUrlConversation(id: string | null) {
+  const url = new URL(window.location.href);
+  if (id) url.searchParams.set("c", id);
+  else url.searchParams.delete("c");
+  window.history.replaceState(null, "", url);
+}
+
 export function ChatApp() {
-  const { turns, running, send, stop, reset } = useChat();
+  const [session, setSession] = useState<{ user: SessionUser | null; historyEnabled: boolean } | null>(null);
+  const [conversations, setConversations] = useState<ConversationSummary[] | null>(null);
+  const [notFound, setNotFound] = useState(false);
+
+  const refreshList = useCallback(async () => {
+    try {
+      const res = await fetch("/api/conversations");
+      if (res.ok) setConversations((await res.json()).conversations);
+    } catch {}
+  }, []);
+
+  const { turns, running, loading, conversationId, send, stop, reset, load } = useChat({ onSaved: () => refreshList() });
   const [prompt, setPrompt] = useState("");
   const [types, setTypes] = useState<DiagramType[]>(["component", "sequence"]);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [health, setHealth] = useState<Health | null>(null);
   const threadRef = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
+
+  // Who is signed in; then their chats, and the chat named in the URL (if any).
+  useEffect(() => {
+    fetch("/api/session")
+      .then((r) => r.json())
+      .then((s) => setSession({ user: s.user ?? null, historyEnabled: !!s.historyEnabled }))
+      .catch(() => setSession({ user: null, historyEnabled: false }));
+    fetch("/api/health")
+      .then((r) => r.json())
+      .then(setHealth)
+      .catch(() => setHealth(null));
+  }, []);
+
+  useEffect(() => {
+    if (!session?.user) return;
+    refreshList();
+    const c = new URL(window.location.href).searchParams.get("c");
+    if (c) open(c);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session?.user?.id]);
+
+  useEffect(() => {
+    if (session?.user) setUrlConversation(conversationId);
+  }, [conversationId, session?.user]);
 
   // Remember whether the sidebar was open; start closed on small screens.
   useEffect(() => {
@@ -32,19 +86,12 @@ export function ChatApp() {
     setSidebarOpen(saved ? saved === "open" : window.innerWidth >= 768);
   }, []);
   const toggleSidebar = () =>
-    setSidebarOpen((open) => {
+    setSidebarOpen((o) => {
       try {
-        localStorage.setItem(SIDEBAR_KEY, open ? "closed" : "open");
+        localStorage.setItem(SIDEBAR_KEY, o ? "closed" : "open");
       } catch {}
-      return !open;
+      return !o;
     });
-
-  useEffect(() => {
-    fetch("/api/health")
-      .then((r) => r.json())
-      .then(setHealth)
-      .catch(() => setHealth(null));
-  }, []);
 
   // Follow new content while generating, unless the user has scrolled up to read.
   useEffect(() => {
@@ -56,8 +103,17 @@ export function ChatApp() {
     if (el) stickToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
   };
 
+  const open = async (id: string) => {
+    setNotFound(false);
+    stickToBottom.current = true;
+    if (!(await load(id))) {
+      setNotFound(true);
+      setUrlConversation(null);
+    }
+  };
   const submit = () => {
     stickToBottom.current = true;
+    setNotFound(false);
     send(prompt.trim(), types);
     setPrompt("");
   };
@@ -67,14 +123,43 @@ export function ChatApp() {
   };
   const newChat = () => {
     reset();
+    setNotFound(false);
     setPrompt("");
   };
+  const remove = async (id: string) => {
+    if (!window.confirm("Delete this chat?")) return;
+    const res = await fetch(`/api/conversations/${id}`, { method: "DELETE" });
+    if (res.ok) {
+      if (id === conversationId) newChat();
+      refreshList();
+    }
+  };
+  const signOut = async () => {
+    await fetch("/api/session", { method: "DELETE" });
+    newChat();
+    setConversations(null);
+    setSession((s) => (s ? { ...s, user: null } : s));
+  };
 
-  const title = turns[0]?.stream.spec?.title ?? (turns.length ? "Designing…" : "New chat");
+  const activeTitle = conversations?.find((c) => c.id === conversationId)?.title;
+  const title = activeTitle ?? turns[0]?.stream.spec?.title ?? (turns.length ? "Designing…" : "New chat");
+  const needsSignIn = session?.historyEnabled && !session.user;
 
   return (
     <div className="flex h-dvh overflow-hidden">
-      <Sidebar open={sidebarOpen} onClose={toggleSidebar} onNewChat={newChat} onPick={fillExample} health={health} />
+      <Sidebar
+        open={sidebarOpen}
+        onClose={toggleSidebar}
+        onNewChat={newChat}
+        health={health}
+        user={session?.user ?? null}
+        historyEnabled={session?.historyEnabled ?? false}
+        conversations={conversations}
+        activeId={conversationId}
+        onSelect={open}
+        onDelete={remove}
+        onSignOut={signOut}
+      />
 
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex h-12 shrink-0 items-center gap-2 border-b border-zinc-200/70 px-3 dark:border-zinc-800">
@@ -87,13 +172,20 @@ export function ChatApp() {
         </header>
 
         <div ref={threadRef} onScroll={onScroll} className="flex-1 overflow-y-auto">
-          {turns.length === 0 ? (
-            <EmptyState onPick={fillExample} />
+          {loading ? (
+            <div className="flex h-full items-center justify-center text-sm text-zinc-500">
+              <Loader2 size={16} className="mr-2 animate-spin" /> Opening chat…
+            </div>
+          ) : turns.length === 0 ? (
+            <>
+              {notFound && <p className="pt-6 text-center text-sm text-amber-600">That chat doesn't exist or was deleted.</p>}
+              <EmptyState onPick={fillExample} />
+            </>
           ) : (
             <div className="mx-auto w-full max-w-4xl space-y-8 px-4 py-8">
               {turns.map((t) => (
                 <div key={t.id} className="space-y-5">
-                  <UserMessage prompt={t.prompt} types={t.types} />
+                  <UserMessage prompt={t.prompt} types={t.types} versionNo={turns.length > 1 ? t.versionNo : undefined} />
                   <AssistantMessage turn={t} />
                 </div>
               ))}
@@ -112,6 +204,8 @@ export function ChatApp() {
           onStop={stop}
         />
       </div>
+
+      {needsSignIn && <SignIn onSignedIn={(user) => setSession({ user, historyEnabled: true })} />}
     </div>
   );
 }

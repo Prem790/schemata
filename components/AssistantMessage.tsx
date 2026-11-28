@@ -33,6 +33,12 @@ export function AssistantMessage({ turn }: { turn: Turn }) {
         </div>
       )}
 
+      {s.notices.map((n) => (
+        <p key={n} className="text-xs text-amber-700 dark:text-amber-500">
+          {n}
+        </p>
+      ))}
+
       {s.cards.length > 0 && <StatusLine cards={s.cards} running={s.running} />}
 
       {s.cards

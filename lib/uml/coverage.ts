@@ -38,9 +38,25 @@ export function requiredElements(type: DiagramType, spec: DesignSpec): string[] 
       const m = spec.stateMachines[0];
       return m ? uniq(m.states) : [];
     }
+    case "profile":
+      return profileStereotypes(spec);
     default:
       return [];
   }
+}
+
+const STEREOTYPE_NAMES: Record<string, string> = {
+  ui: "UI",
+  worker: "Worker",
+  scheduler: "Scheduler",
+  gateway: "Gateway",
+  library: "Library",
+};
+
+/** The stereotypes the other diagrams use for this design: one per special component kind, plus External. */
+export function profileStereotypes(spec: DesignSpec): string[] {
+  const kinds = [...new Set(spec.components.map((c) => c.kind))].filter((k) => STEREOTYPE_NAMES[k]);
+  return [...kinds.map((k) => STEREOTYPE_NAMES[k]), ...(spec.externalSystems.length ? ["External"] : [])];
 }
 
 const squash = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");

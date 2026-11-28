@@ -61,6 +61,10 @@ export function precheck(code: string, type: DiagramType): string | null {
     case "timing":
       if (!has(/\b(robust|concise|clock|binary)\b/)) return "A timing diagram needs lifelines declared with robust or concise.";
       break;
+    case "profile":
+      if (!has(/<<\s*metaclass\s*>>/i) || !has(/<<\s*stereotype\s*>>/i))
+        return "A profile diagram needs at least one <<metaclass>> and one <<stereotype>> class, joined by an <<extension>> link.";
+      break;
     default:
       break;
   }

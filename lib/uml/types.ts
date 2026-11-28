@@ -14,6 +14,7 @@ export const DIAGRAM_TYPES = [
   "communication",
   "interaction-overview",
   "timing",
+  "profile",
 ] as const;
 
 export type DiagramType = (typeof DIAGRAM_TYPES)[number];
@@ -50,6 +51,9 @@ const ALIASES: Record<string, DiagramType> = {
   "interaction-overview": "interaction-overview",
   interactionoverview: "interaction-overview",
   timing: "timing",
+  profile: "profile",
+  "uml-profile": "profile",
+  umlprofile: "profile",
 };
 
 export const DIAGRAM_LABELS: Record<DiagramType, string> = {
@@ -66,6 +70,7 @@ export const DIAGRAM_LABELS: Record<DiagramType, string> = {
   communication: "Communication",
   "interaction-overview": "Interaction overview",
   timing: "Timing",
+  profile: "Profile",
 };
 
 /** One-line hints for the diagram picker, grouped the way UML groups them. */
@@ -79,6 +84,7 @@ export const DIAGRAM_GROUPS: { name: string; types: { type: DiagramType; hint: s
       { type: "composite-structure", hint: "Internal parts and ports of the system" },
       { type: "deployment", hint: "Where each part runs" },
       { type: "package", hint: "Modules or layers and their dependencies" },
+      { type: "profile", hint: "Custom stereotypes the other diagrams use" },
     ],
   },
   {
@@ -273,4 +279,34 @@ deactivate OrderService
   timing: `UML timing diagram.
 - Declare lifelines: robust "Name" as R (multi-state), concise "Name" as C.
 - Time points: @0, @100, ... with "R is State" lines under each. Use realistic relative times (e.g. seconds or minutes) and show the states changing.`,
+  profile: `UML profile diagram: defines the custom stereotypes this system's diagrams use, and which UML element each extends.
+- One package marked as a profile: package "<System>Profile" <<profile>> { ... }.
+- Metaclasses are the standard UML elements being extended, written with a quoted name and an alias:
+  class "Component" as MComponent <<metaclass>>, class "Class" as MClass <<metaclass>>, class "Node" as MNode <<metaclass>>.
+- Each stereotype is a class marked <<stereotype>> with 1-3 tagged values that make sense for it (e.g. a worker's trigger, an external system's protocol):
+  class "Worker" as Worker <<stereotype>> { +trigger: String }.
+- Connect every stereotype to the metaclass it extends, metaclass first so it sits on top: MComponent <|-- Worker : <<extension>>.
+- Define exactly the stereotypes the design uses (ui, worker, scheduler, gateway, external, queue...), named in PascalCase. Do not list the system's components themselves.
+Example:
+@startuml
+title Online Shop - UML Profile
+package "ShopProfile" <<profile>> {
+  class "Component" as MComponent <<metaclass>>
+  class "Class" as MClass <<metaclass>>
+  class "UI" as UI <<stereotype>> {
+    +channel: String
+  }
+  class "Worker" as Worker <<stereotype>> {
+    +trigger: String
+    +retries: Integer
+  }
+  class "External" as External <<stereotype>> {
+    +provider: String
+    +protocol: String
+  }
+}
+MComponent <|-- UI : <<extension>>
+MComponent <|-- Worker : <<extension>>
+MClass <|-- External : <<extension>>
+@enduml`,
 };

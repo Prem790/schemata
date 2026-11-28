@@ -40,6 +40,12 @@ describe("runGeneration", () => {
     expect(spec?.event === "spec" && spec.data.issues).toEqual([]);
   });
 
+  it("generates a complete profile diagram from the mock design", async () => {
+    const result = await runGeneration(PROMPT, ["profile"], { llm: new MockProvider(), render: okRender, emit: () => {} });
+    expect(result.diagrams[0].status).toBe("ok");
+    expect(result.diagrams[0].missing).toEqual([]);
+  });
+
   it("repairs a syntax error using the renderer's message", async () => {
     let renders = 0;
     const render = async (): Promise<RenderResult> =>

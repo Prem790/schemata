@@ -12,6 +12,8 @@ const LAYOUT: Partial<Record<DiagramType, string[]>> = {
   package: ["skinparam linetype polyline", "skinparam nodesep 50", "skinparam ranksep 60"],
   class: ["skinparam nodesep 50", "skinparam ranksep 60"],
   usecase: ["skinparam nodesep 40", "skinparam ranksep 50"],
+  // Profiles are drawn with class syntax; hide the class "C" badges and empty compartments.
+  profile: ["skinparam nodesep 50", "skinparam ranksep 60", "hide circle", "hide empty members"],
 };
 
 const COMMON = ["skinparam shadowing false", "skinparam defaultFontSize 13"];

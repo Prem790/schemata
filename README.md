@@ -42,7 +42,7 @@ curl -N -X POST http://localhost:3000/api/generate \
   Unsupported names return `400` with the list of supported types.
 
 Supported types: class, object, component, composite structure, deployment, package, use case,
-activity, state, sequence, communication, interaction overview, timing.
+activity, state, sequence, communication, interaction overview, timing, profile (all 14 UML 2.5 types).
 
 ## How it works
 

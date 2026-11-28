@@ -77,6 +77,31 @@ export const MOCK_SPEC: DesignSpec = {
 };
 
 const DIAGRAMS: Record<string, string> = {
+  profile: `@startuml
+title SEBI Circular Compliance Monitor - UML Profile
+package "ComplianceProfile" <<profile>> {
+  class "Component" as MComponent <<metaclass>>
+  class "Class" as MClass <<metaclass>>
+  class "UI" as UI <<stereotype>> {
+    +audience: String
+  }
+  class "Worker" as Worker <<stereotype>> {
+    +trigger: String
+    +retries: Integer
+  }
+  class "Scheduler" as Scheduler <<stereotype>> {
+    +cron: String
+  }
+  class "External" as External <<stereotype>> {
+    +provider: String
+    +protocol: String
+  }
+}
+MComponent <|-- UI : <<extension>>
+MComponent <|-- Worker : <<extension>>
+MComponent <|-- Scheduler : <<extension>>
+MClass <|-- External : <<extension>>
+@enduml`,
   sequence: `@startuml
 title SEBI Circular Compliance Monitor - process a new circular
 actor ComplianceOfficer

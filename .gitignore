@@ -1,0 +1,19 @@
+node_modules/
+.next/
+out/
+dist/
+coverage/
+*.tsbuildinfo
+next-env.d.ts
+
+# secrets
+.env
+.env.local
+.env.*.local
+
+.DS_Store
+npm-debug.log*
+
+# local sync scratch
+.sync-update.tgz
+

@@ -44,6 +44,19 @@ curl -N -X POST http://localhost:3000/api/generate \
 Supported types: class, object, component, composite structure, deployment, package, use case,
 activity, state, sequence, communication, interaction overview, timing, profile (all 14 UML 2.5 types).
 
+## Users and saved chats
+
+With `DATABASE_URL` set (Postgres), every generation is saved. Tables are created automatically on first use.
+
+- **Users:** first visit asks for a name and email (no password); a cookie signed with `SESSION_SECRET` keeps
+  you signed in. API clients can send `"user_email"` instead.
+- **Conversations and versions:** each prompt in a chat is stored as a new, immutable version (v1, v2, …) with
+  its spec and every diagram (code, SVG, checks, repair attempts). Send `"conversation_id"` to continue a chat.
+- **Endpoints:** `GET/POST/DELETE /api/session`, `GET /api/conversations`, `GET/DELETE /api/conversations/:id`.
+- Without `DATABASE_URL` the app still generates diagrams; nothing is saved.
+
+Integration tests run against a real database when `TEST_DATABASE_URL` is set.
+
 ## How it works
 
 1. **Design spec first.** One LLM call turns the prompt into a structured spec (goals, actors, components,

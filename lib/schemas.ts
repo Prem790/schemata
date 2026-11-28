@@ -4,6 +4,10 @@ import { z } from "zod";
 export const GenerateRequest = z.object({
   prompt: z.string().trim().min(10, "Prompt is too short."),
   diagram_types: z.array(z.string().min(1)).min(1, "Choose at least one diagram type."),
+  /** Continue an existing conversation (the next prompt becomes a new version). */
+  conversation_id: z.string().uuid("conversation_id must be a UUID.").optional(),
+  /** For API clients without the browser session: identifies (and creates) the user. */
+  user_email: z.string().trim().email("user_email must be a valid email.").optional(),
 });
 export type GenerateRequest = z.infer<typeof GenerateRequest>;
 
@@ -104,3 +108,8 @@ export const DesignSpecJsonSchema = obj({
 });
 
 export const DiagramOutputJsonSchema = obj({ plantuml: str });
+
+export const SessionRequest = z.object({
+  email: z.string().trim().email("Enter a valid email."),
+  name: z.string().trim().max(80).optional(),
+});

@@ -57,6 +57,9 @@ export type GenerationEvent =
   | { event: "diagram_completed"; data: DiagramResult }
   | { event: "diagram_failed"; data: DiagramResult }
   | { event: "error"; data: { message: string } }
+  /** Sent by the API route, not the orchestrator: where this generation is saved (or why it isn't). */
+  | { event: "conversation"; data: { conversationId: string; versionId: string; versionNo: number } }
+  | { event: "notice"; data: { message: string } }
   | {
       event: "done";
       data: { status: "completed" | "partial" | "failed"; timings: Record<string, number>; totalMs: number };

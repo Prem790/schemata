@@ -1,68 +1,124 @@
 import { NextResponse } from "next/server";
 import { config } from "@/lib/config";
+import { dbEnabled } from "@/lib/db/pool";
+import * as store from "@/lib/db/store";
 import { type GenerationEvent, runGeneration } from "@/lib/generation/orchestrator";
+import { createRecorder } from "@/lib/generation/recorder";
+import { PROMPT_VERSION } from "@/lib/llm/prompts";
 import { getProvider } from "@/lib/llm/provider";
 import { GenerateRequest } from "@/lib/schemas";
+import { userIdFromRequest } from "@/lib/session";
 import { renderPlantUml } from "@/lib/uml/render";
-import { DIAGRAM_TYPES, normalizeDiagramTypes } from "@/lib/uml/types";
+import { DIAGRAM_TYPES, type DiagramType, normalizeDiagramTypes } from "@/lib/uml/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 120;
+export const maxDuration = 300;
 
-function badRequest(code: string, message: string) {
-  return NextResponse.json({ error: { code, message } }, { status: 400 });
+function error(status: number, code: string, message: string) {
+  return NextResponse.json({ error: { code, message } }, { status });
+}
+
+type SaveTarget = { conversationId: string; versionId: string; versionNo: number };
+
+/**
+ * Decides where this generation is saved. Returns a target, nothing (saving is off or there is no user),
+ * or an error response for a bad conversation_id. Database failures don't block generation; they come
+ * back as a notice and the diagrams are still produced.
+ */
+async function prepareSave(
+  req: Request,
+  body: GenerateRequest,
+  types: DiagramType[],
+): Promise<{ target?: SaveTarget; notice?: string; response?: Response }> {
+  if (!dbEnabled()) {
+    return body.conversation_id ? { response: error(400, "history_disabled", "Saving is off on this server (no DATABASE_URL).") } : {};
+  }
+  try {
+    let userId = userIdFromRequest(req);
+    if (!userId && body.user_email) userId = (await store.upsertUser(body.user_email)).id;
+    if (!userId) {
+      return body.conversation_id
+        ? { response: error(401, "not_signed_in", "Sign in, or send user_email, to continue a conversation.") }
+        : {};
+    }
+
+    let conversationId = body.conversation_id;
+    if (conversationId && !(await store.ownsConversation(userId, conversationId))) {
+      return { response: error(404, "conversation_not_found", "No such conversation for this user.") };
+    }
+    conversationId ??= await store.createConversation(userId, body.prompt.split("\n")[0].slice(0, 80));
+    const version = await store.createVersion(conversationId, body.prompt, types, PROMPT_VERSION);
+    return { target: { conversationId, versionId: version.id, versionNo: version.versionNo } };
+  } catch (err) {
+    console.error("[generate] could not prepare saving:", (err as Error).message);
+    return { notice: "This chat couldn't be saved (database unavailable). The diagrams are still generated." };
+  }
 }
 
 /**
  * POST /api/generate
- * Body: { "prompt": string, "diagram_types": string[] }  (the assignment's format)
+ * Body: { "prompt": string, "diagram_types": string[], "conversation_id"?: uuid, "user_email"?: string }
  * Streams Server-Sent Events by default; add ?stream=false to get one JSON response at the end.
+ * Signed-in users (or API clients sending user_email) get every generation saved as a new version.
  */
 export async function POST(req: Request) {
-  let body: unknown;
+  let raw: unknown;
   try {
-    body = await req.json();
+    raw = await req.json();
   } catch {
-    return badRequest("invalid_json", "Request body must be JSON.");
+    return error(400, "invalid_json", "Request body must be JSON.");
   }
-  const parsed = GenerateRequest.safeParse(body);
-  if (!parsed.success) return badRequest("invalid_request", parsed.error.issues.map((i) => i.message).join(" "));
+  const parsed = GenerateRequest.safeParse(raw);
+  if (!parsed.success) return error(400, "invalid_request", parsed.error.issues.map((i) => i.message).join(" "));
 
-  const { prompt, diagram_types } = parsed.data;
-  if (prompt.length > config.maxPromptChars) {
-    return badRequest("prompt_too_long", `Prompt must be at most ${config.maxPromptChars} characters.`);
+  const body = parsed.data;
+  if (body.prompt.length > config.maxPromptChars) {
+    return error(400, "prompt_too_long", `Prompt must be at most ${config.maxPromptChars} characters.`);
   }
-  const normalized = normalizeDiagramTypes(diagram_types);
+  const normalized = normalizeDiagramTypes(body.diagram_types);
   if (!normalized.ok) {
-    return badRequest(
+    return error(
+      400,
       "unsupported_diagram_type",
       `Unsupported diagram type(s): ${normalized.unknown.join(", ")}. Supported: ${DIAGRAM_TYPES.join(", ")}.`,
     );
   }
   if (normalized.types.length > config.maxDiagrams) {
-    return badRequest("too_many_diagrams", `At most ${config.maxDiagrams} diagram types per request.`);
+    return error(400, "too_many_diagrams", `At most ${config.maxDiagrams} diagram types per request.`);
   }
 
   let llm;
   try {
     llm = await getProvider();
   } catch (err) {
-    return NextResponse.json({ error: { code: "llm_not_configured", message: (err as Error).message } }, { status: 500 });
+    return error(500, "llm_not_configured", (err as Error).message);
   }
+
+  const save = await prepareSave(req, body, normalized.types);
+  if (save.response) return save.response;
+  const recorder = save.target ? createRecorder(save.target, llm.model) : null;
 
   const stream = new URL(req.url).searchParams.get("stream") !== "false";
 
   if (!stream) {
     const events: GenerationEvent[] = [];
-    const result = await runGeneration(prompt, normalized.types, {
+    const result = await runGeneration(body.prompt, normalized.types, {
       llm,
       render: renderPlantUml,
-      emit: (e) => events.push(e),
+      emit: (e) => {
+        events.push(e);
+        recorder?.record(e);
+      },
     });
+    await recorder?.flush();
     const done = events.find((e) => e.event === "done");
     return NextResponse.json({
       status: result.status,
+      conversation_id: save.target?.conversationId ?? null,
+      version_id: save.target?.versionId ?? null,
+      version_no: save.target?.versionNo ?? null,
+      notice: save.notice ?? null,
       spec: result.spec,
       diagrams: result.diagrams.map(({ attempts, ...d }) => d),
       timings: done?.event === "done" ? done.data : null,
@@ -73,19 +129,40 @@ export async function POST(req: Request) {
   const body$ = new ReadableStream<Uint8Array>({
     async start(controller) {
       let closed = false;
-      const emit = (e: GenerationEvent) => {
+      const send = (e: GenerationEvent) => {
         if (closed) return;
         try {
           controller.enqueue(encoder.encode(`event: ${e.event}\ndata: ${JSON.stringify(e.data)}\n\n`));
         } catch {
-          closed = true; // client went away; generation keeps running to completion
+          closed = true; // client went away; generation (and saving) keeps running to completion
         }
       };
+      const emit = (e: GenerationEvent) => {
+        recorder?.record(e);
+        // Hold "done" until everything is saved, so a reload right after shows the full chat.
+        if (e.event !== "done") send(e);
+      };
+
+      if (save.target) send({ event: "conversation", data: save.target });
+      if (save.notice) send({ event: "notice", data: { message: save.notice } });
+
+      let doneEvent: GenerationEvent | null = null;
       try {
-        await runGeneration(prompt, normalized.types, { llm, render: renderPlantUml, emit });
+        await runGeneration(body.prompt, normalized.types, {
+          llm,
+          render: renderPlantUml,
+          emit: (e) => {
+            if (e.event === "done") doneEvent = e;
+            emit(e);
+          },
+        });
       } catch (err) {
         emit({ event: "error", data: { message: (err as Error).message } });
       } finally {
+        if (recorder && !(await recorder.flush())) {
+          send({ event: "notice", data: { message: "Some of this chat couldn't be saved." } });
+        }
+        if (doneEvent) send(doneEvent);
         if (!closed) controller.close();
       }
     },

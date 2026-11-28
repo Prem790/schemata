@@ -2,7 +2,7 @@ import { config } from "@/lib/config";
 
 export type JsonRequest = {
   /** Which step this call is for; the mock provider uses it to pick a canned answer. */
-  purpose: "spec" | "diagram" | "repair";
+  purpose: "spec" | "diagram" | "repair" | "route";
   system: string;
   user: string;
   jsonSchema: unknown;

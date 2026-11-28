@@ -8,8 +8,13 @@ import {
   SPEC_SYSTEM,
   specFixPrompt,
   specUserPrompt,
+  SPEC_UPDATE_RULES,
+  ROUTE_SYSTEM,
+  routeUserPrompt,
+  specUpdatePrompt,
+  diagramUpdatePrompt,
 } from "@/lib/llm/prompts";
-import { DesignSpec, DesignSpecJsonSchema, DiagramOutput, DiagramOutputJsonSchema } from "@/lib/schemas";
+import { DesignSpec, DesignSpecJsonSchema, DiagramOutput, DiagramOutputJsonSchema, SpecUpdateOutput, SpecUpdateOutputJsonSchema } from "@/lib/schemas";
 import { lintComponentDiagram } from "@/lib/uml/componentLint";
 import { findMissing, requiredElements } from "@/lib/uml/coverage";
 import { applyLayout } from "@/lib/uml/layout";
@@ -17,6 +22,7 @@ import { cleanPlantUml, fixKnownSyntax, precheck } from "@/lib/uml/precheck";
 import type { RenderResult } from "@/lib/uml/render";
 import type { DiagramType } from "@/lib/uml/types";
 import { checkSpec, consolidateDatabases, ensureExistingSetup } from "./specCheck";
+import { type DiagramPlan, type ParentContext, appendChange, diffSpecs, isNewSystem, planDiagrams } from "./update";
 
 export type Attempt = {
   code: string;
@@ -44,11 +50,37 @@ export type DiagramResult = {
   latencyMs: number;
   tokensIn: number;
   tokensOut: number;
+  /** new: drawn from scratch; updated: the previous version's diagram, edited; reused: carried over unchanged. */
+  mode: "new" | "updated" | "reused";
+  /** For updated/reused diagrams: the diagram in the previous version this one came from. */
+  sourceDiagramId: string | null;
 };
 
 export type GenerationEvent =
-  | { event: "started"; data: { requestId: string; diagrams: { id: string; type: DiagramType }[]; model: string } }
-  | { event: "spec"; data: { spec: DesignSpec; ms: number; issues: string[]; fixed: boolean; autoAdded: string[] } }
+  | {
+      event: "started";
+      data: { requestId: string; diagrams: { id: string; type: DiagramType }[]; model: string; parentVersionNo: number | null };
+    }
+  | {
+      event: "spec";
+      data: {
+        spec: DesignSpec;
+        ms: number;
+        issues: string[];
+        fixed: boolean;
+        autoAdded: string[];
+        /** For updates: what changed compared with the previous version, and how each diagram is handled. */
+        changes: string[];
+        plan: { type: DiagramType; mode: "new" | "update" | "reuse"; reason?: string }[];
+        /** new: first design; update: edited the previous version; new_system: unrelated request, designed from scratch. */
+        relation: "new" | "update" | "new_system";
+        /** The design line this version belongs to, the version it was built on, and its full request history. */
+        lineNo: number;
+        parentVersionNo: number | null;
+        parentVersionId: string | null;
+        effectivePrompt: string;
+      };
+    }
   | { event: "diagram_started"; data: { id: string; type: DiagramType } }
   | {
       event: "diagram_repairing";
@@ -82,11 +114,33 @@ export async function runGeneration(
   prompt: string,
   types: DiagramType[],
   deps: Deps,
-): Promise<{ status: "completed" | "partial" | "failed"; spec: DesignSpec | null; diagrams: DiagramResult[] }> {
+  context?: ParentContext | ParentContext[] | null,
+): Promise<{ status: "completed" | "partial" | "failed"; spec: DesignSpec | null; diagrams: DiagramResult[]; changes: string[] }> {
   const started = Date.now();
   const requestId = crypto.randomUUID();
   const ids = types.map((type) => ({ id: crypto.randomUUID(), type }));
-  deps.emit({ event: "started", data: { requestId, diagrams: ids, model: deps.llm.model } });
+  // The chat's design lines; the most recently worked-on one is the default starting point.
+  const lines = (Array.isArray(context) ? context : context ? [context] : []).slice().sort((a, b) => a.lineNo - b.lineNo);
+  const latest = lines.reduce<ParentContext | null>((m, l) => (!m || l.versionNo > m.versionNo ? l : m), null);
+  const nextLine = lines.reduce((m, l) => Math.max(m, l.lineNo), 0) + 1;
+  deps.emit({ event: "started", data: { requestId, diagrams: ids, model: deps.llm.model, parentVersionNo: latest?.versionNo ?? null } });
+
+  let parent: ParentContext | null = latest;
+  let relation: "new" | "update" | "new_system" = parent ? "update" : "new";
+  // Several designs in this chat: work out which one the message is about (or whether it's another system).
+  if (lines.length > 1) {
+    const target = await routeToLine(lines, prompt, deps);
+    if (target === 0) {
+      parent = null;
+      relation = "new_system";
+    } else {
+      parent = lines.find((l) => l.lineNo === target) ?? latest;
+    }
+  }
+  let lineNo = parent ? parent.lineNo : relation === "new_system" ? nextLine : 1;
+  // For an update, checks and prompts see the original request plus every change so far.
+  let history = parent ? appendChange(parent.effectivePrompt, prompt) : prompt;
+  let specSystem = parent ? SPEC_SYSTEM + SPEC_UPDATE_RULES : SPEC_SYSTEM;
 
   const specStarted = Date.now();
   let spec: DesignSpec;
@@ -94,20 +148,33 @@ export async function runGeneration(
   let fixed = false;
   let autoAdded: string[] = [];
   try {
-    spec = await buildSpec(prompt, deps);
-    issues = checkSpec(spec, prompt);
+    if (parent) {
+      const out = await updateSpec(parent, prompt, deps);
+      spec = out.spec;
+      if (isNewSystem(out.relation, parent.spec, spec)) {
+        // An unrelated system in the same chat: design it on its own, as if it were the first message.
+        relation = "new_system";
+        parent = null;
+        lineNo = nextLine;
+        history = prompt;
+        specSystem = SPEC_SYSTEM;
+      }
+    } else {
+      spec = await buildSpec(prompt, deps);
+    }
+    issues = checkSpec(spec, history);
     if (issues.length > 0) {
       try {
         const res = await deps.llm.generateJson({
           purpose: "spec",
-          system: SPEC_SYSTEM,
-          user: specFixPrompt(prompt, spec, issues),
+          system: specSystem,
+          user: specFixPrompt(history, spec, issues),
           jsonSchema: DesignSpecJsonSchema,
           temperature: 0.2,
           thinking: "low",
         });
         const candidate = DesignSpec.parse(res.data);
-        const remaining = checkSpec(candidate, prompt);
+        const remaining = checkSpec(candidate, history);
         if (remaining.length < issues.length) {
           spec = candidate;
           issues = remaining;
@@ -119,13 +186,13 @@ export async function runGeneration(
     }
     // Safety net: never draw a gap analysis with nothing to compare against.
     // Deterministic clean-ups: never draw a gap analysis with nothing to compare against, and keep one main database.
-    for (const step of [(s: DesignSpec) => ensureExistingSetup(s, prompt), consolidateDatabases]) {
+    for (const step of [(s: DesignSpec) => ensureExistingSetup(s, history), consolidateDatabases]) {
       const patch = step(spec);
       spec = patch.spec;
       autoAdded.push(...patch.notes);
     }
     if (autoAdded.length) {
-      issues = checkSpec(spec, prompt);
+      issues = checkSpec(spec, history);
       fixed = true;
     }
   } catch (err) {
@@ -134,12 +201,37 @@ export async function runGeneration(
       event: "done",
       data: { status: "failed", timings: { spec: Date.now() - specStarted }, totalMs: Date.now() - started },
     });
-    return { status: "failed", spec: null, diagrams: [] };
+    return { status: "failed", spec: null, diagrams: [], changes: [] };
   }
   const specMs = Date.now() - specStarted;
-  deps.emit({ event: "spec", data: { spec, ms: specMs, issues, fixed, autoAdded } });
+  const changes = parent ? diffSpecs(parent.spec, spec) : [];
+  const plans: DiagramPlan[] = parent ? planDiagrams(types, parent, spec, prompt) : types.map((type) => ({ type, mode: "new" as const }));
+  deps.emit({
+    event: "spec",
+    data: {
+      spec,
+      ms: specMs,
+      issues,
+      fixed,
+      autoAdded,
+      changes,
+      plan: plans.map((p) => ({ type: p.type, mode: p.mode, ...(p.mode === "update" ? { reason: p.reason } : {}) })),
+      relation,
+      lineNo,
+      parentVersionNo: parent?.versionNo ?? null,
+      parentVersionId: parent?.versionId ?? null,
+      effectivePrompt: history,
+    },
+  });
 
-  const settled = await Promise.allSettled(ids.map(({ id, type }) => generateDiagram(id, type, prompt, spec, deps)));
+  const settled = await Promise.allSettled(
+    ids.map(({ id, type }, i) => {
+      const plan = plans[i];
+      if (plan.mode === "reuse") return Promise.resolve(reuseDiagram(id, plan.source, spec, deps));
+      const base = plan.mode === "update" ? { previous: plan.source.plantuml!, sourceId: plan.source.id, change: prompt, changes } : undefined;
+      return generateDiagram(id, type, history, spec, deps, base);
+    }),
+  );
   const diagrams = settled.map((s, i) =>
     s.status === "fulfilled"
       ? s.value
@@ -151,7 +243,67 @@ export async function runGeneration(
   const timings: Record<string, number> = { spec: specMs };
   for (const d of diagrams) timings[d.type] = d.latencyMs;
   deps.emit({ event: "done", data: { status, timings, totalMs: Date.now() - started } });
-  return { status, spec, diagrams };
+  return { status, spec, diagrams, changes };
+}
+
+/** Which design line a follow-up refers to (0 = a different system). Falls back to the latest line on any failure. */
+async function routeToLine(lines: ParentContext[], message: string, deps: Deps): Promise<number> {
+  const latest = lines.reduce((m, l) => (l.versionNo > m.versionNo ? l : m));
+  try {
+    const res = await deps.llm.generateJson({
+      purpose: "route",
+      system: ROUTE_SYSTEM,
+      user: routeUserPrompt(
+        lines.map((l) => ({ lineNo: l.lineNo, versionNo: l.versionNo, title: l.spec.title, summary: l.spec.summary })),
+        message,
+      ),
+      jsonSchema: { type: "object", properties: { design: { type: "integer" } }, required: ["design"] },
+      temperature: 0,
+      thinking: "none",
+    });
+    const n = Number((res.data as { design?: unknown }).design);
+    return n === 0 || lines.some((l) => l.lineNo === n) ? n : latest.lineNo;
+  } catch {
+    return latest.lineNo;
+  }
+}
+
+async function updateSpec(parent: ParentContext, change: string, deps: Deps): Promise<SpecUpdateOutput> {
+  const res = await deps.llm.generateJson({
+    purpose: "spec",
+    system: SPEC_SYSTEM + SPEC_UPDATE_RULES,
+    user: specUpdatePrompt(parent.effectivePrompt, parent.spec, change),
+    jsonSchema: SpecUpdateOutputJsonSchema,
+    temperature: 0.2,
+    thinking: "low",
+  });
+  const wrapped = SpecUpdateOutput.safeParse(res.data);
+  // Tolerate a bare spec (no wrapper): treat it as an update and let the overlap check decide.
+  return wrapped.success ? wrapped.data : { relation: "update", spec: DesignSpec.parse(res.data) };
+}
+
+/** Carries a diagram over from the previous version unchanged (its part of the design didn't change). */
+function reuseDiagram(id: string, source: ParentContext["diagrams"][number], spec: DesignSpec, deps: Deps): DiagramResult {
+  const result: DiagramResult = {
+    id,
+    type: source.type,
+    status: source.status === "repaired" ? "ok" : source.status,
+    plantuml: source.plantuml,
+    svg: source.svg,
+    error: null,
+    required: requiredElements(source.type, spec),
+    missing: source.missing,
+    issues: source.issues,
+    repairs: 0,
+    attempts: [],
+    latencyMs: 0,
+    tokensIn: 0,
+    tokensOut: 0,
+    mode: "reused",
+    sourceDiagramId: source.id,
+  };
+  deps.emit({ event: "diagram_completed", data: result });
+  return result;
 }
 
 async function buildSpec(prompt: string, deps: Deps): Promise<DesignSpec> {
@@ -172,6 +324,7 @@ async function generateDiagram(
   prompt: string,
   spec: DesignSpec,
   deps: Deps,
+  base?: { previous: string; sourceId: string; change: string; changes: string[] },
 ): Promise<DiagramResult> {
   const started = Date.now();
   deps.emit({ event: "diagram_started", data: { id, type } });
@@ -198,6 +351,8 @@ async function generateDiagram(
       latencyMs: Date.now() - started,
       tokensIn,
       tokensOut,
+      mode: base ? "updated" : "new",
+      sourceDiagramId: base?.sourceId ?? null,
     };
     deps.emit({ event: partial.status === "failed" ? "diagram_failed" : "diagram_completed", data: result });
     return result;
@@ -231,7 +386,12 @@ async function generateDiagram(
 
   let code: string;
   try {
-    code = await ask("diagram", diagramUserPrompt(prompt, spec, required));
+    code = await ask(
+      "diagram",
+      base
+        ? diagramUpdatePrompt(prompt, spec, required, base.previous, base.change, base.changes)
+        : diagramUserPrompt(prompt, spec, required),
+    );
   } catch (err) {
     attempts.push({ code: "", error: (err as Error).message, stage: "llm" });
     return finish({ status: "failed", plantuml: null, svg: null, error: (err as Error).message, missing: required });
@@ -323,5 +483,7 @@ function failedResult(id: string, type: DiagramType, message: string): DiagramRe
     latencyMs: 0,
     tokensIn: 0,
     tokensOut: 0,
+    mode: "new",
+    sourceDiagramId: null,
   };
 }

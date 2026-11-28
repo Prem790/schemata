@@ -109,6 +109,17 @@ export const DesignSpecJsonSchema = obj({
 
 export const DiagramOutputJsonSchema = obj({ plantuml: str });
 
+/** Answer to an update request: is it a change to this system, or a different system? Plus the resulting spec. */
+export const SpecUpdateOutput = z.object({
+  relation: z.enum(["update", "new_system"]),
+  spec: DesignSpec,
+});
+export type SpecUpdateOutput = z.infer<typeof SpecUpdateOutput>;
+export const SpecUpdateOutputJsonSchema = obj({
+  relation: { type: "string", enum: ["update", "new_system"] },
+  spec: DesignSpecJsonSchema,
+});
+
 export const SessionRequest = z.object({
   email: z.string().trim().email("Enter a valid email."),
   name: z.string().trim().max(80).optional(),

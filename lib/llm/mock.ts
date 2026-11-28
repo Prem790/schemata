@@ -165,7 +165,29 @@ export class MockProvider implements LlmProvider {
 
   async generateJson(req: JsonRequest): Promise<JsonResponse> {
     await new Promise((r) => setTimeout(r, 200 + Math.floor(Math.random() * 300)));
-    if (req.purpose === "spec") return { data: MOCK_SPEC, tokensIn: 0, tokensOut: 0, ms: 300 };
+    if (req.purpose === "route") {
+      // Pick the design whose title shares a word with the message; otherwise the most recent one.
+      const lines = [...req.user.matchAll(/^(\d+)\. (.+?) \(latest v(\d+)\)/gm)].map((m) => ({ n: +m[1], title: m[2], v: +m[3] }));
+      const message = (/New message:\s*"""\s*([\s\S]*?)\s*"""/.exec(req.user)?.[1] ?? "").toLowerCase();
+      const hit = lines.find((l) => l.title.toLowerCase().split(/\W+/).some((w) => w.length > 3 && message.includes(w)));
+      const latest = lines.sort((a, b) => b.v - a.v)[0];
+      return { data: { design: (hit ?? latest)?.n ?? 0 }, tokensIn: 0, tokensOut: 0, ms: 100 };
+    }
+    if (req.purpose === "spec") {
+      // A fix request returns the spec it was given (a real model would correct it; the mock keeps it).
+      const previous = /Previous spec:\n([\s\S]*?)\n\nReturn the corrected/.exec(req.user)?.[1];
+      if (previous) return { data: JSON.parse(previous), tokensIn: 0, tokensOut: 0, ms: 300 };
+      // An update request (case 2) adds the change as a new goal, so the mock shows "what changed".
+      const change = /Requested change:\s*"""\s*([\s\S]*?)\s*"""/.exec(req.user)?.[1];
+      if (change) {
+        // Start from the current design in the prompt, like a real model editing it.
+        const current = /Current design spec \(JSON\):\n([\s\S]*?)\n\nRequested change/.exec(req.user)?.[1];
+        const spec: DesignSpec = current ? JSON.parse(current) : structuredClone(MOCK_SPEC);
+        spec.goals.push({ id: `G${spec.goals.length + 1}`, description: change.slice(0, 120), coveredBy: ["ComplianceDashboard"] });
+        return { data: { relation: "update", spec }, tokensIn: 0, tokensOut: 0, ms: 300 };
+      }
+      return { data: MOCK_SPEC, tokensIn: 0, tokensOut: 0, ms: 300 };
+    }
     const type = req.diagramType ?? "sequence";
     const plantuml =
       DIAGRAMS[type] ?? `@startuml\ntitle ${type} (mock)\n[CircularFetcher] --> [ClauseParser]\n@enduml`;

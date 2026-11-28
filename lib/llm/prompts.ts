@@ -114,3 +114,92 @@ ${JSON.stringify(spec, null, 2)}
 Fix every problem listed, keep everything else that is correct, and do not add skinparam lines.
 Return JSON {"plantuml": "<code>"}.`;
 }
+
+// ---- Updating an existing design (case 2) ----
+
+export const SPEC_UPDATE_RULES = `
+First decide "relation":
+- "update" if the request changes, extends, removes or corrects something in THIS system (including requests
+  about how one of its diagrams is drawn).
+- "new_system" if it describes a different, unrelated system (e.g. a hotel booking app after an EV charging
+  platform). Then ignore the current spec and design the new system from scratch with the rules above.
+For "update", you are UPDATING an existing design, not starting over.
+- Apply the requested change to the current spec and return the complete updated spec.
+- Keep every element, name, flow and assumption the change does not affect exactly as it is (same spelling,
+  same order). Do not rename or "improve" untouched parts.
+- Add, remove or modify only what the change needs, and keep the spec consistent: goals and coveredBy,
+  interactions (every component still appears in one), deployment hosts, data stores and entities.
+- If the change is only about how one diagram is drawn (not about the system itself), return the spec unchanged.`;
+
+export function specUpdatePrompt(history: string, spec: DesignSpec, change: string): string {
+  return `Original request and earlier changes:
+"""
+${history}
+"""
+
+Current design spec (JSON):
+${JSON.stringify(spec, null, 2)}
+
+Requested change:
+"""
+${change}
+"""
+
+Return JSON {"relation": "update" | "new_system", "spec": <the full updated spec, or the new system's spec>}.`;
+}
+
+export function diagramUpdatePrompt(
+  history: string,
+  spec: DesignSpec,
+  required: string[],
+  previous: string,
+  change: string,
+  changes: string[],
+): string {
+  const checklist = required.length ? `\n\nThe diagram MUST include every one of these elements (same names): ${required.join(", ")}.` : "";
+  const diff = changes.length ? `\n\nWhat changed in the design:\n${changes.map((c) => `- ${c}`).join("\n")}` : "";
+  return `You are updating an existing diagram after a change request.
+
+Requested change:
+"""
+${change}
+"""${diff}
+
+Current diagram:
+${previous}
+
+Updated design spec (JSON):
+${JSON.stringify(spec, null, 2)}
+
+Full request history:
+"""
+${history}
+"""${checklist}
+
+Edit the current diagram so it reflects the updated design and the requested change:
+- Show EVERY part of the requested change that this diagram type can express: new elements and participants,
+  removed ones gone, new links, a loop for periodic messages, new states and transitions. A change that is only
+  half drawn is wrong.
+- Keep everything that is still correct exactly as it is (names, order, layout hints) so the diagram stays familiar.
+- Do not add skinparam lines.
+Return JSON {"plantuml": "<the complete updated diagram>"}.`;
+}
+
+// ---- Several designs in one chat: which one does a follow-up refer to? ----
+
+export const ROUTE_SYSTEM = `A chat contains several separate system designs. Decide which design the user's new message
+is about. Answer with that design's number. Answer 0 only if the message describes a different system that is
+none of them. A short change request ("add idle fees", "also support refunds") belongs to the design whose
+domain it fits. Return only JSON.`;
+
+export function routeUserPrompt(lines: { lineNo: number; versionNo: number; title: string; summary: string }[], message: string): string {
+  return `Designs in this chat:
+${lines.map((l) => `${l.lineNo}. ${l.title} (latest v${l.versionNo}): ${l.summary}`).join("\n")}
+
+New message:
+"""
+${message}
+"""
+
+Return JSON {"design": <number of the design this message is about, or 0 for a different system>}.`;
+}

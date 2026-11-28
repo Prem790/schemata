@@ -38,6 +38,17 @@ export const config = {
   get llmTimeoutMs(): number {
     return int("LLM_TIMEOUT_MS", 45_000);
   },
+  /** Postgres connection string. When empty, nothing is saved (generation still works). */
+  get databaseUrl(): string | undefined {
+    return process.env.DATABASE_URL || undefined;
+  },
+  /** Signs the session cookie. Required in production; a fixed dev value is used locally. */
+  get sessionSecret(): string {
+    const s = process.env.SESSION_SECRET;
+    if (s && s.length >= 16) return s;
+    if (process.env.NODE_ENV === "production") throw new Error("SESSION_SECRET must be set (at least 16 characters).");
+    return "dev-only-session-secret-change-me";
+  },
   get renderTimeoutMs(): number {
     return int("RENDER_TIMEOUT_MS", 10_000);
   },

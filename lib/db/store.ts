@@ -1,0 +1,193 @@
+import type { DiagramResult } from "@/lib/generation/orchestrator";
+import type { DesignSpec } from "@/lib/schemas";
+import type { DiagramType } from "@/lib/uml/types";
+import { db } from "./pool";
+
+// All SQL lives here. Every query is parameterised; user-supplied values never go into SQL text.
+
+export type User = { id: string; email: string; name: string | null };
+export type ConversationSummary = { id: string; title: string; updatedAt: string; versions: number };
+export type StoredVersion = {
+  id: string;
+  versionNo: number;
+  prompt: string;
+  diagramTypes: DiagramType[];
+  status: "running" | "completed" | "partial" | "failed";
+  spec: DesignSpec | null;
+  specIssues: string[];
+  specAutoAdded: string[];
+  specFixed: boolean;
+  specMs: number | null;
+  model: string | null;
+  timings: Record<string, number> | null;
+  totalMs: number | null;
+  error: string | null;
+  createdAt: string;
+  diagrams: Omit<DiagramResult, "attempts">[];
+};
+export type ConversationDetail = { id: string; title: string; createdAt: string; versions: StoredVersion[] };
+
+// ---- users ----
+
+export async function upsertUser(email: string, name?: string | null): Promise<User> {
+  const { rows } = await (await db()).query<User>(
+    `INSERT INTO users (email, name) VALUES (lower($1), $2)
+     ON CONFLICT (email) DO UPDATE SET name = COALESCE(EXCLUDED.name, users.name)
+     RETURNING id, email, name`,
+    [email.trim(), name?.trim() || null],
+  );
+  return rows[0];
+}
+
+export async function getUser(id: string): Promise<User | null> {
+  const { rows } = await (await db()).query<User>("SELECT id, email, name FROM users WHERE id = $1", [id]);
+  return rows[0] ?? null;
+}
+
+// ---- conversations ----
+
+export async function createConversation(userId: string, title: string): Promise<string> {
+  const { rows } = await (await db()).query<{ id: string }>(
+    "INSERT INTO conversations (user_id, title) VALUES ($1, $2) RETURNING id",
+    [userId, title.slice(0, 120)],
+  );
+  return rows[0].id;
+}
+
+/** True when the conversation exists, isn't deleted, and belongs to this user. */
+export async function ownsConversation(userId: string, conversationId: string): Promise<boolean> {
+  const { rowCount } = await (await db()).query(
+    "SELECT 1 FROM conversations WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL",
+    [conversationId, userId],
+  );
+  return rowCount === 1;
+}
+
+export async function listConversations(userId: string, limit = 50): Promise<ConversationSummary[]> {
+  const { rows } = await (await db()).query<ConversationSummary>(
+    `SELECT c.id, c.title, c.updated_at AS "updatedAt", count(v.id)::int AS versions
+       FROM conversations c LEFT JOIN versions v ON v.conversation_id = c.id
+      WHERE c.user_id = $1 AND c.deleted_at IS NULL
+      GROUP BY c.id
+      ORDER BY c.updated_at DESC
+      LIMIT $2`,
+    [userId, limit],
+  );
+  return rows;
+}
+
+export async function deleteConversation(userId: string, conversationId: string): Promise<boolean> {
+  const { rowCount } = await (await db()).query(
+    "UPDATE conversations SET deleted_at = now() WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL",
+    [conversationId, userId],
+  );
+  return rowCount === 1;
+}
+
+export async function getConversation(userId: string, conversationId: string): Promise<ConversationDetail | null> {
+  const pool = await db();
+  const conv = await pool.query<{ id: string; title: string; createdAt: string }>(
+    `SELECT id, title, created_at AS "createdAt" FROM conversations WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL`,
+    [conversationId, userId],
+  );
+  if (!conv.rows[0]) return null;
+
+  const versions = await pool.query(
+    `SELECT id, version_no AS "versionNo", prompt, diagram_types AS "diagramTypes", status, spec,
+            spec_issues AS "specIssues", spec_auto_added AS "specAutoAdded", spec_fixed AS "specFixed",
+            spec_ms AS "specMs", model, timings, total_ms AS "totalMs", error, created_at AS "createdAt"
+       FROM versions WHERE conversation_id = $1 ORDER BY version_no`,
+    [conversationId],
+  );
+  const diagrams = await pool.query(
+    `SELECT d.id, d.version_id AS "versionId", d.type, d.status, d.plantuml, d.svg, d.error, d.required, d.missing,
+            d.issues, d.repairs, d.latency_ms AS "latencyMs", d.tokens_in AS "tokensIn", d.tokens_out AS "tokensOut"
+       FROM diagrams d JOIN versions v ON v.id = d.version_id
+      WHERE v.conversation_id = $1`,
+    [conversationId],
+  );
+
+  const byVersion = new Map<string, StoredVersion["diagrams"]>();
+  for (const { versionId, ...d } of diagrams.rows) {
+    byVersion.set(versionId, [...(byVersion.get(versionId) ?? []), d]);
+  }
+  return {
+    ...conv.rows[0],
+    versions: versions.rows.map((v) => ({ ...v, diagrams: byVersion.get(v.id) ?? [] })),
+  };
+}
+
+// ---- versions and diagrams (written while a generation runs) ----
+
+export async function createVersion(
+  conversationId: string,
+  prompt: string,
+  diagramTypes: DiagramType[],
+  promptVersion: string,
+): Promise<{ id: string; versionNo: number }> {
+  const pool = await db();
+  // Retry once if two requests in the same conversation pick the same number.
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const { rows } = await pool.query<{ id: string; versionNo: number }>(
+        `INSERT INTO versions (conversation_id, version_no, parent_version_id, prompt, diagram_types, prompt_version)
+         SELECT $1, COALESCE(max(version_no), 0) + 1,
+                (SELECT id FROM versions WHERE conversation_id = $1 ORDER BY version_no DESC LIMIT 1),
+                $2, $3, $4
+           FROM versions WHERE conversation_id = $1
+         RETURNING id, version_no AS "versionNo"`,
+        [conversationId, prompt, diagramTypes, promptVersion],
+      );
+      await pool.query("UPDATE conversations SET updated_at = now() WHERE id = $1", [conversationId]);
+      return rows[0];
+    } catch (err) {
+      if (attempt === 0 && (err as { code?: string }).code === "23505") continue;
+      throw err;
+    }
+  }
+}
+
+export async function saveSpec(
+  versionId: string,
+  data: { spec: DesignSpec; ms: number; issues: string[]; fixed: boolean; autoAdded: string[] },
+): Promise<void> {
+  await (await db()).query(
+    `UPDATE versions SET spec = $2, spec_ms = $3, spec_issues = $4, spec_fixed = $5, spec_auto_added = $6 WHERE id = $1`,
+    [versionId, JSON.stringify(data.spec), data.ms, JSON.stringify(data.issues), data.fixed, JSON.stringify(data.autoAdded)],
+  );
+}
+
+/** The first version names the conversation after the designed system (e.g. "SEBI Compliance Monitor"). */
+export async function titleFromSpec(conversationId: string, versionNo: number, title: string): Promise<void> {
+  if (versionNo !== 1 || !title.trim()) return;
+  await (await db()).query("UPDATE conversations SET title = $2 WHERE id = $1", [conversationId, title.trim().slice(0, 120)]);
+}
+
+export async function saveDiagram(versionId: string, d: DiagramResult): Promise<void> {
+  await (await db()).query(
+    `INSERT INTO diagrams (id, version_id, type, status, plantuml, svg, error, required, missing, issues, repairs,
+                           attempts, latency_ms, tokens_in, tokens_out)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+     ON CONFLICT (id) DO NOTHING`,
+    [
+      d.id, versionId, d.type, d.status, d.plantuml, d.svg, d.error,
+      JSON.stringify(d.required), JSON.stringify(d.missing), JSON.stringify(d.issues), d.repairs,
+      JSON.stringify(d.attempts), d.latencyMs, d.tokensIn, d.tokensOut,
+    ],
+  );
+}
+
+export async function finishVersion(
+  versionId: string,
+  data: { status: "completed" | "partial" | "failed"; model: string | null; timings: Record<string, number> | null; totalMs: number | null; error?: string | null },
+): Promise<void> {
+  await (await db()).query(
+    `UPDATE versions SET status = $2, model = COALESCE($3, model), timings = $4, total_ms = $5, error = COALESCE($6, error)
+      WHERE id = $1`,
+    [versionId, data.status, data.model, data.timings ? JSON.stringify(data.timings) : null, data.totalMs, data.error ?? null],
+  );
+}
+
+export async function failVersion(versionId: string, error: string): Promise<void> {
+  await (await db()).query(`UPDATE versions SET error = $2, status = 'failed' WHERE id = $1`, [versionId, error]);
+}

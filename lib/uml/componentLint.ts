@@ -1,0 +1,196 @@
+/**
+ * Semantic checks for UML component diagrams written in PlantUML.
+ * Syntax is checked by the renderer; this checks that the diagram follows UML meaning:
+ * - every declared interface is actually used by some consumer,
+ * - a component never "uses" the interface it provides itself,
+ * - consumers connect to a provider's interface instead of bypassing it,
+ * - the boundary package doesn't just repeat the title.
+ */
+
+type Kind = "component" | "interface" | "other";
+type Element = { id: string; name: string; kind: Kind; keyword?: string; stereotype?: string };
+type Link = { from: string; to: string; directed: boolean; dashedOrSolid: string; label: string };
+
+const unquote = (s: string) => s.trim().replace(/^"(.*)"$/, "$1").trim();
+
+export function parseComponentDiagram(code: string) {
+  const elements = new Map<string, Element>(); // key: id (alias or name)
+  const byName = new Map<string, string>(); // lowercased display name -> id
+  const links: Link[] = [];
+  let title: string | null = null;
+  const packages: string[] = [];
+
+  const add = (id: string, name: string, kind: Kind, keyword?: string, stereotype?: string) => {
+    const el: Element = { id, name, kind, keyword, stereotype };
+    elements.set(id, el);
+    byName.set(name.toLowerCase(), id);
+    return el;
+  };
+  const resolve = (token: string): string => {
+    const t = token.trim();
+    const bracket = /^\[(.+)\]$/.exec(t);
+    if (bracket) {
+      const name = bracket[1].trim();
+      return byName.get(name.toLowerCase()) ?? add(name, name, "component").id;
+    }
+    const paren = /^\(\)\s*(.+)$/.exec(t);
+    if (paren) {
+      const name = unquote(paren[1]);
+      return byName.get(name.toLowerCase()) ?? add(name, name, "interface").id;
+    }
+    const plain = unquote(t);
+    if (elements.has(plain)) return plain;
+    return byName.get(plain.toLowerCase()) ?? plain;
+  };
+
+  for (const rawLine of code.split("\n")) {
+    const line = rawLine.replace(/'.*$/, "").trim();
+    if (!line || line.startsWith("@") || line === "}" || line.startsWith("skinparam")) continue;
+
+    const t = /^title\s+(.+)$/i.exec(line);
+    if (t) {
+      title = unquote(t[1]);
+      continue;
+    }
+    const pkg = /^(package|rectangle|frame|folder|node|cloud)\s+("[^"]+"|\S+)(\s+as\s+\S+)?\s*\{?\s*$/.exec(line);
+    if (pkg && line.endsWith("{")) {
+      packages.push(unquote(pkg[2]));
+      continue;
+    }
+
+    // [Name] <<stereo>> as alias   |   component "Name" as alias   |   component Name
+    const comp =
+      /^\[([^\]]+)\](?:\s*<<[^>]+>>)?(?:\s+as\s+(\w+))?(?:\s*<<[^>]+>>)?\s*$/.exec(line) ??
+      /^component\s+("[^"]+"|[\w.]+)(?:\s*<<[^>]+>>)?(?:\s+as\s+(\w+))?(?:\s*<<[^>]+>>)?\s*\{?\s*$/.exec(line);
+    if (comp) {
+      const name = unquote(comp[1]);
+      const stereo = /<<\s*([^>]+?)\s*>>/.exec(line)?.[1]?.toLowerCase();
+      add(comp[2] ?? name, name, "component", "component", stereo);
+      continue;
+    }
+    // () "Name" as alias   |   interface "Name" as alias   |   () Name
+    const iface =
+      /^\(\)\s+("[^"]+"|[\w.]+)(?:\s+as\s+(\w+))?\s*$/.exec(line) ??
+      /^interface\s+("[^"]+"|[\w.]+)(?:\s*<<[^>]+>>)?(?:\s+as\s+(\w+))?\s*$/.exec(line);
+    if (iface) {
+      const name = unquote(iface[1]);
+      add(iface[2] ?? name, name, "interface");
+      continue;
+    }
+    // Other declared things (actor, database, cloud, queue, node...) without a body.
+    const other = /^(actor|database|cloud|queue|node|storage|boundary|collections|file|artifact|agent|person)\s+("[^"]+"|[\w.]+)(?:\s*<<[^>]+>>)?(?:\s+as\s+(\w+))?\s*$/.exec(line);
+    if (other) {
+      const name = unquote(other[2]);
+      add(other[3] ?? name, name, "other", other[1]);
+      continue;
+    }
+
+    // Links: A --> B : label, A ..> B, A - B, B <-- A, [A] --> () "I"
+    const link = /^(\[[^\]]+\]|\(\)\s*("[^"]+"|[\w.]+)|"[^"]+"|[\w.]+)\s+(<?[-.]+(?:\[[^\]]*\])?[-.]*>?)\s+(\[[^\]]+\]|\(\)\s*("[^"]+"|[\w.]+)|"[^"]+"|[\w.]+)\s*(?::\s*(.*))?$/.exec(
+      line,
+    );
+    if (link) {
+      const left = resolve(link[1]);
+      const right = resolve(link[4]);
+      const arrow = link[3];
+      const label = link[6] ?? "";
+      if (arrow.endsWith(">")) links.push({ from: left, to: right, directed: true, dashedOrSolid: arrow, label });
+      else if (arrow.startsWith("<")) links.push({ from: right, to: left, directed: true, dashedOrSolid: arrow, label });
+      else links.push({ from: left, to: right, directed: false, dashedOrSolid: arrow, label });
+    }
+  }
+  return { elements, links, title, packages };
+}
+
+export function lintComponentDiagram(code: string): string[] {
+  const { elements, links, title, packages } = parseComponentDiagram(code);
+  const issues: string[] = [];
+  const kind = (id: string) => elements.get(id)?.kind ?? "other";
+  const name = (id: string) => elements.get(id)?.name ?? id;
+
+  // Who provides each interface: an undirected link between a component and an interface.
+  const providers = new Map<string, Set<string>>();
+  for (const l of links) {
+    if (l.directed) continue;
+    const [c, i] = kind(l.from) === "interface" ? [l.to, l.from] : [l.from, l.to];
+    if (kind(i) === "interface" && kind(c) !== "interface") {
+      if (!providers.has(i)) providers.set(i, new Set());
+      providers.get(i)!.add(c);
+    }
+  }
+
+  // Consumers: directed links into an interface.
+  const consumers = new Map<string, Set<string>>();
+  for (const l of links) {
+    if (!l.directed || kind(l.to) !== "interface") continue;
+    if (!consumers.has(l.to)) consumers.set(l.to, new Set());
+    consumers.get(l.to)!.add(l.from);
+    if (providers.get(l.to)?.has(l.from)) {
+      issues.push(`${name(l.from)} provides ${name(l.to)} but also "uses" it. Remove that link; the consumer of ${name(l.to)} should connect to it instead.`);
+    }
+  }
+
+  for (const [id, el] of elements) {
+    if (el.kind !== "interface") continue;
+    const realConsumers = [...(consumers.get(id) ?? [])].filter((c) => !providers.get(id)?.has(c));
+    if (realConsumers.length === 0) {
+      issues.push(`Interface ${el.name} is declared but no consumer connects to it. Connect the component or actor that calls it with: Consumer ..> ${el.id} : uses.`);
+    }
+  }
+
+  // Direct calls that bypass an interface the target provides.
+  const providedBy = new Map<string, string[]>(); // component -> its interfaces
+  for (const [i, cs] of providers) for (const c of cs) providedBy.set(c, [...(providedBy.get(c) ?? []), i]);
+  for (const l of links) {
+    if (!l.directed || kind(l.to) !== "component") continue;
+    const ifaces = providedBy.get(l.to);
+    if (ifaces?.length && l.from !== l.to) {
+      issues.push(
+        `${name(l.from)} connects directly to ${name(l.to)}. Connect it to ${name(l.to)}'s interface (${ifaces.map(name).join(" or ")}) instead.`,
+      );
+    }
+  }
+
+  // A UI reaches data only through a service interface.
+  const BACKEND = new Set(["database", "queue", "storage", "collections", "cloud", "file"]);
+  const isUi = (id: string) => elements.get(id)?.stereotype === "ui";
+  const isBackend = (id: string) => BACKEND.has(elements.get(id)?.keyword ?? "");
+  for (const l of links) {
+    const [ui, other] = isUi(l.from) ? [l.from, l.to] : isUi(l.to) ? [l.to, l.from] : [null, null];
+    if (ui && other && isBackend(other)) {
+      const via = [...providers.keys()].filter((i) => ![...(providers.get(i) ?? [])].includes(ui)).map(name);
+      issues.push(
+        `UI ${name(ui)} connects directly to ${name(other)}. Remove that link; the UI should reach it through a service interface${via.length ? ` (e.g. ${via.slice(0, 2).join(" or ")})` : ""}, and that service connects to ${name(other)}.`,
+      );
+    }
+  }
+
+  // A UI talks to one facade (reporting/query API), not to every pipeline service.
+  for (const [id, el] of elements) {
+    if (el.stereotype !== "ui") continue;
+    // Only pipeline/processing services count: an interactive app's UI may legitimately call browse/order/track APIs.
+    const PROCESSING = /pars|extract|analy|gap|impact|assess|classif|ingest|enrich|score|match/i;
+    const used = [...consumers]
+      .filter(([i, cs]) => cs.has(id) && [name(i), ...[...(providers.get(i) ?? [])].map(name)].some((n) => PROCESSING.test(n)))
+      .map(([i]) => i);
+    if (used.length > 2) {
+      issues.push(
+        `UI ${el.name} calls ${used.length} service interfaces (${used.map(name).join(", ")}). Processing runs automatically from the worker; the UI should only read results through one reporting/query interface. Keep the most suitable one and remove the other "uses" links from the UI.`,
+      );
+    }
+  }
+
+  // Nothing floats: every declared component, store, external system and actor is connected.
+  const linked = new Set(links.flatMap((l) => [l.from, l.to]));
+  for (const [id, el] of elements) {
+    if (el.kind !== "interface" && !linked.has(id)) {
+      issues.push(`${el.name} is declared but not connected to anything. Connect it to the element that uses it.`);
+    }
+  }
+
+  if (title && packages.some((p) => p.toLowerCase() === title!.toLowerCase())) {
+    issues.push(`The boundary package repeats the title "${title}". Give the package a short different name (e.g. the platform name).`);
+  }
+
+  return [...new Set(issues)].slice(0, 25);
+}

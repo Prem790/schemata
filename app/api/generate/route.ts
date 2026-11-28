@@ -4,6 +4,7 @@ import { dbEnabled } from "@/lib/db/pool";
 import * as store from "@/lib/db/store";
 import { type GenerationEvent, runGeneration } from "@/lib/generation/orchestrator";
 import { createRecorder } from "@/lib/generation/recorder";
+import { type ParentContext, appendChange } from "@/lib/generation/update";
 import { PROMPT_VERSION } from "@/lib/llm/prompts";
 import { getProvider } from "@/lib/llm/provider";
 import { GenerateRequest } from "@/lib/schemas";
@@ -20,6 +21,7 @@ function error(status: number, code: string, message: string) {
 }
 
 type SaveTarget = { conversationId: string; versionId: string; versionNo: number };
+type Prepared = { target?: SaveTarget; lines?: ParentContext[]; generationPrompt?: string; notice?: string; response?: Response };
 
 /**
  * Decides where this generation is saved. Returns a target, nothing (saving is off or there is no user),
@@ -30,7 +32,7 @@ async function prepareSave(
   req: Request,
   body: GenerateRequest,
   types: DiagramType[],
-): Promise<{ target?: SaveTarget; notice?: string; response?: Response }> {
+): Promise<Prepared> {
   if (!dbEnabled()) {
     return body.conversation_id ? { response: error(400, "history_disabled", "Saving is off on this server (no DATABASE_URL).") } : {};
   }
@@ -47,9 +49,21 @@ async function prepareSave(
     if (conversationId && !(await store.ownsConversation(userId, conversationId))) {
       return { response: error(404, "conversation_not_found", "No such conversation for this user.") };
     }
+    // A follow-up in an existing chat updates one of its designs (case 2) instead of starting over.
+    // The orchestrator picks which design line the message is about; the final history is saved with the spec.
+    let lines: ParentContext[] = [];
+    let generationPrompt = body.prompt;
+    if (conversationId) {
+      lines = await store.getDesignLines(conversationId);
+      if (!lines.length) {
+        // No usable earlier design (e.g. v1 failed early): design from scratch using the whole history.
+        const previous = await store.lastEffectivePrompt(conversationId);
+        if (previous) generationPrompt = appendChange(previous, body.prompt);
+      }
+    }
     conversationId ??= await store.createConversation(userId, body.prompt.split("\n")[0].slice(0, 80));
-    const version = await store.createVersion(conversationId, body.prompt, types, PROMPT_VERSION);
-    return { target: { conversationId, versionId: version.id, versionNo: version.versionNo } };
+    const version = await store.createVersion(conversationId, body.prompt, types, PROMPT_VERSION, generationPrompt);
+    return { target: { conversationId, versionId: version.id, versionNo: version.versionNo }, lines, generationPrompt };
   } catch (err) {
     console.error("[generate] could not prepare saving:", (err as Error).message);
     return { notice: "This chat couldn't be saved (database unavailable). The diagrams are still generated." };
@@ -98,19 +112,26 @@ export async function POST(req: Request) {
   const save = await prepareSave(req, body, normalized.types);
   if (save.response) return save.response;
   const recorder = save.target ? createRecorder(save.target, llm.model) : null;
+  const prompt = save.generationPrompt ?? body.prompt;
+  const lines = save.lines ?? [];
 
   const stream = new URL(req.url).searchParams.get("stream") !== "false";
 
   if (!stream) {
     const events: GenerationEvent[] = [];
-    const result = await runGeneration(body.prompt, normalized.types, {
-      llm,
-      render: renderPlantUml,
-      emit: (e) => {
-        events.push(e);
-        recorder?.record(e);
+    const result = await runGeneration(
+      prompt,
+      normalized.types,
+      {
+        llm,
+        render: renderPlantUml,
+        emit: (e) => {
+          events.push(e);
+          recorder?.record(e);
+        },
       },
-    });
+      lines,
+    );
     await recorder?.flush();
     const done = events.find((e) => e.event === "done");
     return NextResponse.json({
@@ -119,6 +140,11 @@ export async function POST(req: Request) {
       version_id: save.target?.versionId ?? null,
       version_no: save.target?.versionNo ?? null,
       notice: save.notice ?? null,
+      updated_from_version: (() => {
+        const spec = events.find((e) => e.event === "spec");
+        return spec?.event === "spec" && spec.data.relation === "update" ? spec.data.parentVersionNo : null;
+      })(),
+      changes: result.changes,
       spec: result.spec,
       diagrams: result.diagrams.map(({ attempts, ...d }) => d),
       timings: done?.event === "done" ? done.data : null,
@@ -148,14 +174,19 @@ export async function POST(req: Request) {
 
       let doneEvent: GenerationEvent | null = null;
       try {
-        await runGeneration(body.prompt, normalized.types, {
-          llm,
-          render: renderPlantUml,
-          emit: (e) => {
-            if (e.event === "done") doneEvent = e;
-            emit(e);
+        await runGeneration(
+          prompt,
+          normalized.types,
+          {
+            llm,
+            render: renderPlantUml,
+            emit: (e) => {
+              if (e.event === "done") doneEvent = e;
+              emit(e);
+            },
           },
-        });
+          lines,
+        );
       } catch (err) {
         emit({ event: "error", data: { message: (err as Error).message } });
       } finally {

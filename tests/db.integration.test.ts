@@ -63,9 +63,39 @@ describe.skipIf(!url)("database (integration)", () => {
       [1, "completed", 2],
       [2, "completed", 2],
     ]);
+    // The next follow-up starts from the latest version with a spec, including its diagrams.
+    const parent = await store.getParentContext(conversationId);
+    expect(parent?.versionNo).toBe(2);
+    expect(parent?.spec.title).toBe("SEBI Circular Compliance Monitor");
+    expect(parent?.diagrams.map((d) => d.type).sort()).toEqual(["component", "sequence"]);
+    expect(await store.getParentContext(await store.createConversation(user.id, "empty"))).toBeNull();
+
     const v1 = detail!.versions[0];
     expect(v1.spec?.title).toBe("SEBI Circular Compliance Monitor");
     expect(v1.diagrams.every((d) => d.svg === "<svg/>" && d.plantuml?.startsWith("@startuml"))).toBe(true);
+  });
+
+  it("starts a fresh request history when a follow-up is a new system", async () => {
+    const user = await store.upsertUser("fresh@example.com");
+    const conversationId = await store.createConversation(user.id, "ev");
+    const v1 = await store.createVersion(conversationId, "EV charging platform", ["component"], "v3");
+    await store.saveSpec(v1.id, { spec: (await import("@/lib/llm/mock")).MOCK_SPEC, ms: 1, issues: [], fixed: false, autoAdded: [] });
+    const v2 = await store.createVersion(conversationId, "Build a hotel booking system", ["component"], "v3", "EV charging platform\n\nRequested change: Build a hotel booking system");
+    await store.saveSpec(v2.id, { spec: (await import("@/lib/llm/mock")).MOCK_SPEC, ms: 1, issues: [], fixed: false, autoAdded: [], relation: "new_system", lineNo: 2 });
+    expect((await store.getParentContext(conversationId))?.effectivePrompt).toBe("Build a hotel booking system");
+    expect((await store.getConversation(user.id, conversationId))?.versions.map((v) => v.relation)).toEqual(["new", "new_system"]);
+
+    // Going back to the first design: v3 updates line 1 (built on v1), and both lines stay available.
+    const v3 = await store.createVersion(conversationId, "add idle fees", ["component"], "v3");
+    await store.saveSpec(v3.id, {
+      spec: (await import("@/lib/llm/mock")).MOCK_SPEC, ms: 1, issues: [], fixed: false, autoAdded: [],
+      relation: "update", lineNo: 1, parentVersionId: v1.id, effectivePrompt: "EV charging platform\n\nRequested change: add idle fees",
+    });
+    const lines = await store.getDesignLines(conversationId);
+    expect(lines.map((l) => [l.lineNo, l.versionNo])).toEqual([[1, 3], [2, 2]]);
+    expect(lines[0].effectivePrompt).toContain("add idle fees");
+    const versions = (await store.getConversation(user.id, conversationId))!.versions;
+    expect(versions.map((v) => v.parentVersionNo)).toEqual([null, 1, 1]);
   });
 
   it("keeps users' chats apart and soft-deletes", async () => {

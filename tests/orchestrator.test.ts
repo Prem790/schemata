@@ -71,7 +71,8 @@ describe("runGeneration", () => {
 
   it("fixes a spec that fails the consistency check", async () => {
     const broken = { ...MOCK_SPEC, goals: [{ id: "G2", description: "Gap analysis", coveredBy: [] }] };
-    const llm = scripted((req, n) => (req.purpose === "spec" && n === 1 ? broken : undefined));
+    // First answer is broken; the fix call returns the consistent spec.
+    const llm = scripted((req, n) => (req.purpose === "spec" ? (n === 1 ? broken : MOCK_SPEC) : undefined));
     const events: GenerationEvent[] = [];
     await runGeneration(PROMPT, ["component"], { llm, render: okRender, emit: (e) => events.push(e) });
     expect(llm.calls.filter((c) => c.purpose === "spec")).toHaveLength(2);

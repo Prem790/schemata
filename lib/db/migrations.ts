@@ -70,4 +70,36 @@ export const MIGRATIONS: { id: string; sql: string }[] = [
       CREATE INDEX diagrams_by_version ON diagrams (version_id);
     `,
   },
+  {
+    id: "002_updates",
+    sql: `
+      -- Case 2: a follow-up edits the previous version's design instead of starting over.
+      ALTER TABLE versions ADD COLUMN effective_prompt text;                 -- original request + every change so far
+      ALTER TABLE versions ADD COLUMN changes jsonb NOT NULL DEFAULT '[]';   -- what changed vs the parent version
+      ALTER TABLE versions ADD COLUMN plan jsonb NOT NULL DEFAULT '[]';      -- per diagram: new / update / reuse
+      ALTER TABLE diagrams ADD COLUMN mode text NOT NULL DEFAULT 'new' CHECK (mode IN ('new', 'updated', 'reused'));
+      ALTER TABLE diagrams ADD COLUMN source_diagram_id uuid REFERENCES diagrams(id);
+    `,
+  },
+  {
+    id: "003_relation",
+    sql: `
+      -- new: first design in a chat; update: edited the previous version; new_system: unrelated request in the
+      -- same chat, designed from scratch.
+      ALTER TABLE versions ADD COLUMN relation text NOT NULL DEFAULT 'new' CHECK (relation IN ('new', 'update', 'new_system'));
+    `,
+  },
+  {
+    id: "004_design_lines",
+    sql: `
+      -- A chat can hold several designs ("lines"): each unrelated system starts a new line, and a follow-up
+      -- updates the line it refers to, not just the latest message.
+      ALTER TABLE versions ADD COLUMN line_no int;
+      UPDATE versions v SET line_no = sub.ln
+        FROM (SELECT id, 1 + SUM(CASE WHEN relation = 'new_system' THEN 1 ELSE 0 END)
+                       OVER (PARTITION BY conversation_id ORDER BY version_no) AS ln
+                FROM versions) sub
+       WHERE v.id = sub.id AND v.spec IS NOT NULL;
+    `,
+  },
 ];

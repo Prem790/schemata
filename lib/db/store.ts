@@ -1,4 +1,5 @@
 import type { DiagramResult } from "@/lib/generation/orchestrator";
+import type { ParentContext } from "@/lib/generation/update";
 import type { DesignSpec } from "@/lib/schemas";
 import type { DiagramType } from "@/lib/uml/types";
 import { db } from "./pool";
@@ -11,6 +12,11 @@ export type StoredVersion = {
   id: string;
   versionNo: number;
   prompt: string;
+  changes: string[];
+  plan: { type: DiagramType; mode: "new" | "update" | "reuse"; reason?: string }[];
+  relation: "new" | "update" | "new_system";
+  /** For an update: the version it was built on (may be an earlier design line, not just the previous message). */
+  parentVersionNo: number | null;
   diagramTypes: DiagramType[];
   status: "running" | "completed" | "partial" | "failed";
   spec: DesignSpec | null;
@@ -95,13 +101,15 @@ export async function getConversation(userId: string, conversationId: string): P
   const versions = await pool.query(
     `SELECT id, version_no AS "versionNo", prompt, diagram_types AS "diagramTypes", status, spec,
             spec_issues AS "specIssues", spec_auto_added AS "specAutoAdded", spec_fixed AS "specFixed",
-            spec_ms AS "specMs", model, timings, total_ms AS "totalMs", error, created_at AS "createdAt"
-       FROM versions WHERE conversation_id = $1 ORDER BY version_no`,
+            spec_ms AS "specMs", model, timings, total_ms AS "totalMs", error, v.created_at AS "createdAt", v.changes, v.plan, v.relation,
+            (SELECT p.version_no FROM versions p WHERE p.id = v.parent_version_id) AS "parentVersionNo"
+       FROM versions v WHERE v.conversation_id = $1 ORDER BY v.version_no`,
     [conversationId],
   );
   const diagrams = await pool.query(
     `SELECT d.id, d.version_id AS "versionId", d.type, d.status, d.plantuml, d.svg, d.error, d.required, d.missing,
-            d.issues, d.repairs, d.latency_ms AS "latencyMs", d.tokens_in AS "tokensIn", d.tokens_out AS "tokensOut"
+            d.issues, d.repairs, d.latency_ms AS "latencyMs", d.tokens_in AS "tokensIn", d.tokens_out AS "tokensOut",
+            d.mode, d.source_diagram_id AS "sourceDiagramId"
        FROM diagrams d JOIN versions v ON v.id = d.version_id
       WHERE v.conversation_id = $1`,
     [conversationId],
@@ -124,19 +132,20 @@ export async function createVersion(
   prompt: string,
   diagramTypes: DiagramType[],
   promptVersion: string,
+  effectivePrompt: string = prompt,
 ): Promise<{ id: string; versionNo: number }> {
   const pool = await db();
   // Retry once if two requests in the same conversation pick the same number.
   for (let attempt = 0; ; attempt++) {
     try {
       const { rows } = await pool.query<{ id: string; versionNo: number }>(
-        `INSERT INTO versions (conversation_id, version_no, parent_version_id, prompt, diagram_types, prompt_version)
+        `INSERT INTO versions (conversation_id, version_no, parent_version_id, prompt, diagram_types, prompt_version, effective_prompt)
          SELECT $1, COALESCE(max(version_no), 0) + 1,
                 (SELECT id FROM versions WHERE conversation_id = $1 ORDER BY version_no DESC LIMIT 1),
-                $2, $3, $4
+                $2, $3, $4, $5
            FROM versions WHERE conversation_id = $1
          RETURNING id, version_no AS "versionNo"`,
-        [conversationId, prompt, diagramTypes, promptVersion],
+        [conversationId, prompt, diagramTypes, promptVersion, effectivePrompt],
       );
       await pool.query("UPDATE conversations SET updated_at = now() WHERE id = $1", [conversationId]);
       return rows[0];
@@ -149,11 +158,32 @@ export async function createVersion(
 
 export async function saveSpec(
   versionId: string,
-  data: { spec: DesignSpec; ms: number; issues: string[]; fixed: boolean; autoAdded: string[] },
+  data: {
+    spec: DesignSpec;
+    ms: number;
+    issues: string[];
+    fixed: boolean;
+    autoAdded: string[];
+    changes?: string[];
+    plan?: unknown[];
+    relation?: "new" | "update" | "new_system";
+    /** Which design line this version belongs to, the version it was built on, and its full request history. */
+    lineNo?: number;
+    parentVersionId?: string | null;
+    effectivePrompt?: string;
+  },
 ): Promise<void> {
   await (await db()).query(
-    `UPDATE versions SET spec = $2, spec_ms = $3, spec_issues = $4, spec_fixed = $5, spec_auto_added = $6 WHERE id = $1`,
-    [versionId, JSON.stringify(data.spec), data.ms, JSON.stringify(data.issues), data.fixed, JSON.stringify(data.autoAdded)],
+    `UPDATE versions SET spec = $2, spec_ms = $3, spec_issues = $4, spec_fixed = $5, spec_auto_added = $6, changes = $7,
+            plan = $8, relation = $9, line_no = COALESCE($10, line_no, 1),
+            parent_version_id = CASE WHEN $9 = 'update' AND $11::uuid IS NOT NULL THEN $11::uuid ELSE parent_version_id END,
+            effective_prompt = CASE WHEN $9 = 'new_system' THEN prompt ELSE COALESCE($12, effective_prompt) END
+      WHERE id = $1`,
+    [
+      versionId, JSON.stringify(data.spec), data.ms, JSON.stringify(data.issues), data.fixed, JSON.stringify(data.autoAdded),
+      JSON.stringify(data.changes ?? []), JSON.stringify(data.plan ?? []), data.relation ?? "new",
+      data.lineNo ?? null, data.parentVersionId ?? null, data.effectivePrompt ?? null,
+    ],
   );
 }
 
@@ -166,13 +196,13 @@ export async function titleFromSpec(conversationId: string, versionNo: number, t
 export async function saveDiagram(versionId: string, d: DiagramResult): Promise<void> {
   await (await db()).query(
     `INSERT INTO diagrams (id, version_id, type, status, plantuml, svg, error, required, missing, issues, repairs,
-                           attempts, latency_ms, tokens_in, tokens_out)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+                           attempts, latency_ms, tokens_in, tokens_out, mode, source_diagram_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
      ON CONFLICT (id) DO NOTHING`,
     [
       d.id, versionId, d.type, d.status, d.plantuml, d.svg, d.error,
       JSON.stringify(d.required), JSON.stringify(d.missing), JSON.stringify(d.issues), d.repairs,
-      JSON.stringify(d.attempts), d.latencyMs, d.tokensIn, d.tokensOut,
+      JSON.stringify(d.attempts), d.latencyMs, d.tokensIn, d.tokensOut, d.mode, d.sourceDiagramId,
     ],
   );
 }
@@ -190,4 +220,49 @@ export async function finishVersion(
 
 export async function failVersion(versionId: string, error: string): Promise<void> {
   await (await db()).query(`UPDATE versions SET error = $2, status = 'failed' WHERE id = $1`, [versionId, error]);
+}
+
+/**
+ * Every design line in a chat, each represented by its latest version that has a spec (with its diagrams).
+ * Ordered by line number. Empty for a new conversation (or one whose attempts all failed before a spec existed).
+ */
+export async function getDesignLines(conversationId: string): Promise<ParentContext[]> {
+  const pool = await db();
+  const v = await pool.query<{ id: string; versionNo: number; lineNo: number; prompt: string; effectivePrompt: string | null; spec: DesignSpec }>(
+    `SELECT DISTINCT ON (line_no) id, version_no AS "versionNo", line_no AS "lineNo", prompt,
+            effective_prompt AS "effectivePrompt", spec
+       FROM versions
+      WHERE conversation_id = $1 AND spec IS NOT NULL AND line_no IS NOT NULL
+      ORDER BY line_no, version_no DESC`,
+    [conversationId],
+  );
+  if (!v.rows.length) return [];
+  const d = await pool.query<ParentContext["diagrams"][number] & { versionId: string }>(
+    `SELECT id, version_id AS "versionId", type, status, plantuml, svg, required, missing, issues
+       FROM diagrams WHERE version_id = ANY($1::uuid[])`,
+    [v.rows.map((r) => r.id)],
+  );
+  return v.rows.map((r) => ({
+    versionId: r.id,
+    versionNo: r.versionNo,
+    lineNo: r.lineNo,
+    effectivePrompt: r.effectivePrompt ?? r.prompt,
+    spec: r.spec,
+    diagrams: d.rows.filter((x) => x.versionId === r.id).map(({ versionId: _v, ...x }) => x),
+  }));
+}
+
+/** The line most recently worked on: the starting point when a chat has only one design. */
+export async function getParentContext(conversationId: string): Promise<ParentContext | null> {
+  const lines = await getDesignLines(conversationId);
+  return lines.sort((a, b) => b.versionNo - a.versionNo)[0] ?? null;
+}
+
+/** Prompt history to store with a new version: the parent's history plus this change, or just the prompt. */
+export async function lastEffectivePrompt(conversationId: string): Promise<string | null> {
+  const { rows } = await (await db()).query<{ p: string }>(
+    `SELECT COALESCE(effective_prompt, prompt) AS p FROM versions WHERE conversation_id = $1 ORDER BY version_no DESC LIMIT 1`,
+    [conversationId],
+  );
+  return rows[0]?.p ?? null;
 }

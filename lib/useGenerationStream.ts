@@ -29,6 +29,11 @@ export type StreamState = {
   done: { status: string; totalMs: number; timings: Record<string, number> } | null;
   /** Non-fatal messages, e.g. "this chat couldn't be saved". */
   notices: string[];
+  /** For an update of an earlier version: which one, what changed, and how each diagram is handled. */
+  parentVersionNo: number | null;
+  specChanges: string[];
+  plan: { type: DiagramType; mode: "new" | "update" | "reuse"; reason?: string }[];
+  relation: "new" | "update" | "new_system";
 };
 
 /** One prompt and everything generated for it. */
@@ -54,6 +59,10 @@ const emptyStream = (): StreamState => ({
   cards: [],
   done: null,
   notices: [],
+  parentVersionNo: null,
+  specChanges: [],
+  plan: [],
+  relation: "new",
 });
 
 /** Applies one SSE event from /api/generate to a turn's stream state. */
@@ -64,7 +73,7 @@ function reduce(s: StreamState, event: string, data: any): StreamState {
   });
   switch (event) {
     case "started":
-      return { ...s, model: data.model, cards: data.diagrams.map((d: { id: string; type: DiagramType }) => ({ ...d, phase: "waiting" })) };
+      return { ...s, model: data.model, parentVersionNo: data.parentVersionNo ?? null, cards: data.diagrams.map((d: { id: string; type: DiagramType }) => ({ ...d, phase: "waiting" })) };
     case "spec":
       return {
         ...s,
@@ -73,6 +82,11 @@ function reduce(s: StreamState, event: string, data: any): StreamState {
         specIssues: data.issues ?? [],
         specFixed: !!data.fixed,
         specAutoAdded: data.autoAdded ?? [],
+        specChanges: data.changes ?? [],
+        plan: data.plan ?? [],
+        relation: data.relation ?? "new",
+        // An update may build on an earlier design line, not the previous message: show the version it used.
+        parentVersionNo: data.relation === "update" ? (data.parentVersionNo ?? s.parentVersionNo) : s.parentVersionNo,
       };
     case "diagram_started":
       return card(data.id, { phase: "generating" });
@@ -161,6 +175,11 @@ export function useChat({ onSaved }: { onSaved?: (conversationId: string) => voi
           } else {
             update(id, (s) => reduce(s, event, parsed));
             if (event === "done" && conversationRef.current) onSavedRef.current?.(conversationRef.current);
+            // The chat is renamed after the designed system as soon as the spec is saved; refresh shortly after.
+            if (event === "spec" && conversationRef.current) {
+              const cid = conversationRef.current;
+              setTimeout(() => onSavedRef.current?.(cid), 1500);
+            }
           }
         }
       }
@@ -182,19 +201,20 @@ export function useChat({ onSaved }: { onSaved?: (conversationId: string) => voi
     setConversation(null);
   }, []);
 
-  /** Opens a saved conversation. Returns false if it couldn't be loaded. */
-  const load = useCallback(async (conversationId: string): Promise<boolean> => {
+  /** Opens a saved conversation. Returns its turns, or null if it couldn't be loaded. */
+  const load = useCallback(async (conversationId: string): Promise<Turn[] | null> => {
     abortRef.current?.abort();
     setLoading(true);
     try {
       const res = await fetch(`/api/conversations/${conversationId}`);
-      if (!res.ok) return false;
+      if (!res.ok) return null;
       const { conversation } = (await res.json()) as { conversation: ConversationDetail };
-      setTurns(conversation.versions.map(versionToTurn));
+      const loaded = conversation.versions.map(versionToTurn);
+      setTurns(loaded);
       setConversation(conversation.id);
-      return true;
+      return loaded;
     } catch {
-      return false;
+      return null;
     } finally {
       setLoading(false);
     }
@@ -224,6 +244,10 @@ function versionToTurn(v: StoredVersion): Turn {
       specAutoAdded: v.specAutoAdded,
       model: v.model,
       notices: [],
+      parentVersionNo: v.relation === "update" ? (v.parentVersionNo ?? v.versionNo - 1) : v.relation === "new_system" ? v.versionNo - 1 : null,
+      relation: v.relation ?? "new",
+      specChanges: v.changes ?? [],
+      plan: v.plan ?? [],
       done: v.totalMs != null ? { status: v.status, totalMs: v.totalMs, timings: v.timings ?? {} } : null,
       cards: v.diagramTypes.map((type) => {
         const d = byType.get(type);

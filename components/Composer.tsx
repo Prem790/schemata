@@ -15,6 +15,7 @@ export function Composer({
   running,
   onSend,
   onStop,
+  placeholder = "Describe the system you want to design…",
 }: {
   prompt: string;
   setPrompt: (p: string) => void;
@@ -24,6 +25,7 @@ export function Composer({
   running: boolean;
   onSend: () => void;
   onStop: () => void;
+  placeholder?: string;
 }) {
   const [pickerOpen, setPickerOpen] = useState(false);
   const textRef = useRef<HTMLTextAreaElement>(null);
@@ -80,7 +82,7 @@ export function Composer({
               }
             }}
             rows={1}
-            placeholder="Describe the system you want to design…"
+            placeholder={placeholder}
             className="block w-full resize-none bg-transparent px-4 pt-3.5 text-sm leading-relaxed outline-none placeholder:text-zinc-400"
             aria-label="System description"
           />

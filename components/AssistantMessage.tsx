@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import type { CardState, Turn } from "@/lib/useGenerationStream";
 import { DIAGRAM_LABELS } from "@/lib/uml/types";
 import { DiagramCard } from "./DiagramCard";
-import { PhaseIcon, fmtSeconds } from "./shared";
+import { DESIGN_PHRASES, FOLLOW_UP_OPENER, PhaseIcon, fmtSeconds, useRotatingPhrase } from "./shared";
 
 /** Seconds since `from`, ticking while `active`. */
 function useElapsed(from: number, active: boolean) {
@@ -33,18 +33,24 @@ export function AssistantMessage({ turn }: { turn: Turn }) {
         </div>
       )}
 
+      {s.relation === "new_system" && (
+        <p className="text-xs text-amber-700 dark:text-amber-500">
+          This looks like a different system from the earlier messages, so it was designed from scratch. Start a new chat to keep separate designs apart.
+        </p>
+      )}
+
       {s.notices.map((n) => (
         <p key={n} className="text-xs text-amber-700 dark:text-amber-500">
           {n}
         </p>
       ))}
 
-      {s.cards.length > 0 && <StatusLine cards={s.cards} running={s.running} />}
+      {s.cards.length > 0 && <StatusLine cards={s.cards} running={s.running} updating={s.relation === "update"} />}
 
       {s.cards
         .filter((c) => c.phase !== "waiting" || s.spec)
         .map((c) => (
-          <DiagramCard key={c.id} card={c} />
+          <DiagramCard key={c.id} card={{ ...c, planned: s.plan.find((p) => p.type === c.type)?.mode }} />
         ))}
 
       {!s.running && s.cards.length > 0 && (
@@ -61,13 +67,15 @@ export function AssistantMessage({ turn }: { turn: Turn }) {
 function SpecBlock({ turn, elapsed }: { turn: Turn; elapsed: number }) {
   const s = turn.stream;
   const [open, setOpen] = useState(false);
+  // Until the design is back we don't know if this is an update or a new design, so the wording stays neutral.
+  const phrase = useRotatingPhrase(DESIGN_PHRASES, s.running && !s.spec, s.parentVersionNo ? FOLLOW_UP_OPENER : undefined);
 
   if (!s.spec) {
     if (!s.running) return null;
     return (
       <div className="flex items-center gap-2 text-sm text-zinc-500">
         <Loader2 size={15} className="animate-spin" />
-        <span>Designing the system…</span>
+        <span>{phrase}</span>
         <span className="tabular-nums text-zinc-400">{fmtSeconds(elapsed)}</span>
       </div>
     );
@@ -87,8 +95,17 @@ function SpecBlock({ turn, elapsed }: { turn: Turn; elapsed: number }) {
       <button onClick={() => setOpen((o) => !o)} className="group flex max-w-full items-center gap-2 text-left text-sm text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200" aria-expanded={open}>
         <Sparkles size={15} className="shrink-0" />
         <span className="min-w-0 truncate">
-          Designed <span className="text-zinc-800 dark:text-zinc-200">{spec.title}</span>
+          {s.relation === "update" ? "Updated" : s.relation === "new_system" ? "New design" : "Designed"}{" "}
+          <span className="text-zinc-800 dark:text-zinc-200">{spec.title}</span>
         </span>
+        {s.relation === "new_system" && s.parentVersionNo && (
+          <span className="shrink-0 text-amber-600">· unrelated to v{s.parentVersionNo}</span>
+        )}
+        {s.relation === "update" && s.parentVersionNo && (
+          <span className="shrink-0 text-zinc-400">
+            · {s.specChanges.length ? `${s.specChanges.length} change${s.specChanges.length > 1 ? "s" : ""}` : "no design changes"} from v{s.parentVersionNo}
+          </span>
+        )}
         <span className="shrink-0 text-zinc-400">· {fmtSeconds(s.specMs ?? 0)}</span>
         {(s.specFixed || s.specIssues.length > 0) && (
           <span className={`hidden shrink-0 sm:inline ${s.specIssues.length ? "text-amber-600" : "text-zinc-400"}`}>
@@ -100,6 +117,32 @@ function SpecBlock({ turn, elapsed }: { turn: Turn; elapsed: number }) {
 
       {open && (
         <div className="ml-[7px] mt-3 space-y-4 border-l border-zinc-200 pl-5 text-sm dark:border-zinc-800">
+          {s.relation === "update" && s.parentVersionNo && (
+            <div>
+              <p className="mb-1.5 text-xs font-medium text-zinc-500">Changes from v{s.parentVersionNo}</p>
+              {s.specChanges.length ? (
+                <ul className="space-y-0.5 font-mono text-xs">
+                  {s.specChanges.map((c) => (
+                    <li key={c} className={c.startsWith("+") ? "text-emerald-700 dark:text-emerald-500" : c.startsWith("−") ? "text-red-600 dark:text-red-400" : "text-amber-700 dark:text-amber-500"}>
+                      {c}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-xs text-zinc-500">The design itself is unchanged; the request was applied to the diagrams.</p>
+              )}
+              {s.plan.length > 0 && (
+                <ul className="mt-2 space-y-0.5 text-xs text-zinc-600 dark:text-zinc-400">
+                  {s.plan.map((p) => (
+                    <li key={p.type}>
+                      <span className="font-medium">{DIAGRAM_LABELS[p.type]}</span>:{" "}
+                      {p.mode === "reuse" ? "unchanged, kept as is" : p.mode === "new" ? "drawn new" : `updated (${p.reason})`}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
           <p className="leading-relaxed text-zinc-700 dark:text-zinc-300">{spec.summary}</p>
 
           <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-zinc-500">
@@ -165,12 +208,15 @@ function SpecBlock({ turn, elapsed }: { turn: Turn; elapsed: number }) {
   );
 }
 
-function StatusLine({ cards, running }: { cards: CardState[]; running: boolean }) {
-  const n = cards.length;
+function StatusLine({ cards, running, updating }: { cards: CardState[]; running: boolean; updating: boolean }) {
+  const reused = cards.filter((c) => c.result?.mode === "reused").length;
+  const n = cards.length - reused;
+  const verb = running ? "Drawing" : updating ? "Updated" : "Created";
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm">
       <span className="text-zinc-500">
-        {running ? "Creating" : "Created"} {n} diagram{n > 1 ? "s" : ""}
+        {n > 0 ? `${verb} ${n} diagram${n > 1 ? "s" : ""}` : "No diagrams needed changes"}
+        {reused > 0 && ` · ${reused} unchanged`}
       </span>
       {cards.map((c) => (
         <span key={c.id} className="inline-flex items-center gap-1 text-xs text-zinc-600 dark:text-zinc-400">

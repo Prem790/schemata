@@ -4,20 +4,22 @@ import { AlertTriangle, Check, Code2, Copy, Download, FileCode, Image as ImageIc
 import { useEffect, useMemo, useState } from "react";
 import type { CardState } from "@/lib/useGenerationStream";
 import { DIAGRAM_LABELS } from "@/lib/uml/types";
-import { PhaseIcon, download, fmtSeconds } from "./shared";
+import { DRAWING_PHRASES, PhaseIcon, download, fmtSeconds, pickFor } from "./shared";
 import { DiagramViewer } from "./DiagramViewer";
 
-function phaseText(card: CardState): string {
-  if (card.phase === "waiting") return "Waiting for the design";
-  if (card.phase === "generating") return "Drawing";
-  if (card.phase === "repairing") return card.repairReason === "quality" ? `Improving (attempt ${card.repairAttempt})` : `Fixing syntax (attempt ${card.repairAttempt})`;
+function phaseText(card: CardState & { planned?: "new" | "update" | "reuse" }): string {
+  if (card.phase === "waiting") return "Waiting for the design…";
+  if (card.phase === "generating") return pickFor(card.id, DRAWING_PHRASES);
+  if (card.phase === "repairing") return card.repairReason === "quality" ? "Making the UML police happy…" : "Fixing a syntax slip…";
   if (card.phase === "failed") return "Failed";
   const r = card.result;
-  if (r?.status === "repaired") return `Repaired ${r.repairs === 1 ? "once" : `${r.repairs}×`}`;
-  return "Valid";
+  if (r?.mode === "reused") return "Unchanged";
+  const prefix = r?.mode === "updated" ? "Updated" : "";
+  if (r?.status === "repaired") return `${prefix ? `${prefix} · r` : "R"}epaired ${r.repairs === 1 ? "once" : `${r.repairs}×`}`;
+  return prefix || "Valid";
 }
 
-export function DiagramCard({ card }: { card: CardState }) {
+export function DiagramCard({ card }: { card: CardState & { planned?: "new" | "update" | "reuse" } }) {
   const [showCode, setShowCode] = useState(false);
   const [viewing, setViewing] = useState(false);
   const [copied, setCopied] = useState(false);

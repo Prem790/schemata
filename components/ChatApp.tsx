@@ -106,9 +106,13 @@ export function ChatApp() {
   const open = async (id: string) => {
     setNotFound(false);
     stickToBottom.current = true;
-    if (!(await load(id))) {
+    const loaded = await load(id);
+    if (!loaded) {
       setNotFound(true);
       setUrlConversation(null);
+    } else if (loaded.length) {
+      // A follow-up usually wants the same diagrams again.
+      setTypes(loaded[loaded.length - 1].types);
     }
   };
   const submit = () => {
@@ -142,7 +146,9 @@ export function ChatApp() {
   };
 
   const activeTitle = conversations?.find((c) => c.id === conversationId)?.title;
-  const title = activeTitle ?? turns[0]?.stream.spec?.title ?? (turns.length ? "Designing…" : "New chat");
+  // Header: the name of the design being worked on (latest reply's spec), else the saved chat name.
+  const latestSpecTitle = [...turns].reverse().find((t) => t.stream.spec)?.stream.spec?.title;
+  const title = latestSpecTitle ?? activeTitle ?? (turns.length ? "New design" : "New chat");
   const needsSignIn = session?.historyEnabled && !session.user;
 
   return (
@@ -202,6 +208,7 @@ export function ChatApp() {
           running={running}
           onSend={submit}
           onStop={stop}
+          placeholder={turns.length ? "Describe a change to this design, e.g. “add email alerts for high-impact gaps”…" : undefined}
         />
       </div>
 

@@ -1,0 +1,84 @@
+@startuml
+skinparam shadowing false
+skinparam defaultFontSize 13
+title SEBI Compliance Monitoring and Gap Analysis Solution
+
+actor ComplianceOfficer
+boundary ComplianceUI
+control IngestionScheduler
+control IngestionWorker
+participant "SebiPortal" <<external>> as SebiPortal
+database RawFileStore
+database ComplianceDatabase
+control ParsingService
+participant "LLMService" <<external>> as LLMService
+control ExtractionService
+control GapAnalysisService
+database ExistingControlsStore
+control ImpactAssessmentService
+control ReportingService
+
+IngestionScheduler ->> IngestionWorker : triggerIngestion
+activate IngestionWorker
+IngestionWorker -> SebiPortal : fetchCirculars
+SebiPortal --> IngestionWorker : rawPDFs
+IngestionWorker -> RawFileStore : storeRawPDF
+RawFileStore --> IngestionWorker : stored
+IngestionWorker -> ComplianceDatabase : saveCircularMetadata
+ComplianceDatabase --> IngestionWorker : saved
+
+IngestionWorker -> ParsingService : parseCirculars
+activate ParsingService
+ParsingService -> RawFileStore : getRawPDF
+RawFileStore --> ParsingService : rawPDF
+ParsingService -> LLMService : parseClauses
+LLMService --> ParsingService : structuredClauses
+ParsingService -> ComplianceDatabase : saveClauses
+ComplianceDatabase --> ParsingService : saved
+ParsingService --> IngestionWorker : parsed
+deactivate ParsingService
+
+IngestionWorker -> ExtractionService : extractRequirements
+activate ExtractionService
+ExtractionService -> ComplianceDatabase : getClauses
+ComplianceDatabase --> ExtractionService : clauses
+ExtractionService -> LLMService : extractRequirements
+LLMService --> ExtractionService : requirements
+ExtractionService -> ComplianceDatabase : saveRequirements
+ComplianceDatabase --> ExtractionService : saved
+ExtractionService --> IngestionWorker : extracted
+deactivate ExtractionService
+
+IngestionWorker -> GapAnalysisService : runGapAnalysis
+activate GapAnalysisService
+GapAnalysisService -> ComplianceDatabase : getRequirements
+ComplianceDatabase --> GapAnalysisService : requirements
+GapAnalysisService -> ExistingControlsStore : getExistingControls
+ExistingControlsStore --> GapAnalysisService : controls
+GapAnalysisService -> ComplianceDatabase : saveGapReport
+ComplianceDatabase --> GapAnalysisService : saved
+GapAnalysisService --> IngestionWorker : analyzed
+deactivate GapAnalysisService
+
+IngestionWorker -> ImpactAssessmentService : runImpactAssessment
+activate ImpactAssessmentService
+ImpactAssessmentService -> ComplianceDatabase : getRequirementsAndGaps
+ComplianceDatabase --> ImpactAssessmentService : data
+ImpactAssessmentService -> ComplianceDatabase : saveImpactAssessment
+ComplianceDatabase --> ImpactAssessmentService : saved
+ImpactAssessmentService --> IngestionWorker : assessed
+deactivate ImpactAssessmentService
+
+deactivate IngestionWorker
+
+ComplianceOfficer -> ComplianceUI : viewDashboard
+activate ComplianceUI
+ComplianceUI -> ReportingService : getComplianceReport
+activate ReportingService
+ReportingService -> ComplianceDatabase : queryResults
+ComplianceDatabase --> ReportingService : reportData
+ReportingService --> ComplianceUI : report
+deactivate ReportingService
+ComplianceUI --> ComplianceOfficer : displayDashboard
+deactivate ComplianceUI
+@enduml

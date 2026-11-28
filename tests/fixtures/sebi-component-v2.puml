@@ -1,0 +1,62 @@
+title SEBI Compliance Monitoring and Impact Analysis System
+left to right direction
+
+actor ComplianceOfficer as co
+
+cloud "SebiPortal" as SebiPortal
+cloud "AiAnalysisEngine" as AiAnalysisEngine
+
+database "DocumentStorage" as DocumentStorage
+queue "CircularProcessingQueue" as CircularProcessingQueue
+database "EnterprisePolicyStore" as EnterprisePolicyStore
+database "ComplianceDatabase" as ComplianceDatabase
+
+package "SEBI Compliance Monitoring and Impact Analysis System" {
+  [SebiPollerScheduler] <<scheduler>> as SebiPollerScheduler
+  [CircularParserWorker] <<worker>> as CircularParserWorker
+  [RequirementExtractionService] as RequirementExtractionService
+  [GapAnalysisService] as GapAnalysisService
+  [ImpactAssessmentService] as ImpactAssessmentService
+  [ComplianceDashboardUi] <<ui>> as ComplianceDashboardUi
+
+  () "PollerTriggerAPI" as iPollerTriggerAPI
+  () "ParserWorkerAPI" as iParserWorkerAPI
+  () "RequirementExtractionAPI" as iRequirementExtractionAPI
+  () "GapAnalysisAPI" as iGapAnalysisAPI
+  () "ImpactAssessmentAPI" as iImpactAssessmentAPI
+  () "WebInterface" as iWebInterface
+
+  SebiPollerScheduler - iPollerTriggerAPI
+  CircularParserWorker - iParserWorkerAPI
+  RequirementExtractionService - iRequirementExtractionAPI
+  GapAnalysisService - iGapAnalysisAPI
+  ImpactAssessmentService - iImpactAssessmentAPI
+  ComplianceDashboardUi - iWebInterface
+}
+
+co --> ComplianceDashboardUi : views circulars and impacts
+ComplianceDashboardUi ..> iWebInterface : uses
+ComplianceDashboardUi --> GapAnalysisService : calls
+ComplianceDashboardUi --> ImpactAssessmentService : calls
+ComplianceDashboardUi --> ComplianceDatabase : queries
+
+SebiPollerScheduler --> SebiPortal : polls circulars
+SebiPollerScheduler --> DocumentStorage : saves PDF
+SebiPollerScheduler --> CircularProcessingQueue : enqueues task
+
+CircularProcessingQueue --> CircularParserWorker : consumes task
+CircularParserWorker --> DocumentStorage : downloads PDF
+CircularParserWorker --> ComplianceDatabase : saves clauses
+CircularParserWorker ..> RequirementExtractionService : triggers extraction
+
+RequirementExtractionService --> AiAnalysisEngine : prompts AI
+RequirementExtractionService --> ComplianceDatabase : stores requirements
+RequirementExtractionService ..> GapAnalysisService : requests gap analysis
+
+GapAnalysisService --> EnterprisePolicyStore : fetches policies
+GapAnalysisService --> AiAnalysisEngine : compares setup
+GapAnalysisService --> ComplianceDatabase : stores gap results
+GapAnalysisService ..> ImpactAssessmentService : triggers impact
+
+ImpactAssessmentService --> AiAnalysisEngine : assesses changes
+ImpactAssessmentService --> ComplianceDatabase : stores impact

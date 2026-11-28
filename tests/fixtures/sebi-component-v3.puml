@@ -1,0 +1,53 @@
+skinparam shadowing false
+skinparam defaultFontSize 13
+skinparam linetype polyline
+skinparam nodesep 60
+skinparam ranksep 70
+skinparam componentStyle uml2
+title SEBI Compliance Monitoring and Analysis System
+
+actor ComplianceOfficer
+
+package "Compliance Platform" {
+  [ComplianceUI] <<ui>> as cui
+  [ReportingService] as rs
+  [ComplianceAnalysisService] as cas
+  [ImpactAssessmentService] as ias
+  [ParserService] as ps
+  [IngestionWorker] <<worker>> as iw
+  [CircularScheduler] <<scheduler>> as cs
+  
+  () "DashboardAPI" as iDashboard
+  () "ReportingAPI" as iReporting
+  () "AnalysisAPI" as iAnalysis
+  () "ImpactAPI" as iImpact
+  () "ParserAPI" as iParser
+  
+  cui - iDashboard
+  rs - iReporting
+  cas - iAnalysis
+  ias - iImpact
+  ps - iParser
+}
+
+cloud "SEBIWebsite" as extSEBI
+cloud "LLMService" as extLLM
+database "MainDatabase" as db
+
+ComplianceOfficer --> iDashboard : views dashboard
+cui ..> iReporting : uses
+cui ..> db : reads/writes
+rs ..> db : reads
+cas ..> db : reads/writes
+ias ..> db : reads/writes
+
+cs --> iw : triggers
+iw --> extSEBI : fetches circulars
+iw ..> iParser : uses
+iw ..> iAnalysis : uses
+iw ..> iImpact : uses
+iw --> db : persists
+
+ps ..> extLLM : uses
+cas ..> extLLM : uses
+ias ..> extLLM : uses

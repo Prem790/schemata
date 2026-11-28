@@ -62,3 +62,37 @@ describe("UI facade rule", () => {
     expect(lintComponentDiagram(ui(["Parsing", "Extraction", "GapAnalysis"])).join("\n")).toMatch(/calls 3 service interfaces/);
   });
 });
+
+describe("queues drawn as interfaces", () => {
+  // From a real run: the telemetry queue came out as an interface circle.
+  const code = `@startuml
+package "EV Platform" {
+  [ChargerGateway] as cg
+  [TelemetryWorker] <<worker>> as tw
+  () "OCPPAPI" as iOcpp
+  () "TelemetryJob" as tj
+  cg - iOcpp
+  cg --> tj : publishes
+  tj ..> tw : delivers
+  tw - tj
+}
+cloud "ChargerDevice" as dev
+dev --> iOcpp : pushes telemetry
+@enduml`;
+
+  it("explains the real problem instead of a circular 'use its interface' message", () => {
+    const issues = lintComponentDiagram(code).join("\n");
+    expect(issues).toMatch(/TelemetryJob is drawn as an interface \(a circle\) but points at TelemetryWorker/);
+    expect(issues).toMatch(/queue "TelemetryJob"/);
+    expect(issues).not.toMatch(/connects directly to TelemetryWorker/);
+  });
+
+  it("is clean once it is a queue", () => {
+    const fixed = code
+      .replace('() "TelemetryJob" as tj', "")
+      .replace("  tw - tj\n", "")
+      .replace("tj ..> tw : delivers", "tj --> tw : delivers")
+      .replace("@enduml", 'queue "TelemetryJob" as tj\n@enduml');
+    expect(lintComponentDiagram(fixed)).toEqual([]);
+  });
+});

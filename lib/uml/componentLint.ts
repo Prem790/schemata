@@ -138,11 +138,21 @@ export function lintComponentDiagram(code: string): string[] {
     }
   }
 
+  // Interfaces are offered and used; they never call anything. An interface with an outgoing arrow is
+  // almost always a queue or topic drawn with the wrong symbol.
+  for (const l of links) {
+    if (l.directed && kind(l.from) === "interface") {
+      issues.push(
+        `${name(l.from)} is drawn as an interface (a circle) but points at ${name(l.to)}. Interfaces never call anything. If ${name(l.from)} is a queue or topic, declare it as queue "${name(l.from)}" and draw producer --> queue : publishes and queue --> ${name(l.to)} : delivers; otherwise reverse the arrow so ${name(l.to)} uses ${name(l.from)}.`,
+      );
+    }
+  }
+
   // Direct calls that bypass an interface the target provides.
   const providedBy = new Map<string, string[]>(); // component -> its interfaces
   for (const [i, cs] of providers) for (const c of cs) providedBy.set(c, [...(providedBy.get(c) ?? []), i]);
   for (const l of links) {
-    if (!l.directed || kind(l.to) !== "component") continue;
+    if (!l.directed || kind(l.to) !== "component" || kind(l.from) === "interface") continue;
     const ifaces = providedBy.get(l.to);
     if (ifaces?.length && l.from !== l.to) {
       issues.push(

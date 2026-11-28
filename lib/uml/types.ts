@@ -136,7 +136,9 @@ export const PLANTUML_GUIDE: Record<DiagramType, string> = {
   * Every consumer connects to the provider's interface, never to the provider component itself: consumer ..> iName : uses.
   * Every interface you declare must have at least one consumer. Do not declare interfaces nobody uses.
   * A component never "uses" its own interface. Actors use the UI's interface (Officer --> iWebUI) or the UI component directly if it has no interface.
-- Queues: producer --> queue : publishes, and queue --> the consumer's interface (or the worker) : delivers.
+- Queues and topics are declared with the queue keyword (queue "TelemetryQueue" as tq), never as an interface circle ().
+  Draw producer --> tq : publishes and tq --> the consumer (or its interface) : delivers.
+- Interfaces never point at anything: links go from a consumer to an interface, or join a provider to its interface.
 - External systems go OUTSIDE the boundary: cloud "Name" as ext. Data stores: database "Name" as db, queue "Name" as q.
 - A ui component never connects to a database, queue or external system. It reaches data only through a service interface.
 - Draw every data store, queue and external system from the spec, and connect each one; nothing is left floating.
@@ -246,6 +248,8 @@ stop
   sequence: `UML sequence diagram of the main flow.
 - Declare every participant first, in order of appearance, with the right keyword: actor, participant, boundary (UI), control (services/workers), database (data stores), queue, and participant "X" as x <<external>> for external systems (the stereotype goes AFTER the alias).
 - Messages: A -> B : call(args) for synchronous calls, A ->> B : event for asynchronous, B --> A : result for replies.
+  Requests are always solid arrows (-> or ->>); dashed arrows (-->) are only for replies going back to the caller.
+- Periodic or repeated messages go in a loop: loop every 30 seconds ... end.
 - activate/deactivate the participant while it is working.
 - Show at least one alternative path with alt ... else ... end (e.g. no new data, or a failure), and loop ... end for repeated work.
 Example:

@@ -57,6 +57,28 @@ With `DATABASE_URL` set (Postgres), every generation is saved. Tables are create
 
 Integration tests run against a real database when `TEST_DATABASE_URL` is set.
 
+## Updating a design (follow-ups)
+
+A follow-up message in an existing chat **edits the latest design** instead of starting over:
+
+1. The model gets the previous spec plus the requested change and returns the updated spec, keeping
+   untouched parts exactly as they were.
+2. Code compares the two specs and lists what changed (`+ component NotificationService`, `~ entity Loan`, …).
+3. Each requested diagram is planned: **reused** if the part of the spec it draws didn't change (no LLM call),
+   **updated** (the model edits the previous diagram's code) if it did or if the message names that diagram,
+   and **new** if the previous version didn't have that type.
+
+If a follow-up describes a **different, unrelated system**, the model says so (`relation: "new_system"`) and code
+double-checks it by comparing element names between the two designs. The new system is then designed from scratch
+(no diff, all diagrams new), and the chat suggests starting a new chat.
+
+A chat can hold several designs (**design lines**). When a chat has more than one, a small routing call picks
+which design a follow-up is about, so you can switch to another system and later come back: "add idle fees"
+updates the EV design even after a hotel design was added in between.
+
+Every version is stored separately (v1, v2, …) with its changes and per-diagram plan, so earlier outputs stay
+exactly as they were. Over the API, send `"conversation_id"` with the follow-up prompt.
+
 ## How it works
 
 1. **Design spec first.** One LLM call turns the prompt into a structured spec (goals, actors, components,

@@ -1,0 +1,4 @@
+# Data validation, stats and --dry-run (no GPU): the ART client
+openpipe-art>=0.5.24
+# Real training additionally needs the GPU backend (NVIDIA GPU + CUDA), installed in the Dockerfile:
+#   pip install --extra-index-url https://download.pytorch.org/whl/cu128 "openpipe-art[backend]"

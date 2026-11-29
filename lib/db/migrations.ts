@@ -102,4 +102,22 @@ export const MIGRATIONS: { id: string; sql: string }[] = [
        WHERE v.id = sub.id AND v.spec IS NOT NULL;
     `,
   },
+  {
+    id: "005_feedback",
+    sql: `
+      -- Case 3: users rate diagrams. One rating per user per diagram (re-rating replaces it).
+      CREATE TABLE feedback (
+        id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        user_id     uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        diagram_id  uuid NOT NULL REFERENCES diagrams(id) ON DELETE CASCADE,
+        rating      smallint NOT NULL CHECK (rating IN (-1, 1)),
+        tags        text[] NOT NULL DEFAULT '{}',
+        comment     text,
+        created_at  timestamptz NOT NULL DEFAULT now(),
+        updated_at  timestamptz NOT NULL DEFAULT now(),
+        UNIQUE (user_id, diagram_id)
+      );
+      CREATE INDEX feedback_by_diagram ON feedback (diagram_id);
+    `,
+  },
 ];

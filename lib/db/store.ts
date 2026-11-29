@@ -8,6 +8,7 @@ import { db } from "./pool";
 
 export type User = { id: string; email: string; name: string | null };
 export type ConversationSummary = { id: string; title: string; updatedAt: string; versions: number };
+export type StoredFeedback = { feedbackRating?: 1 | -1 | null; feedbackTags?: string[] | null; feedbackComment?: string | null };
 export type StoredVersion = {
   id: string;
   versionNo: number;
@@ -29,7 +30,7 @@ export type StoredVersion = {
   totalMs: number | null;
   error: string | null;
   createdAt: string;
-  diagrams: Omit<DiagramResult, "attempts">[];
+  diagrams: (Omit<DiagramResult, "attempts"> & StoredFeedback)[];
 };
 export type ConversationDetail = { id: string; title: string; createdAt: string; versions: StoredVersion[] };
 
@@ -109,10 +110,12 @@ export async function getConversation(userId: string, conversationId: string): P
   const diagrams = await pool.query(
     `SELECT d.id, d.version_id AS "versionId", d.type, d.status, d.plantuml, d.svg, d.error, d.required, d.missing,
             d.issues, d.repairs, d.latency_ms AS "latencyMs", d.tokens_in AS "tokensIn", d.tokens_out AS "tokensOut",
-            d.mode, d.source_diagram_id AS "sourceDiagramId"
+            d.mode, d.source_diagram_id AS "sourceDiagramId",
+            f.rating AS "feedbackRating", f.tags AS "feedbackTags", f.comment AS "feedbackComment"
        FROM diagrams d JOIN versions v ON v.id = d.version_id
+       LEFT JOIN feedback f ON f.diagram_id = d.id AND f.user_id = $2
       WHERE v.conversation_id = $1`,
-    [conversationId],
+    [conversationId, userId],
   );
 
   const byVersion = new Map<string, StoredVersion["diagrams"]>();
@@ -238,7 +241,8 @@ export async function getDesignLines(conversationId: string): Promise<ParentCont
   );
   if (!v.rows.length) return [];
   const d = await pool.query<ParentContext["diagrams"][number] & { versionId: string }>(
-    `SELECT id, version_id AS "versionId", type, status, plantuml, svg, required, missing, issues
+    `SELECT id, version_id AS "versionId", type, status, plantuml, svg, required, missing, issues,
+            mode, source_diagram_id AS "sourceDiagramId"
        FROM diagrams WHERE version_id = ANY($1::uuid[])`,
     [v.rows.map((r) => r.id)],
   );
@@ -265,4 +269,112 @@ export async function lastEffectivePrompt(conversationId: string): Promise<strin
     [conversationId],
   );
   return rows[0]?.p ?? null;
+}
+
+// ---- Feedback (case 3) ----
+
+export const FEEDBACK_TAGS = ["wrong-arrows", "missing-element", "wrong-diagram-type", "messy-layout", "did-not-render", "other"] as const;
+export type FeedbackTag = (typeof FEEDBACK_TAGS)[number];
+export type Feedback = { rating: 1 | -1; tags: FeedbackTag[]; comment: string | null };
+
+/** Saves (or replaces) a user's rating of a diagram. Returns false if the diagram isn't in one of their chats. */
+export async function setFeedback(userId: string, diagramId: string, f: Feedback): Promise<boolean> {
+  const { rowCount } = await (await db()).query(
+    `INSERT INTO feedback (user_id, diagram_id, rating, tags, comment)
+     SELECT $1, d.id, $3, $4, $5
+       FROM diagrams d
+       JOIN versions v ON v.id = d.version_id
+       JOIN conversations c ON c.id = v.conversation_id
+      WHERE d.id = $2 AND c.user_id = $1 AND c.deleted_at IS NULL
+     ON CONFLICT (user_id, diagram_id)
+     DO UPDATE SET rating = EXCLUDED.rating, tags = EXCLUDED.tags, comment = EXCLUDED.comment, updated_at = now()`,
+    [userId, diagramId, f.rating, f.tags, f.comment?.trim().slice(0, 500) || null],
+  );
+  return rowCount === 1;
+}
+
+export async function deleteFeedback(userId: string, diagramId: string): Promise<boolean> {
+  const { rowCount } = await (await db()).query("DELETE FROM feedback WHERE user_id = $1 AND diagram_id = $2", [userId, diagramId]);
+  return rowCount === 1;
+}
+
+/**
+ * What users have flagged on earlier diagrams of a type, to show the model before it draws (learning in context,
+ * no training needed). Tags are counted across all users (a fixed vocabulary, nothing personal); free-text comments
+ * only come from this user's own feedback.
+ */
+export async function getFeedbackHints(userId: string | null, type: DiagramType): Promise<string[]> {
+  const pool = await db();
+  const tags = await pool.query<{ tag: string; n: number }>(
+    `SELECT t AS tag, count(*)::int AS n
+       FROM feedback f JOIN diagrams d ON d.id = f.diagram_id, unnest(f.tags) AS t
+      WHERE d.type = $1 AND f.rating = -1 AND t <> 'other'
+      GROUP BY t ORDER BY n DESC LIMIT 3`,
+    [type],
+  );
+  const comments = userId
+    ? await pool.query<{ comment: string }>(
+        `SELECT f.comment FROM feedback f JOIN diagrams d ON d.id = f.diagram_id
+          WHERE f.user_id = $1 AND d.type = $2 AND f.rating = -1 AND f.comment IS NOT NULL
+          ORDER BY f.updated_at DESC LIMIT 2`,
+        [userId, type],
+      )
+    : { rows: [] };
+  const label: Record<string, string> = {
+    "wrong-arrows": "arrows pointing the wrong way or wrong arrow types",
+    "missing-element": "elements from the design left out",
+    "wrong-diagram-type": "not following the UML notation of this diagram type",
+    "messy-layout": "cluttered, hard-to-read layout",
+    "did-not-render": "invalid PlantUML syntax",
+  };
+  return [
+    ...tags.rows.map((r) => `${label[r.tag] ?? r.tag} (flagged ${r.n}×)`),
+    ...comments.rows.map((r) => `"${r.comment.slice(0, 200)}"`),
+  ];
+}
+
+/** One row per saved diagram, with what the RL export needs: its attempts (exact prompts), metrics and feedback. */
+export type TrainingRow = {
+  diagramId: string;
+  type: DiagramType;
+  status: "ok" | "repaired" | "failed";
+  mode: "new" | "updated" | "reused";
+  repairs: number;
+  missing: string[];
+  issues: string[];
+  latencyMs: number | null;
+  attempts: import("@/lib/generation/orchestrator").Attempt[];
+  versionId: string;
+  versionNo: number;
+  lineNo: number | null;
+  conversationId: string;
+  prompt: string;
+  model: string | null;
+  promptVersion: string | null;
+  createdAt: string;
+  ratings: number[];
+  tags: string[];
+  comments: string[];
+};
+
+export async function getTrainingRows(since?: string): Promise<TrainingRow[]> {
+  const { rows } = await (await db()).query<TrainingRow>(
+    `SELECT d.id AS "diagramId", d.type, d.status, d.mode, d.repairs, d.missing, d.issues, d.latency_ms AS "latencyMs",
+            d.attempts, v.id AS "versionId", v.version_no AS "versionNo", v.line_no AS "lineNo",
+            v.conversation_id AS "conversationId", v.prompt, v.model, v.prompt_version AS "promptVersion",
+            d.created_at AS "createdAt",
+            -- Ratings of this diagram plus of later versions that reused it unchanged.
+            (SELECT COALESCE(array_agg(f.rating), '{}') FROM feedback f JOIN diagrams r ON r.id = f.diagram_id
+              WHERE r.id = d.id OR (r.mode = 'reused' AND r.source_diagram_id = d.id)) AS ratings,
+            (SELECT COALESCE(array_agg(DISTINCT t), '{}') FROM feedback f JOIN diagrams r ON r.id = f.diagram_id, unnest(f.tags) AS t
+              WHERE r.id = d.id OR (r.mode = 'reused' AND r.source_diagram_id = d.id)) AS tags,
+            (SELECT COALESCE(array_agg(f.comment), '{}') FROM feedback f JOIN diagrams r ON r.id = f.diagram_id
+              WHERE (r.id = d.id OR (r.mode = 'reused' AND r.source_diagram_id = d.id)) AND f.comment IS NOT NULL) AS comments
+       FROM diagrams d
+       JOIN versions v ON v.id = d.version_id
+      WHERE d.mode <> 'reused' AND ($1::timestamptz IS NULL OR d.created_at >= $1::timestamptz)
+      ORDER BY d.created_at`,
+    [since ?? null],
+  );
+  return rows;
 }

@@ -1,4 +1,4 @@
-# UML Chat
+# Schemata
 
 A chat platform that turns a software design prompt into **validated, rendered UML diagrams**.
 The LLM writes PlantUML, a PlantUML server renders it to SVG (and acts as the syntax judge),

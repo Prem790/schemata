@@ -1,5 +1,5 @@
 {
-  "name": "uml-chat",
+  "name": "schemata",
   "version": "0.1.0",
   "private": true,
   "description": "Chat platform that turns a software design prompt into validated, rendered UML diagrams.",

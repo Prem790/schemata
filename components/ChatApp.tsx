@@ -157,7 +157,6 @@ export function ChatApp() {
         open={sidebarOpen}
         onClose={toggleSidebar}
         onNewChat={newChat}
-        health={health}
         user={session?.user ?? null}
         historyEnabled={session ? session.historyEnabled : null}
         conversations={conversations}

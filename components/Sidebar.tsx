@@ -2,8 +2,8 @@
 
 import { LogOut, MessageSquare, PanelLeftClose, SquarePen, Trash2 } from "lucide-react";
 import type { ConversationSummary } from "@/lib/db/store";
-import type { Health } from "./ChatApp";
 import type { SessionUser } from "./SignIn";
+import { Logo, initials } from "./Logo";
 
 function groupByDate(items: ConversationSummary[]) {
   const startOfToday = new Date();
@@ -27,7 +27,6 @@ export function Sidebar({
   open,
   onClose,
   onNewChat,
-  health,
   user,
   historyEnabled,
   conversations,
@@ -39,7 +38,6 @@ export function Sidebar({
   open: boolean;
   onClose: () => void;
   onNewChat: () => void;
-  health: Health | null;
   user: SessionUser | null;
   /** null while the page is still asking the server. */
   historyEnabled: boolean | null;
@@ -49,11 +47,6 @@ export function Sidebar({
   onDelete: (id: string) => void;
   onSignOut: () => void;
 }) {
-  const status = !health
-    ? { cls: "bg-zinc-400", text: "Checking…" }
-    : health.ok
-      ? { cls: "bg-emerald-500", text: "Ready" }
-      : { cls: "bg-amber-500", text: !health.plantuml ? "PlantUML offline" : !health.llmConfigured ? "LLM key missing" : !health.db ? "Database offline" : "SESSION_SECRET missing" };
 
   const closeOnMobile = () => {
     if (window.innerWidth < 768) onClose();
@@ -68,7 +61,10 @@ export function Sidebar({
         }`}
       >
         <div className="flex h-12 items-center justify-between px-3">
-          <span className="text-sm font-semibold tracking-tight">UML Chat</span>
+          <span className="flex items-center gap-2">
+            <Logo size={22} />
+            <span className="text-sm font-semibold tracking-tight">Schemata</span>
+          </span>
           <button onClick={onClose} className="icon-btn" title="Close sidebar" aria-label="Close sidebar">
             <PanelLeftClose size={18} />
           </button>
@@ -136,8 +132,8 @@ export function Sidebar({
         <div className="border-t border-zinc-200/70 px-3 py-2 dark:border-zinc-800">
           {user && (
             <div className="flex items-center gap-2 py-1">
-              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-zinc-900 text-xs font-medium uppercase text-white dark:bg-zinc-100 dark:text-zinc-900">
-                {(user.name || user.email)[0]}
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-indigo-500 to-violet-500 text-[11px] font-semibold tracking-wide text-white ring-2 ring-white/10">
+                {initials(user.name || user.email)}
               </span>
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm">{user.name || user.email.split("@")[0]}</span>
@@ -148,11 +144,6 @@ export function Sidebar({
               </button>
             </div>
           )}
-          <div className="flex items-center gap-2 px-1 py-1 text-xs text-zinc-500">
-            <span className={`h-2 w-2 rounded-full ${status.cls}`} />
-            <span>{status.text}</span>
-            {health?.model && <span className="ml-auto truncate font-mono text-[11px]">{health.model}</span>}
-          </div>
         </div>
       </aside>
     </>

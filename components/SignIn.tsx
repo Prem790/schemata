@@ -1,6 +1,7 @@
 "use client";
 
 import { ArrowRight, Loader2 } from "lucide-react";
+import { Logo } from "./Logo";
 import { useState } from "react";
 
 export type SessionUser = { id: string; email: string; name: string | null };
@@ -38,7 +39,10 @@ export function SignIn({ onSignedIn }: { onSignedIn: (user: SessionUser) => void
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-white/70 p-4 backdrop-blur-sm dark:bg-zinc-950/70">
       <form onSubmit={submit} className="w-full max-w-sm rounded-2xl border border-zinc-200 bg-white p-6 shadow-xl dark:border-zinc-800 dark:bg-zinc-900">
-        <h2 className="text-lg font-semibold tracking-tight">Welcome to UML Chat</h2>
+        <div className="flex items-center gap-2.5">
+          <Logo size={28} />
+          <h2 className="text-lg font-semibold tracking-tight">Welcome to Schemata</h2>
+        </div>
         <p className="mt-1 text-sm text-zinc-500">Your name and email keep your chats together. No password needed.</p>
         <div className="mt-5 space-y-3">
           <input className={input} placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" aria-label="Name" />

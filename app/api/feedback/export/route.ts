@@ -47,7 +47,7 @@ export async function GET(req: Request) {
   return new Response(toJsonl(groups), {
     headers: {
       "Content-Type": "application/x-ndjson; charset=utf-8",
-      "Content-Disposition": `attachment; filename="uml-chat-trajectories-${new Date().toISOString().slice(0, 10)}.jsonl"`,
+      "Content-Disposition": `attachment; filename="schemata-trajectories-${new Date().toISOString().slice(0, 10)}.jsonl"`,
     },
   });
 }

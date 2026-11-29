@@ -75,7 +75,7 @@ export async function startGeneration(userId: string | null, ip: string, viaApiK
       const r = await count("true", [], "24 hours");
       if (r.n >= limits.globalPerDay) {
         await client.query("ROLLBACK");
-        return deny("global_daily", "UML Chat has reached its daily limit for everyone.", r.oldest, 86400);
+        return deny("global_daily", "Schemata has reached its daily limit for everyone.", r.oldest, 86400);
       }
     }
 

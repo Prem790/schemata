@@ -1,6 +1,6 @@
 # Trainer: feedback → OpenPipe ART (the "RL container")
 
-UML Chat collects 👍/👎 feedback on every diagram and stores each generation with the exact prompts the model saw,
+Schemata collects 👍/👎 feedback on every diagram and stores each generation with the exact prompts the model saw,
 its outputs, every repair, and quality metrics. This folder turns that into training data for
 [OpenPipe ART](https://github.com/OpenPipe/ART) (Agent Reinforcement Trainer) and trains an open model with it.
 

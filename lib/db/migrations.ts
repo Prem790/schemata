@@ -137,4 +137,15 @@ export const MIGRATIONS: { id: string; sql: string }[] = [
       CREATE INDEX generation_events_time ON generation_events (started_at DESC);
     `,
   },
+  {
+    id: "007_answers_explanations",
+    sql: `
+      -- A follow-up that only asks a question gets a text answer instead of new diagrams.
+      ALTER TABLE versions ADD COLUMN answer text;
+      ALTER TABLE versions DROP CONSTRAINT IF EXISTS versions_relation_check;
+      ALTER TABLE versions ADD CONSTRAINT versions_relation_check CHECK (relation IN ('new', 'update', 'new_system', 'question'));
+      -- A short, plain-language explanation of each diagram, written by the model with the diagram.
+      ALTER TABLE diagrams ADD COLUMN explanation text;
+    `,
+  },
 ];

@@ -8,7 +8,7 @@ import type { RenderResult } from "@/lib/uml/render";
  */
 
 export type CallRecord = {
-  purpose: "spec" | "diagram" | "repair" | "route";
+  purpose: "spec" | "diagram" | "repair" | "route" | "intent";
   diagramType?: string;
   /** Milliseconds since the request started, and how long the call took. */
   startMs: number;
@@ -126,7 +126,7 @@ export function createTimer() {
         };
       }
       return {
-        routingMs: sum(calls.filter((c) => c.purpose === "route").map((c) => c.ms)),
+        routingMs: sum(calls.filter((c) => c.purpose === "route" || c.purpose === "intent").map((c) => c.ms)),
         specMs: specCalls[0]?.ms ?? 0,
         specFixMs: sum(specCalls.slice(1).map((c) => c.ms)),
         firstDiagramMs,

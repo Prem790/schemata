@@ -15,7 +15,9 @@ export type StoredVersion = {
   prompt: string;
   changes: string[];
   plan: { type: DiagramType; mode: "new" | "update" | "reuse"; reason?: string }[];
-  relation: "new" | "update" | "new_system";
+  relation: "new" | "update" | "new_system" | "question";
+  /** For a follow-up that was only a question: the text answer (no diagrams). */
+  answer: string | null;
   /** For an update: the version it was built on (may be an earlier design line, not just the previous message). */
   parentVersionNo: number | null;
   diagramTypes: DiagramType[];
@@ -102,7 +104,7 @@ export async function getConversation(userId: string, conversationId: string): P
   const versions = await pool.query(
     `SELECT id, version_no AS "versionNo", prompt, diagram_types AS "diagramTypes", status, spec,
             spec_issues AS "specIssues", spec_auto_added AS "specAutoAdded", spec_fixed AS "specFixed",
-            spec_ms AS "specMs", model, timings, total_ms AS "totalMs", error, v.created_at AS "createdAt", v.changes, v.plan, v.relation,
+            spec_ms AS "specMs", model, timings, total_ms AS "totalMs", error, v.created_at AS "createdAt", v.changes, v.plan, v.relation, v.answer,
             (SELECT p.version_no FROM versions p WHERE p.id = v.parent_version_id) AS "parentVersionNo"
        FROM versions v WHERE v.conversation_id = $1 ORDER BY v.version_no`,
     [conversationId],
@@ -110,7 +112,7 @@ export async function getConversation(userId: string, conversationId: string): P
   const diagrams = await pool.query(
     `SELECT d.id, d.version_id AS "versionId", d.type, d.status, d.plantuml, d.svg, d.error, d.required, d.missing,
             d.issues, d.repairs, d.latency_ms AS "latencyMs", d.tokens_in AS "tokensIn", d.tokens_out AS "tokensOut",
-            d.mode, d.source_diagram_id AS "sourceDiagramId",
+            d.mode, d.source_diagram_id AS "sourceDiagramId", d.explanation,
             f.rating AS "feedbackRating", f.tags AS "feedbackTags", f.comment AS "feedbackComment"
        FROM diagrams d JOIN versions v ON v.id = d.version_id
        LEFT JOIN feedback f ON f.diagram_id = d.id AND f.user_id = $2
@@ -199,15 +201,20 @@ export async function titleFromSpec(conversationId: string, versionNo: number, t
 export async function saveDiagram(versionId: string, d: DiagramResult): Promise<void> {
   await (await db()).query(
     `INSERT INTO diagrams (id, version_id, type, status, plantuml, svg, error, required, missing, issues, repairs,
-                           attempts, latency_ms, tokens_in, tokens_out, mode, source_diagram_id)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+                           attempts, latency_ms, tokens_in, tokens_out, mode, source_diagram_id, explanation)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
      ON CONFLICT (id) DO NOTHING`,
     [
       d.id, versionId, d.type, d.status, d.plantuml, d.svg, d.error,
       JSON.stringify(d.required), JSON.stringify(d.missing), JSON.stringify(d.issues), d.repairs,
-      JSON.stringify(d.attempts), d.latencyMs, d.tokensIn, d.tokensOut, d.mode, d.sourceDiagramId,
+      JSON.stringify(d.attempts), d.latencyMs, d.tokensIn, d.tokensOut, d.mode, d.sourceDiagramId, d.explanation ?? null,
     ],
   );
+}
+
+/** Marks a version as a question that was answered in text (it has no design of its own, so it never becomes a design line). */
+export async function saveAnswer(versionId: string, answer: string): Promise<void> {
+  await (await db()).query("UPDATE versions SET relation = 'question', answer = $2 WHERE id = $1", [versionId, answer]);
 }
 
 export async function finishVersion(
@@ -242,7 +249,7 @@ export async function getDesignLines(conversationId: string): Promise<ParentCont
   if (!v.rows.length) return [];
   const d = await pool.query<ParentContext["diagrams"][number] & { versionId: string }>(
     `SELECT id, version_id AS "versionId", type, status, plantuml, svg, required, missing, issues,
-            mode, source_diagram_id AS "sourceDiagramId"
+            mode, source_diagram_id AS "sourceDiagramId", explanation
        FROM diagrams WHERE version_id = ANY($1::uuid[])`,
     [v.rows.map((r) => r.id)],
   );

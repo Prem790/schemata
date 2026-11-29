@@ -36,7 +36,9 @@ export type StreamState = {
   parentVersionNo: number | null;
   specChanges: string[];
   plan: { type: DiagramType; mode: "new" | "update" | "reuse"; reason?: string }[];
-  relation: "new" | "update" | "new_system";
+  relation: "new" | "update" | "new_system" | "question";
+  /** A follow-up that was only a question: the text answer (no diagrams are drawn). */
+  answer: string | null;
 };
 
 /** One prompt and everything generated for it. */
@@ -72,6 +74,7 @@ const emptyStream = (): StreamState => ({
   specChanges: [],
   plan: [],
   relation: "new",
+  answer: null,
 });
 
 /** Applies one SSE event from /api/generate to a turn's stream state. */
@@ -107,6 +110,8 @@ function reduce(s: StreamState, event: string, data: any): StreamState {
       return card(data.id, { phase: "failed", result: data });
     case "error":
       return { ...s, error: data.message };
+    case "answer":
+      return { ...s, answer: data.text, relation: "question", parentVersionNo: data.parentVersionNo, cards: [] };
     case "notice":
       return { ...s, notices: [...s.notices, data.message] };
     case "done":
@@ -284,13 +289,14 @@ function versionToTurn(v: StoredVersion): Turn {
       notices: stillRunning ? ["Still generating on the server. This updates by itself when it's done."] : [],
       parentVersionNo: v.relation === "update" ? (v.parentVersionNo ?? v.versionNo - 1) : v.relation === "new_system" ? v.versionNo - 1 : null,
       relation: v.relation ?? "new",
+      answer: v.answer ?? null,
       specChanges: v.changes ?? [],
       plan: v.plan ?? [],
       done:
         v.totalMs != null
           ? { status: v.status, totalMs: v.totalMs, timings: v.timings ?? {}, breakdown: (v.timings as { breakdown?: Breakdown } | null)?.breakdown }
           : null,
-      cards: v.diagramTypes.map((type) => {
+      cards: (v.relation === "question" ? [] : v.diagramTypes).map((type) => {
         const d = byType.get(type);
         if (!d && stillRunning) return { id: `${v.id}-${type}`, type, phase: v.spec ? ("generating" as const) : ("waiting" as const) };
         if (!d) return { id: `${v.id}-${type}`, type, phase: "failed" as const, lastError: "Not saved: the generation stopped before this diagram finished." };

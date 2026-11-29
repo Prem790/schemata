@@ -72,6 +72,7 @@ describe.skipIf(!url)("database (integration)", () => {
 
     const v1 = detail!.versions[0];
     expect(v1.spec?.title).toBe("SEBI Circular Compliance Monitor");
+    expect(v1.diagrams.every((d) => d.explanation?.startsWith("(mock)"))).toBe(true);
     expect(v1.diagrams.every((d) => d.svg === "<svg/>" && d.plantuml?.startsWith("@startuml"))).toBe(true);
   });
 
@@ -96,6 +97,27 @@ describe.skipIf(!url)("database (integration)", () => {
     expect(lines[0].effectivePrompt).toContain("add idle fees");
     const versions = (await store.getConversation(user.id, conversationId))!.versions;
     expect(versions.map((v) => v.parentVersionNo)).toEqual([null, 1, 1]);
+  });
+
+  it("saves a question as an answer that never becomes a design to update", async () => {
+    const user = await store.upsertUser("asker@example.com");
+    const conversationId = await store.createConversation(user.id, "q");
+    const render = async () => ({ ok: true as const, svg: "<svg/>", ms: 1 });
+    const v1 = await store.createVersion(conversationId, "SEBI compliance monitor", ["component"], "v3");
+    let rec = recorder.createRecorder({ conversationId, versionId: v1.id, versionNo: 1 }, "mock-model");
+    await orchestrator.runGeneration("SEBI compliance monitor", ["component"], { llm: new mock.MockProvider(), render, emit: (e) => rec.record(e) });
+    await rec.flush();
+    const v2 = await store.createVersion(conversationId, "Explain the component diagram", ["component"], "v3");
+    rec = recorder.createRecorder({ conversationId, versionId: v2.id, versionNo: 2 }, "mock-model");
+    await orchestrator.runGeneration("Explain the component diagram", ["component"], { llm: new mock.MockProvider(), render, emit: (e) => rec.record(e) }, await store.getDesignLines(conversationId));
+    expect(await rec.flush()).toBe(true);
+
+    const detail = await store.getConversation(user.id, conversationId);
+    const q = detail!.versions[1];
+    expect([q.relation, q.status, q.diagrams.length]).toEqual(["question", "completed", 0]);
+    expect(q.answer).toContain("Explain the component diagram");
+    // The next change still builds on v1, the last version with a design and diagrams.
+    expect((await store.getDesignLines(conversationId)).map((l) => l.versionNo)).toEqual([1]);
   });
 
   it("stores feedback per user, only on their own diagrams, and feeds it to the export and hints", async () => {

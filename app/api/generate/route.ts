@@ -298,6 +298,7 @@ export async function POST(req: Request) {
           : null;
       })(),
       changes: result.changes,
+      answer: result.answer ?? null,
       spec: result.spec,
       diagrams: result.diagrams.map(({ attempts, ...d }) => d),
       timings: done?.event === "done" ? done.data : null,

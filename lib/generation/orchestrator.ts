@@ -13,8 +13,10 @@ import {
   routeUserPrompt,
   specUpdatePrompt,
   diagramUpdatePrompt,
+  INTENT_SYSTEM,
+  intentUserPrompt,
 } from "@/lib/llm/prompts";
-import { DesignSpec, DesignSpecJsonSchema, DiagramOutput, DiagramOutputJsonSchema, SpecPatch, SpecPatchJsonSchema, SpecUpdateOutput, SpecUpdateOutputJsonSchema } from "@/lib/schemas";
+import { DesignSpec, DesignSpecJsonSchema, DiagramOutput, IntentOutput, IntentOutputJsonSchema, DiagramOutputJsonSchema, SpecPatch, SpecPatchJsonSchema, SpecUpdateOutput, SpecUpdateOutputJsonSchema } from "@/lib/schemas";
 import { applySpecPatch } from "./specPatch";
 import { fillNote, scopeNote, trimToScope } from "./specScope";
 import { lintComponentDiagram, pruneUnusedInterfaces } from "@/lib/uml/componentLint";
@@ -25,7 +27,7 @@ import type { RenderResult } from "@/lib/uml/render";
 import type { DiagramType } from "@/lib/uml/types";
 import { checkSpec, consolidateDatabases, ensureExistingSetup } from "./specCheck";
 import { type Breakdown, createTimer } from "./timing";
-import { type DiagramPlan, type ParentContext, appendChange, diffSpecs, isNewSystem, planDiagrams } from "./update";
+import { type DiagramPlan, type ParentContext, appendChange, diffSpecs, isNewSystem, mentionedTypes, planDiagrams } from "./update";
 
 export type Attempt = {
   code: string;
@@ -62,6 +64,8 @@ export type DiagramResult = {
   mode: "new" | "updated" | "reused";
   /** For updated/reused diagrams: the diagram in the previous version this one came from. */
   sourceDiagramId: string | null;
+  /** 2-3 plain sentences from the model: what this diagram shows and how to read it. */
+  explanation: string | null;
 };
 
 export type GenerationEvent =
@@ -97,6 +101,8 @@ export type GenerationEvent =
   | { event: "diagram_completed"; data: DiagramResult }
   | { event: "diagram_failed"; data: DiagramResult }
   | { event: "error"; data: { message: string } }
+  /** The follow-up was only a question: a text answer about the design, nothing redrawn. */
+  | { event: "answer"; data: { text: string; parentVersionNo: number } }
   /** Sent by the API route, not the orchestrator: where this generation is saved (or why it isn't). */
   | { event: "conversation"; data: { conversationId: string; versionId: string; versionNo: number } }
   | { event: "notice"; data: { message: string } }
@@ -131,7 +137,7 @@ export async function runGeneration(
   context?: ParentContext | ParentContext[] | null,
   /** Mistakes users flagged on earlier diagrams of each type, shown to the model so it avoids them now. */
   options?: { feedbackHints?: Partial<Record<DiagramType, string[]>> },
-): Promise<{ status: "completed" | "partial" | "failed"; spec: DesignSpec | null; diagrams: DiagramResult[]; changes: string[] }> {
+): Promise<{ status: "completed" | "partial" | "failed"; spec: DesignSpec | null; diagrams: DiagramResult[]; changes: string[]; answer?: string }> {
   const timer = createTimer();
   const started = timer.started;
   const outerEmit = deps.emit;
@@ -163,6 +169,17 @@ export async function runGeneration(
       parent = lines.find((l) => l.lineNo === target) ?? latest;
     }
   }
+  // A follow-up that only asks something ("explain the timing diagram") is answered in text; nothing is redrawn.
+  if (parent && relation === "update") {
+    const answer = await answerIfQuestion(parent, prompt, deps);
+    if (answer) {
+      deps.emit({ event: "answer", data: { text: answer, parentVersionNo: parent.versionNo } });
+      const breakdown = timer.breakdown([]);
+      deps.emit({ event: "done", data: { status: "completed", timings: {}, totalMs: breakdown.totalMs, breakdown } });
+      return { status: "completed", spec: parent.spec, diagrams: [], changes: [], answer };
+    }
+  }
+
   let lineNo = parent ? parent.lineNo : relation === "new_system" ? nextLine : 1;
   // For an update, checks and prompts see the original request plus every change so far.
   let history = parent ? appendChange(parent.effectivePrompt, prompt) : prompt;
@@ -263,7 +280,7 @@ export async function runGeneration(
   const settled = await Promise.allSettled(
     ids.map(({ id, type }, i) => {
       const plan = plans[i];
-      if (plan.mode === "reuse") return Promise.resolve(reuseDiagram(id, plan.source, spec, deps));
+      if (plan.mode === "reuse") return reuseDiagram(id, plan.source, spec, parent!.spec.title, deps);
       const base = plan.mode === "update" ? { previous: plan.source.plantuml!, sourceId: plan.source.id, change: prompt, changes } : undefined;
       return generateDiagram(id, type, history, spec, { ...deps, render: timer.wrapRender(type, deps.render) }, base, options?.feedbackHints?.[type] ?? []);
     }),
@@ -305,6 +322,32 @@ async function routeToLine(lines: ParentContext[], message: string, deps: Deps):
   }
 }
 
+/** Asks whether a follow-up is a question; returns the answer text for a question, null for a change (or on any error). */
+async function answerIfQuestion(parent: ParentContext, message: string, deps: Deps): Promise<string | null> {
+  try {
+    // Show the model the code of the diagrams the message names, so it can explain what is actually drawn.
+    const named = new Set(mentionedTypes(message));
+    const res = await deps.llm.generateJson({
+      purpose: "intent",
+      system: INTENT_SYSTEM,
+      user: intentUserPrompt(message, parent.spec, parent.diagrams.filter((d) => named.has(d.type))),
+      jsonSchema: IntentOutputJsonSchema,
+      temperature: 0,
+      thinking: "none",
+    });
+    const out = IntentOutput.parse(res.data);
+    return out.kind === "question" && out.answer.trim() ? out.answer.trim() : null;
+  } catch {
+    return null; // when unsure, treat it as a change (the old behaviour)
+  }
+}
+
+/** Puts the design's current title into a reused diagram's title line (e.g. after the system was renamed). */
+export function retitle(code: string, oldTitle: string, newTitle: string): string {
+  if (!oldTitle || oldTitle === newTitle) return code;
+  return code.replace(/^(\s*title\s+)(.*)$/m, (line, head: string, text: string) => (text.includes(oldTitle) ? head + text.replace(oldTitle, newTitle) : line));
+}
+
 async function updateSpec(parent: ParentContext, change: string, deps: Deps, types: DiagramType[]): Promise<SpecUpdateOutput> {
   const res = await deps.llm.generateJson({
     purpose: "spec",
@@ -319,14 +362,29 @@ async function updateSpec(parent: ParentContext, change: string, deps: Deps, typ
   return wrapped.success ? wrapped.data : { relation: "update", spec: DesignSpec.parse(res.data) };
 }
 
-/** Carries a diagram over from the previous version unchanged (its part of the design didn't change). */
-function reuseDiagram(id: string, source: ParentContext["diagrams"][number], spec: DesignSpec, deps: Deps): DiagramResult {
+/**
+ * Carries a diagram over from the previous version (its part of the design didn't change). If the system's title
+ * changed, only the title line is updated and re-rendered: no model call.
+ */
+async function reuseDiagram(id: string, source: ParentContext["diagrams"][number], spec: DesignSpec, oldTitle: string, deps: Deps): Promise<DiagramResult> {
+  let plantuml = source.plantuml;
+  let svg = source.svg;
+  if (plantuml) {
+    const retitled = retitle(plantuml, oldTitle, spec.title);
+    if (retitled !== plantuml) {
+      const rendered = await deps.render(retitled).catch(() => null);
+      if (rendered?.ok) {
+        plantuml = retitled;
+        svg = rendered.svg;
+      }
+    }
+  }
   const result: DiagramResult = {
     id,
     type: source.type,
     status: source.status === "repaired" ? "ok" : source.status,
-    plantuml: source.plantuml,
-    svg: source.svg,
+    plantuml,
+    svg,
     error: null,
     required: requiredElements(source.type, spec),
     missing: source.missing,
@@ -339,6 +397,7 @@ function reuseDiagram(id: string, source: ParentContext["diagrams"][number], spe
     mode: "reused",
     // Point at the diagram the model actually drew, even across several reuses, so feedback reaches it.
     sourceDiagramId: source.mode === "reused" && source.sourceDiagramId ? source.sourceDiagramId : source.id,
+    explanation: source.explanation ?? null,
   };
   deps.emit({ event: "diagram_completed", data: result });
   return result;
@@ -393,6 +452,7 @@ async function generateDiagram(
       tokensOut,
       mode: base ? "updated" : "new",
       sourceDiagramId: base?.sourceId ?? null,
+      explanation,
     };
     deps.emit({ event: partial.status === "failed" ? "diagram_failed" : "diagram_completed", data: result });
     return result;
@@ -409,6 +469,7 @@ async function generateDiagram(
         })
       : null;
 
+  let explanation: string | null = null;
   let lastRequest: Attempt["request"];
   const record = (a: Attempt) => attempts.push(lastRequest ? { ...a, request: lastRequest } : a);
 
@@ -426,7 +487,9 @@ async function generateDiagram(
     });
     tokensIn += res.tokensIn;
     tokensOut += res.tokensOut;
-    const output = DiagramOutput.parse(res.data).plantuml;
+    const parsed = DiagramOutput.parse(res.data);
+    const output = parsed.plantuml;
+    if (parsed.explanation.trim()) explanation = parsed.explanation.trim();
     lastRequest = { purpose, system, user, output };
     const code = applyLayout(fixKnownSyntax(cleanPlantUml(output), type), type);
     // Component diagrams: drop interface circles nobody uses (free, instead of an LLM repair).
@@ -543,5 +606,6 @@ function failedResult(id: string, type: DiagramType, message: string): DiagramRe
     tokensOut: 0,
     mode: "new",
     sourceDiagramId: null,
+    explanation: null,
   };
 }

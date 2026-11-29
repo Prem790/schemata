@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type GenerationEvent, runGeneration } from "@/lib/generation/orchestrator";
+import { type GenerationEvent, retitle, runGeneration } from "@/lib/generation/orchestrator";
 import { type ParentContext, appendChange, designOverlap, diffSpecs, isNewSystem, mentionedTypes, planDiagrams } from "@/lib/generation/update";
 import { MOCK_SPEC, MockProvider } from "@/lib/llm/mock";
 import type { JsonRequest, LlmProvider } from "@/lib/llm/provider";
@@ -99,15 +99,17 @@ describe("runGeneration with a previous version (case 2)", () => {
     const change = "Add email alerts for high-impact gaps";
     const result = await runGeneration(change, ["component", "class"], { llm, render: okRender, emit: (e) => events.push(e) }, p);
 
-    // One spec-update call that sees the old spec and the change, then one diagram edit. No call for the component diagram.
+    // A quick "change or question?" check, one spec-update call that sees the old spec and the change, then one
+    // diagram edit. No call for the component diagram.
     expect(calls.map((c) => [c.purpose, c.diagramType ?? null])).toEqual([
+      ["intent", null],
       ["spec", null],
       ["diagram", "class"],
     ]);
-    expect(calls[0].user).toContain("Current design spec");
-    expect(calls[0].user).toContain(change);
-    expect(calls[1].user).toContain("Current diagram");
-    expect(calls[1].user).toContain("class Circular");
+    expect(calls[1].user).toContain("Current design spec");
+    expect(calls[1].user).toContain(change);
+    expect(calls[2].user).toContain("Current diagram");
+    expect(calls[2].user).toContain("class Circular");
 
     const [component, cls] = result.diagrams;
     expect([component.mode, component.svg, component.sourceDiagramId]).toEqual(["reused", "<svg>component v1</svg>", p.diagrams[0].id]);
@@ -270,5 +272,55 @@ describe("several designs in one chat (design lines)", () => {
     const { llm, calls } = routed(1);
     await runGeneration("add idle fees", ["component"], { llm, render: okRender, emit: () => {} }, [ev()]);
     expect(calls.some((c) => c.purpose === "route")).toBe(false);
+  });
+});
+
+describe("questions and reused diagrams", () => {
+  it("answers a question about the design in text and redraws nothing", async () => {
+    const calls: JsonRequest[] = [];
+    const mock = new MockProvider();
+    const llm: LlmProvider = { name: "s", model: "s", generateJson: (r) => (calls.push(r), mock.generateJson(r)) };
+    const events: GenerationEvent[] = [];
+    const p = parent();
+    const result = await runGeneration("Could you explain the class diagram you drew?", ["component", "class"], { llm, render: okRender, emit: (e) => events.push(e) }, p);
+    expect(calls.map((c) => c.purpose)).toEqual(["intent"]);
+    // The model sees the code of the diagram the question is about.
+    expect(calls[0].user).toContain("class Circular");
+    expect(result.diagrams).toEqual([]);
+    expect(result.answer).toContain("explain the class diagram");
+    const answer = events.find((e) => e.event === "answer");
+    expect(answer?.event === "answer" && answer.data.parentVersionNo).toBe(1);
+    expect(events.at(-1)?.event).toBe("done");
+  });
+
+  it("treats a request phrased as a question as a change", async () => {
+    const calls: JsonRequest[] = [];
+    const mock = new MockProvider();
+    const llm: LlmProvider = { name: "s", model: "s", generateJson: (r) => (calls.push(r), mock.generateJson(r)) };
+    const result = await runGeneration("Why is there no cache? Add one", ["component"], { llm, render: okRender, emit: () => {} }, parent());
+    expect(calls.map((c) => c.purpose).slice(0, 2)).toEqual(["intent", "spec"]);
+    expect(result.diagrams).toHaveLength(1);
+  });
+
+  it("gives a reused diagram the design's new title without a model call", () => {
+    const code = "@startuml\ntitle Brazilian HFT System - Object Diagram\nobject a\n@enduml";
+    expect(retitle(code, "Brazilian HFT System", "Cross-Region HFT System")).toContain("title Cross-Region HFT System - Object Diagram");
+    expect(retitle(code, "Something else", "New")).toBe(code);
+  });
+
+  it("re-renders a reused diagram whose title changed, and keeps its explanation", async () => {
+    const mock = new MockProvider();
+    const p = parent();
+    p.diagrams[0] = { ...p.diagrams[0], plantuml: `@startuml\ntitle ${p.spec.title}\n[A]\n@enduml`, explanation: "Shows the parts." };
+    const renamed = { ...withAlerts(), title: "SEBI Compliance Hub" };
+    const llm: LlmProvider = {
+      name: "s",
+      model: "s",
+      generateJson: (r) => (r.purpose === "spec" ? Promise.resolve({ data: renamed, tokensIn: 0, tokensOut: 0, ms: 1 }) : mock.generateJson(r)),
+    };
+    const result = await runGeneration("Add email alerts for high-impact gaps", ["component"], { llm, render: okRender, emit: () => {} }, p);
+    const [component] = result.diagrams;
+    expect([component.mode, component.svg, component.explanation]).toEqual(["reused", "<svg>new</svg>", "Shows the parts."]);
+    expect(component.plantuml).toContain("title SEBI Compliance Hub");
   });
 });

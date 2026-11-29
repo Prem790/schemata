@@ -1,9 +1,9 @@
 "use client";
 
-import { AlertTriangle, Check, Code2, Copy, Download, FileCode, Image as ImageIcon, Maximize2 } from "lucide-react";
+import { AlertTriangle, Check, Code2, Copy, Download, FileCode, Image as ImageIcon, Info, Maximize2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { CardState } from "@/lib/useGenerationStream";
-import { DIAGRAM_LABELS } from "@/lib/uml/types";
+import { DIAGRAM_LABELS, HOW_TO_READ } from "@/lib/uml/types";
 import { DRAWING_PHRASES, PhaseIcon, download, fmtSeconds, pickFor } from "./shared";
 import { DiagramViewer } from "./DiagramViewer";
 import { FeedbackControl } from "./FeedbackControl";
@@ -116,6 +116,22 @@ export function DiagramCard({ card, canRate = false }: { card: CardState & { pla
           <AlertTriangle size={14} className="mt-px shrink-0" />
           <span className="break-words">{r?.error ?? card.lastError ?? "Generation failed."}</span>
         </div>
+      )}
+
+      {r?.svg && (
+        <details open className="group border-t border-zinc-200 px-4 py-2.5 text-sm dark:border-zinc-800">
+          <summary className="flex cursor-pointer list-none items-center gap-1.5 text-xs font-medium text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200">
+            <Info size={13} />
+            About this diagram
+          </summary>
+          <div className="mt-1.5 space-y-1.5 leading-relaxed">
+            {r.explanation && <p className="text-zinc-700 dark:text-zinc-300">{r.explanation}</p>}
+            <p className="text-xs text-zinc-500">
+              <span className="font-medium">How to read it: </span>
+              {HOW_TO_READ[card.type]}
+            </p>
+          </div>
+        </details>
       )}
 
       {r?.svg && (

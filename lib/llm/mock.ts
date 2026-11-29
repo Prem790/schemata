@@ -173,6 +173,17 @@ export class MockProvider implements LlmProvider {
       const latest = lines.sort((a, b) => b.v - a.v)[0];
       return { data: { design: (hit ?? latest)?.n ?? 0 }, tokensIn: 0, tokensOut: 0, ms: 100 };
     }
+    if (req.purpose === "intent") {
+      // Messages that start like a question about the design are answered; everything else is a change.
+      const message = (/New message:\s*"""\s*([\s\S]*?)\s*"""/.exec(req.user)?.[1] ?? "").trim();
+      const question = /^(explain|what|why|how|could you explain|can you explain)\b/i.test(message) && !/\b(add|remove|change|redraw)\b/i.test(message);
+      return {
+        data: question ? { kind: "question", answer: `(mock) This answers: ${message.slice(0, 80)}` } : { kind: "change", answer: "" },
+        tokensIn: 0,
+        tokensOut: 0,
+        ms: 100,
+      };
+    }
     if (req.purpose === "spec") {
       // A fix request as a patch: the mock changes nothing (a real model returns the corrections).
       if (req.user.includes("Return JSON with only what changes")) {
@@ -196,6 +207,6 @@ export class MockProvider implements LlmProvider {
     const type = req.diagramType ?? "sequence";
     const plantuml =
       DIAGRAMS[type] ?? `@startuml\ntitle ${type} (mock)\n[CircularFetcher] --> [ClauseParser]\n@enduml`;
-    return { data: { plantuml }, tokensIn: 0, tokensOut: 0, ms: 300 };
+    return { data: { plantuml, explanation: `(mock) What this ${type} diagram shows and how to read it.` }, tokensIn: 0, tokensOut: 0, ms: 300 };
   }
 }

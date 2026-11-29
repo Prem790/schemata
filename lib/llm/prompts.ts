@@ -69,7 +69,9 @@ General rules:
 - Follow UML semantics for this diagram type; do not turn it into a generic flowchart.
 - Readable: clear labels on relationships, no duplicate elements.
 - Do not use !include, !theme, !pragma or external files.
-Return JSON: {"plantuml": "<code>"}.`;
+Also write "explanation": 2-3 short sentences in plain English for someone new to UML: what this diagram shows for
+THIS system and how to read it, naming one or two real elements from it. No markdown, no PlantUML.
+Return JSON: {"plantuml": "<code>", "explanation": "<text>"}.`;
 }
 
 export function diagramUserPrompt(prompt: string, spec: DesignSpec, required: string[]): string {
@@ -94,7 +96,7 @@ Error: ${error}
 Code (line numbers added for reference only):
 ${numbered(code)}
 
-Return the corrected diagram as JSON {"plantuml": "<code>"}. Fix the error with the smallest change and keep the content the same. Do not include line numbers.`;
+Return the corrected diagram as JSON {"plantuml": "<code>", "explanation": "<2-3 sentences>"}. Fix the error with the smallest change and keep the content the same. Do not include line numbers.`;
 }
 
 export function qualityRepairPrompt(code: string, missing: string[], issues: string[], spec: DesignSpec): string {
@@ -112,7 +114,35 @@ Design spec (JSON):
 ${JSON.stringify(spec, null, 2)}
 
 Fix every problem listed, keep everything else that is correct, and do not add skinparam lines.
-Return JSON {"plantuml": "<code>"}.`;
+Return JSON {"plantuml": "<code>", "explanation": "<2-3 sentences>"}.`;
+}
+
+// ---- Follow-ups: a change, or just a question? ----
+
+export const INTENT_SYSTEM = `You help a user who is working on a software design and its UML diagrams in a chat.
+Decide what their new message is:
+- "change": it asks to add, remove, modify, redraw, extend or correct anything (in the system or in a diagram),
+  even if it is phrased as a question ("can you add caching?", "why no queue? add one").
+- "question": it only asks to understand something: explain a diagram, why something is there, what an element
+  means, how a flow works. Nothing should be redrawn.
+For "question", write "answer": a clear, friendly explanation in plain English, at most about 150 words, based on
+the design and diagram code given (name the real elements). Plain text only: no markdown, no backticks, no bold.
+Start with one or two sentences; if a list helps, put each point on its own line starting with "- ". If the design
+does not contain what they ask about, say so briefly. For "change", "answer" is "".
+Return JSON {"kind": "change" | "question", "answer": "<text>"}.`;
+
+export function intentUserPrompt(message: string, spec: DesignSpec, diagrams: { type: string; plantuml: string | null }[]): string {
+  const code = diagrams
+    .filter((d) => d.plantuml)
+    .map((d) => `${d.type} diagram (PlantUML):\n${d.plantuml}`)
+    .join("\n\n");
+  return `Current design (JSON):
+${JSON.stringify(spec)}
+${code ? `\n${code}\n` : ""}
+New message:
+"""
+${message}
+"""`;
 }
 
 // ---- Updating an existing design (case 2) ----

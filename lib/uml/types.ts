@@ -56,6 +56,24 @@ const ALIASES: Record<string, DiagramType> = {
   umlprofile: "profile",
 };
 
+/** One plain sentence per type: how to read it. Shown under every diagram, so people new to UML can follow it. */
+export const HOW_TO_READ: Record<DiagramType, string> = {
+  class: "Boxes are the kinds of things the system stores, with their fields; lines show how they relate (a diamond means one is made of others, numbers say how many).",
+  object: "A snapshot of real example data at one moment: each box is one concrete record with its actual values, and lines show which records point to which.",
+  component: "Boxes are the parts of the software; a lollipop is a service a part offers, and a line into it means another part uses that service.",
+  "composite-structure": "Shows what one part is built from inside: the inner parts, and the ports and connections they use to talk to each other.",
+  deployment: "Shows where the software runs: 3D boxes are machines, servers or cloud services, and lines are the network connections between them.",
+  package: "Folders group related parts of the system; dashed arrows show which group depends on which.",
+  usecase: "Stick figures are users or outside systems; ovals inside the box are the things they can do with the system.",
+  activity: "A flowchart of one process from the black start dot to the end: rounded boxes are steps, diamonds are decisions, and lanes show who does each step.",
+  state: "Shows the stages one thing goes through (rounded boxes) and what event moves it from one stage to the next (labelled arrows).",
+  sequence: "Read top to bottom: each column is a participant, and arrows are the messages they send, in time order; dashed arrows are replies.",
+  communication: "The same messages as a sequence diagram, drawn as a network: numbers on the links give the order the messages happen in.",
+  "interaction-overview": "A high-level flow where each step is a whole interaction; it shows the order and the decisions between them.",
+  timing: "Read left to right along a time axis: each row is one participant, and the line shows which state it is in at each moment and when it changes.",
+  profile: "Defines custom UML labels (stereotypes such as «service») and which kinds of elements they can be applied to.",
+};
+
 export const DIAGRAM_LABELS: Record<DiagramType, string> = {
   class: "Class",
   object: "Object",
@@ -216,8 +234,10 @@ enum OrderStatus {
 Order "1" *-- "1..*" OrderLine : contains
 Order --> OrderStatus
 @enduml`,
-  object: `UML object diagram: a concrete snapshot of instances.
-- object "name : EntityType" as o1 { field = value } with realistic example values for every entity in the spec.
+  object: `UML object diagram: a concrete snapshot of example DATA at one moment.
+- Show ONE realistic scenario as a short chain of linked records (e.g. one order -> its execution report -> the trade -> the updated position), with ids that match across the objects.
+- Only data records: one instance per data entity of the spec, at most 10 objects in total. Do NOT draw services, workers, gateways, queues, databases or people: they belong in component and deployment diagrams.
+- object "name : EntityType" as o1 { field = value }, with 3-5 key fields each (ids, the values that matter), not every attribute.
 - Links between instances: o1 --> o2 : relation.`,
   usecase: `UML use case diagram.
 - left to right direction. Actors outside: actor "Name" as a1. External systems that interact are also actors: actor "PaymentGateway" <<system>> as pay.
@@ -282,8 +302,21 @@ deactivate OrderService
 - start, then each node is a reference to an interaction: :ref Fetch circulars;
 - Use if/else and fork to show how interactions are combined; stop at the end.`,
   timing: `UML timing diagram.
-- Declare lifelines: robust "Name" as R (multi-state), concise "Name" as C.
-- Time points: @0, @100, ... with "R is State" lines under each. Use realistic relative times (e.g. seconds or minutes) and show the states changing.`,
+- Declare each participant ONCE: robust "Name" as R1 (a few named states) or concise "Name" as C1. Not both for the same participant.
+- Keep it readable: at most 6-8 participants, the ones in the main flow.
+- A time point is a line on its own ("@0", "@100"), followed by one line per participant that changes: R1 is "Waiting for data".
+- Never put the time and the state on the same line ("@0 R1 is Idle" is invalid). Quote every state that has a space.
+- Only list a participant at a time point when its state changes. Use realistic relative times (milliseconds for trading, seconds or minutes elsewhere).
+Example:
+robust "Order Router" as R1
+concise "Exchange Gateway" as C1
+@0
+R1 is Idle
+C1 is Ready
+@100
+R1 is "Routing order"
+@250
+C1 is "Order filled"`,
   profile: `UML profile diagram: defines the custom stereotypes this system's diagrams use, and which UML element each extends.
 - One package marked as a profile: package "<System>Profile" <<profile>> { ... }.
 - Metaclasses are the standard UML elements being extended, written with a quoted name and an alias:

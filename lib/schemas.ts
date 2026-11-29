@@ -63,6 +63,8 @@ export type DesignSpec = z.infer<typeof DesignSpec>;
 
 export const DiagramOutput = z.object({
   plantuml: z.string().min(1),
+  /** 2-3 plain sentences: what this diagram shows for this system and how to read it. */
+  explanation: z.string().optional().default(""),
 });
 export type DiagramOutput = z.infer<typeof DiagramOutput>;
 
@@ -107,7 +109,15 @@ export const DesignSpecJsonSchema = obj({
   assumptions: strArr,
 });
 
-export const DiagramOutputJsonSchema = obj({ plantuml: str });
+export const DiagramOutputJsonSchema = obj({ plantuml: str, explanation: str });
+
+/** A follow-up is either a change to the design or just a question about it (answered in text, nothing redrawn). */
+export const IntentOutput = z.object({
+  kind: z.enum(["change", "question"]),
+  answer: z.string().optional().default(""),
+});
+export type IntentOutput = z.infer<typeof IntentOutput>;
+export const IntentOutputJsonSchema = obj({ kind: { type: "string", enum: ["change", "question"] }, answer: str });
 
 /**
  * A small correction to a design: only the elements to add or replace (each one complete), plus what to remove.

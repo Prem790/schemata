@@ -28,6 +28,7 @@ export type ParentContext = {
     /** For a diagram that was itself reused: the original it came from. */
     mode?: "new" | "updated" | "reused";
     sourceDiagramId?: string | null;
+    explanation?: string | null;
   }[];
 };
 

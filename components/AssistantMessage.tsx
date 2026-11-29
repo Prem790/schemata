@@ -1,10 +1,11 @@
 "use client";
 
-import { Check, ChevronRight, CircleX, Clock, Loader2, Sparkles } from "lucide-react";
+import { Check, ChevronRight, CircleX, Clock, Loader2, MessageCircle, Sparkles } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { CardState, Turn } from "@/lib/useGenerationStream";
 import { DIAGRAM_LABELS } from "@/lib/uml/types";
 import type { Breakdown } from "@/lib/generation/timing";
+import { AnswerText } from "./AnswerText";
 import { DiagramCard } from "./DiagramCard";
 import { DESIGN_PHRASES, FOLLOW_UP_OPENER, PhaseIcon, fmtSeconds, useRotatingPhrase } from "./shared";
 
@@ -26,6 +27,16 @@ export function AssistantMessage({ turn }: { turn: Turn }) {
   return (
     <div className="space-y-4">
       <SpecBlock turn={turn} elapsed={elapsed} />
+
+      {s.answer && (
+        <div className="rounded-xl border border-zinc-200 bg-zinc-50 px-4 py-3 text-sm leading-relaxed dark:border-zinc-800 dark:bg-zinc-900">
+          <p className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-zinc-500">
+            <MessageCircle size={13} />
+            Answer about v{s.parentVersionNo} · nothing was redrawn
+          </p>
+          <AnswerText text={s.answer} />
+        </div>
+      )}
 
       {s.error && s.limited && (
         <div className="flex gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">

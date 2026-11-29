@@ -30,6 +30,9 @@ export function createRecorder(target: { conversationId: string; versionId: stri
         case "diagram_failed":
           run("diagram", () => store.saveDiagram(target.versionId, e.data));
           break;
+        case "answer":
+          run("answer", () => store.saveAnswer(target.versionId, e.data.text));
+          break;
         case "error":
           run("error", () => store.failVersion(target.versionId, e.data.message));
           break;

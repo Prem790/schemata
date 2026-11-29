@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { lintComponentDiagram } from "@/lib/uml/componentLint";
+import { lintComponentDiagram, pruneUnusedInterfaces } from "@/lib/uml/componentLint";
 
 const fixture = readFileSync(path.join(__dirname, "fixtures/sebi-component-v2.puml"), "utf8");
 
@@ -94,5 +94,38 @@ dev --> iOcpp : pushes telemetry
       .replace("tj ..> tw : delivers", "tj --> tw : delivers")
       .replace("@enduml", 'queue "TelemetryJob" as tj\n@enduml');
     expect(lintComponentDiagram(fixed)).toEqual([]);
+  });
+});
+
+describe("pruneUnusedInterfaces", () => {
+  // The pattern from real runs: the scheduler gets a TriggerAPI nobody calls.
+  const code = `@startuml
+title SEBI Compliance Monitoring Solution
+package "Compliance Platform" {
+  [CircularScheduler] <<scheduler>> as cs
+  [IngestionWorker] <<worker>> as iw
+  () "TriggerAPI" as iTrigger
+  () "IngestionInterface" as iIngest
+  cs - iTrigger
+  iw - iIngest
+  cs ..> iIngest : uses
+}
+@enduml`;
+
+  it("removes an interface nobody uses, and the line attaching it, leaving the rest", () => {
+    const { code: out, removed } = pruneUnusedInterfaces(code);
+    expect(removed).toEqual(["TriggerAPI"]);
+    expect(out).not.toContain("iTrigger");
+    expect(out).toContain('() "IngestionInterface" as iIngest');
+    expect(out).toContain("cs ..> iIngest : uses");
+    expect(lintComponentDiagram(code).join("\n")).toMatch(/TriggerAPI is declared but no consumer/);
+    expect(lintComponentDiagram(out)).toEqual([]);
+  });
+
+  it("leaves diagrams without unused interfaces untouched, and keeps queue-like circles for the lint to explain", () => {
+    const v3 = readFileSync("tests/fixtures/sebi-component-v3.puml", "utf8");
+    expect(pruneUnusedInterfaces(v3)).toEqual({ code: v3, removed: [] });
+    const queueAsCircle = `@startuml\n[A] as a\n() "Jobs" as j\na --> j : publishes\nj ..> a : delivers\n@enduml`;
+    expect(pruneUnusedInterfaces(queueAsCircle).removed).toEqual([]);
   });
 });

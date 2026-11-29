@@ -6,7 +6,7 @@ import {
   diagramUserPrompt,
   repairUserPrompt,
   SPEC_SYSTEM,
-  specFixPrompt,
+  specPatchPrompt,
   specUserPrompt,
   SPEC_UPDATE_RULES,
   ROUTE_SYSTEM,
@@ -14,14 +14,17 @@ import {
   specUpdatePrompt,
   diagramUpdatePrompt,
 } from "@/lib/llm/prompts";
-import { DesignSpec, DesignSpecJsonSchema, DiagramOutput, DiagramOutputJsonSchema, SpecUpdateOutput, SpecUpdateOutputJsonSchema } from "@/lib/schemas";
-import { lintComponentDiagram } from "@/lib/uml/componentLint";
+import { DesignSpec, DesignSpecJsonSchema, DiagramOutput, DiagramOutputJsonSchema, SpecPatch, SpecPatchJsonSchema, SpecUpdateOutput, SpecUpdateOutputJsonSchema } from "@/lib/schemas";
+import { applySpecPatch } from "./specPatch";
+import { fillNote, scopeNote, trimToScope } from "./specScope";
+import { lintComponentDiagram, pruneUnusedInterfaces } from "@/lib/uml/componentLint";
 import { findMissing, requiredElements } from "@/lib/uml/coverage";
 import { applyLayout } from "@/lib/uml/layout";
 import { cleanPlantUml, fixKnownSyntax, precheck } from "@/lib/uml/precheck";
 import type { RenderResult } from "@/lib/uml/render";
 import type { DiagramType } from "@/lib/uml/types";
 import { checkSpec, consolidateDatabases, ensureExistingSetup } from "./specCheck";
+import { type Breakdown, createTimer } from "./timing";
 import { type DiagramPlan, type ParentContext, appendChange, diffSpecs, isNewSystem, planDiagrams } from "./update";
 
 export type Attempt = {
@@ -99,7 +102,13 @@ export type GenerationEvent =
   | { event: "notice"; data: { message: string } }
   | {
       event: "done";
-      data: { status: "completed" | "partial" | "failed"; timings: Record<string, number>; totalMs: number };
+      data: {
+        status: "completed" | "partial" | "failed";
+        timings: Record<string, number>;
+        totalMs: number;
+        /** Where the time went: routing, design, design fix, each diagram's draw/repairs/render, first diagram. */
+        breakdown?: Breakdown;
+      };
     };
 
 export type Deps = {
@@ -123,7 +132,17 @@ export async function runGeneration(
   /** Mistakes users flagged on earlier diagrams of each type, shown to the model so it avoids them now. */
   options?: { feedbackHints?: Partial<Record<DiagramType, string[]>> },
 ): Promise<{ status: "completed" | "partial" | "failed"; spec: DesignSpec | null; diagrams: DiagramResult[]; changes: string[] }> {
-  const started = Date.now();
+  const timer = createTimer();
+  const started = timer.started;
+  const outerEmit = deps.emit;
+  deps = {
+    ...deps,
+    llm: timer.wrapLlm(deps.llm),
+    emit: (e) => {
+      if (e.event === "diagram_completed" || e.event === "diagram_failed") timer.diagramDone(e.data.type);
+      outerEmit(e);
+    },
+  };
   const requestId = crypto.randomUUID();
   const ids = types.map((type) => ({ id: crypto.randomUUID(), type }));
   // The chat's design lines; the most recently worked-on one is the default starting point.
@@ -156,7 +175,7 @@ export async function runGeneration(
   let autoAdded: string[] = [];
   try {
     if (parent) {
-      const out = await updateSpec(parent, prompt, deps);
+      const out = await updateSpec(parent, prompt, deps, types);
       spec = out.spec;
       if (isNewSystem(out.relation, parent.spec, spec)) {
         // An unrelated system in the same chat: design it on its own, as if it were the first message.
@@ -165,22 +184,38 @@ export async function runGeneration(
         lineNo = nextLine;
         history = prompt;
         specSystem = SPEC_SYSTEM;
+        spec = trimToScope(spec, types);
       }
     } else {
-      spec = await buildSpec(prompt, deps);
+      // New design: only the sections the requested diagrams need (shorter answer = faster).
+      spec = trimToScope(await buildSpec(prompt, deps, types), types);
     }
+    // Deterministic clean-ups first (free, instant): a store for the user's existing setup, one main database.
+    // Running them before the checks means the LLM fix is only called for gaps code can't patch itself.
+    const cleanUp = () => {
+      for (const step of [(s: DesignSpec) => ensureExistingSetup(s, history), consolidateDatabases]) {
+        const patch = step(spec);
+        spec = patch.spec;
+        autoAdded.push(...patch.notes);
+      }
+    };
+    cleanUp();
     issues = checkSpec(spec, history);
     if (issues.length > 0) {
       try {
+        timer.setSpecFixReasons(issues);
+        // Ask only for the parts to add/change/remove (a short answer = a fast call), then merge it in code.
         const res = await deps.llm.generateJson({
           purpose: "spec",
           system: specSystem,
-          user: specFixPrompt(history, spec, issues),
-          jsonSchema: DesignSpecJsonSchema,
+          user: specPatchPrompt(history, spec, issues),
+          jsonSchema: SpecPatchJsonSchema,
           temperature: 0.2,
           thinking: "low",
         });
-        const candidate = DesignSpec.parse(res.data);
+        const patched = SpecPatch.safeParse(res.data);
+        // Tolerate a model that returns a whole design instead of a patch.
+        const candidate = patched.success ? DesignSpec.parse(applySpecPatch(spec, patched.data)) : DesignSpec.parse(res.data);
         const remaining = checkSpec(candidate, history);
         if (remaining.length < issues.length) {
           spec = candidate;
@@ -188,25 +223,19 @@ export async function runGeneration(
           fixed = true;
         }
       } catch {
-        // Keep the first spec; the remaining issues are reported to the UI.
+        // Keep the spec as it is; the remaining issues are reported to the UI.
       }
+      // The fix may have introduced something the clean-ups handle (e.g. a second database).
+      const before = autoAdded.length;
+      cleanUp();
+      if (autoAdded.length > before) issues = checkSpec(spec, history);
     }
-    // Safety net: never draw a gap analysis with nothing to compare against.
-    // Deterministic clean-ups: never draw a gap analysis with nothing to compare against, and keep one main database.
-    for (const step of [(s: DesignSpec) => ensureExistingSetup(s, history), consolidateDatabases]) {
-      const patch = step(spec);
-      spec = patch.spec;
-      autoAdded.push(...patch.notes);
-    }
-    if (autoAdded.length) {
-      issues = checkSpec(spec, history);
-      fixed = true;
-    }
+    if (autoAdded.length) fixed = true;
   } catch (err) {
     deps.emit({ event: "error", data: { message: `Could not build the design spec: ${(err as Error).message}` } });
     deps.emit({
       event: "done",
-      data: { status: "failed", timings: { spec: Date.now() - specStarted }, totalMs: Date.now() - started },
+      data: { status: "failed", timings: { spec: Date.now() - specStarted }, totalMs: Date.now() - started, breakdown: timer.breakdown([]) },
     });
     return { status: "failed", spec: null, diagrams: [], changes: [] };
   }
@@ -236,7 +265,7 @@ export async function runGeneration(
       const plan = plans[i];
       if (plan.mode === "reuse") return Promise.resolve(reuseDiagram(id, plan.source, spec, deps));
       const base = plan.mode === "update" ? { previous: plan.source.plantuml!, sourceId: plan.source.id, change: prompt, changes } : undefined;
-      return generateDiagram(id, type, history, spec, deps, base, options?.feedbackHints?.[type] ?? []);
+      return generateDiagram(id, type, history, spec, { ...deps, render: timer.wrapRender(type, deps.render) }, base, options?.feedbackHints?.[type] ?? []);
     }),
   );
   const diagrams = settled.map((s, i) =>
@@ -249,7 +278,8 @@ export async function runGeneration(
   const status = okCount === diagrams.length ? "completed" : okCount === 0 ? "failed" : "partial";
   const timings: Record<string, number> = { spec: specMs };
   for (const d of diagrams) timings[d.type] = d.latencyMs;
-  deps.emit({ event: "done", data: { status, timings, totalMs: Date.now() - started } });
+  const breakdown = timer.breakdown(diagrams.map((d) => ({ type: d.type, repairs: d.repairs, mode: d.mode })));
+  deps.emit({ event: "done", data: { status, timings, totalMs: breakdown.totalMs, breakdown } });
   return { status, spec, diagrams, changes };
 }
 
@@ -275,11 +305,11 @@ async function routeToLine(lines: ParentContext[], message: string, deps: Deps):
   }
 }
 
-async function updateSpec(parent: ParentContext, change: string, deps: Deps): Promise<SpecUpdateOutput> {
+async function updateSpec(parent: ParentContext, change: string, deps: Deps, types: DiagramType[]): Promise<SpecUpdateOutput> {
   const res = await deps.llm.generateJson({
     purpose: "spec",
     system: SPEC_SYSTEM + SPEC_UPDATE_RULES,
-    user: specUpdatePrompt(parent.effectivePrompt, parent.spec, change),
+    user: specUpdatePrompt(parent.effectivePrompt, parent.spec, change) + fillNote(types, parent.spec),
     jsonSchema: SpecUpdateOutputJsonSchema,
     temperature: 0.2,
     thinking: "low",
@@ -314,11 +344,11 @@ function reuseDiagram(id: string, source: ParentContext["diagrams"][number], spe
   return result;
 }
 
-async function buildSpec(prompt: string, deps: Deps): Promise<DesignSpec> {
+async function buildSpec(prompt: string, deps: Deps, types: DiagramType[]): Promise<DesignSpec> {
   const res = await deps.llm.generateJson({
     purpose: "spec",
     system: SPEC_SYSTEM,
-    user: specUserPrompt(prompt),
+    user: specUserPrompt(prompt) + scopeNote(types),
     jsonSchema: DesignSpecJsonSchema,
     temperature: 0.3,
     thinking: "low",
@@ -342,6 +372,7 @@ async function generateDiagram(
   let tokensIn = 0;
   let tokensOut = 0;
   let repairs = 0;
+  let qualityRepairs = 0;
   // Best diagram that rendered so far (fewest missing elements), returned if later repairs make things worse.
   let best: { code: string; svg: string; missing: string[]; issues: string[] } | null = null;
   const score = (b: { missing: string[]; issues: string[] }) => b.missing.length * 2 + b.issues.length;
@@ -397,7 +428,9 @@ async function generateDiagram(
     tokensOut += res.tokensOut;
     const output = DiagramOutput.parse(res.data).plantuml;
     lastRequest = { purpose, system, user, output };
-    return applyLayout(fixKnownSyntax(cleanPlantUml(output), type), type);
+    const code = applyLayout(fixKnownSyntax(cleanPlantUml(output), type), type);
+    // Component diagrams: drop interface circles nobody uses (free, instead of an LLM repair).
+    return type === "component" ? pruneUnusedInterfaces(code).code : code;
   };
 
   let code: string;
@@ -448,7 +481,9 @@ async function generateDiagram(
     }
 
     // 3. Out of repair budget: return the best valid diagram, or fail.
-    if (repairs >= config.maxRepairAttempts) {
+    // A diagram that doesn't render may get up to MAX_REPAIR_ATTEMPTS fixes; one that renders but has gaps or
+    // rule issues gets at most MAX_QUALITY_REPAIRS (default 1). Remaining notes are shown instead of redrawn again.
+    if (repairs >= config.maxRepairAttempts || (svg && qualityRepairs >= config.maxQualityRepairs)) {
       return (
         finishBest() ??
         finish({
@@ -464,6 +499,7 @@ async function generateDiagram(
     // 4. Targeted repair.
     repairs++;
     const reason = svg ? "quality" : "syntax";
+    if (reason === "quality") qualityRepairs++;
     const message = svg
       ? [missing.length ? `Missing: ${missing.join(", ")}` : "", ...issues].filter(Boolean).join(" | ")
       : (syntaxError ?? "unknown error");

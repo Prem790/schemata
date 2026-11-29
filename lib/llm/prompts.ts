@@ -203,3 +203,25 @@ ${message}
 
 Return JSON {"design": <number of the design this message is about, or 0 for a different system>}.`;
 }
+
+// ---- Fast design fix: return a patch, not the whole design ----
+
+export function specPatchPrompt(history: string, spec: DesignSpec, issues: string[]): string {
+  return `Request:
+"""
+${history}
+"""
+
+Current design spec (JSON):
+${JSON.stringify(spec, null, 2)}
+
+This design has these problems:
+${issues.map((i) => `- ${i}`).join("\n")}
+
+Fix every problem with the SMALLEST change. Return JSON with only what changes:
+- In each section, list only the items you add or modify. A modified item must be complete (all its fields), using
+  the exact same name/id so it replaces the old one. Use [] for sections you don't touch.
+- "remove": items to delete, as {"section": "<section>", "name": "<name, entity, node or goal id>"}.
+- "assumptions": only new assumptions, or [].
+Keep every name spelled exactly as in the current spec.`;
+}

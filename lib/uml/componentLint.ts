@@ -204,3 +204,41 @@ export function lintComponentDiagram(code: string): string[] {
 
   return [...new Set(issues)].slice(0, 25);
 }
+
+/**
+ * Free, deterministic clean-up for component diagrams: removes interface circles that nothing uses (and the line
+ * attaching them to their provider). Models often give a scheduler a "TriggerAPI" that no one calls; deleting it is
+ * correct UML and saves a whole LLM repair. Interfaces with a consumer, or that point at something (a queue drawn as
+ * a circle, which the lint explains), are left alone.
+ */
+export function pruneUnusedInterfaces(code: string): { code: string; removed: string[] } {
+  const { elements, links } = parseComponentDiagram(code);
+  const kind = (id: string) => elements.get(id)?.kind ?? "other";
+  const touchedByOthers = new Set<string>();
+  const providerLinks = new Map<string, Set<string>>();
+  for (const l of links) {
+    for (const [self, other] of [[l.from, l.to], [l.to, l.from]] as const) {
+      if (kind(self) !== "interface") continue;
+      const isProvider = !l.directed && kind(other) !== "interface";
+      if (isProvider) {
+        if (!providerLinks.has(self)) providerLinks.set(self, new Set());
+        providerLinks.get(self)!.add(other);
+      } else {
+        touchedByOthers.add(self); // used by a consumer, or pointing somewhere: not ours to delete
+      }
+    }
+  }
+  const unused = [...elements.values()].filter((e) => e.kind === "interface" && !touchedByOthers.has(e.id));
+  if (!unused.length) return { code, removed: [] };
+
+  const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const refs = unused.map((e) => new RegExp(`(^|[\\s(])(${esc(e.id)}|"${esc(e.name)}")(?=$|[\\s:])`));
+  const isLink = (line: string) => /\s<?[-.]+(\[[^\]]*\])?[-.]*>?\s/.test(` ${line} `);
+  const isDecl = (line: string) => /^\s*(\(\)|interface\s)/.test(line);
+  const kept = code.split("\n").filter((line) => {
+    const bare = line.replace(/'.*$/, "");
+    if (!(isDecl(bare) || isLink(bare))) return true;
+    return !refs.some((re) => re.test(bare));
+  });
+  return { code: kept.join("\n"), removed: unused.map((e) => e.name) };
+}

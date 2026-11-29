@@ -4,6 +4,11 @@ import { type JsonRequest, type JsonResponse, type LlmProvider, withTimeout } fr
 
 const RETRYABLE = new Set([429, 500, 503, 504]);
 const BACKOFF_MS = [1500, 4000];
+/** When a fallback exists, the main model gets one quick retry instead of the full back-off. */
+const QUICK_BACKOFF_MS = [1000];
+/** A model that is down (overloaded / not available) is skipped for this long, so requests stop paying for retries. */
+const CIRCUIT_MS = 5 * 60_000;
+const skipUntil = new Map<string, number>();
 
 /** Gemini 2.x models take a token budget for thinking; Gemini 3+ models take a thinking level. */
 function thinkingConfig(model: string, effort: JsonRequest["thinking"]) {
@@ -51,28 +56,55 @@ export class GeminiProvider implements LlmProvider {
   }
 
   async generateJson(req: JsonRequest): Promise<JsonResponse> {
-    const models = [this.model, ...(this.fallbackModel && this.fallbackModel !== this.model ? [this.fallbackModel] : [])];
+    const configured = [this.model, ...(this.fallbackModel && this.fallbackModel !== this.model ? [this.fallbackModel] : [])];
+    // Circuit breaker: skip a model that failed recently, as long as another one is left to try.
+    const now = Date.now();
+    const models = configured.filter((m, i) => i === configured.length - 1 || (skipUntil.get(m) ?? 0) <= now);
+    const failedAttempts: NonNullable<JsonResponse["failedAttempts"]> = [];
     let lastError: unknown;
 
-    for (const model of models) {
-      for (let attempt = 0; attempt <= BACKOFF_MS.length; attempt++) {
+    for (const [i, model] of models.entries()) {
+      const isLast = i === models.length - 1;
+      const backoff = isLast ? BACKOFF_MS : QUICK_BACKOFF_MS;
+      for (let attempt = 0; attempt <= backoff.length; attempt++) {
+        const started = Date.now();
         try {
-          return await this.call(model, req);
+          const res = await this.call(model, req, !isLast);
+          skipUntil.delete(model);
+          return failedAttempts.length ? { ...res, failedAttempts } : res;
         } catch (err) {
           lastError = err;
-          const { status } = describeGeminiError(err);
+          const { status, message } = describeGeminiError(err);
           const retryable = status !== undefined && RETRYABLE.has(status);
-          if (!retryable || attempt === BACKOFF_MS.length) break;
-          await new Promise((r) => setTimeout(r, BACKOFF_MS[attempt]));
+          const retry = retryable && attempt < backoff.length;
+          const wait = retry ? backoff[attempt] : 0;
+          // Time lost = the failed call itself + the wait before the next try.
+          failedAttempts.push({ model, error: status ? `${status} ${message}`.slice(0, 160) : message.slice(0, 160), ms: Date.now() - started + wait });
+          if (!retry) break;
+          await new Promise((r) => setTimeout(r, wait));
         }
       }
-      // Overloaded or failing: try the fallback model, if one is configured.
+      if (!isLast) {
+        skipUntil.set(model, Date.now() + CIRCUIT_MS);
+        const lost = failedAttempts.filter((f) => f.model === model).reduce((n, f) => n + f.ms, 0);
+        console.warn(`[gemini] ${model} failed (${failedAttempts.at(-1)?.error}); using ${models[i + 1]} and skipping ${model} for ${CIRCUIT_MS / 60_000} min. Lost ${(lost / 1000).toFixed(1)}s.`);
+      }
     }
     const { status, message } = describeGeminiError(lastError);
+    // Every model hit its quota / rate limit: say so plainly instead of a raw API error.
+    if (failedAttempts.length && failedAttempts.every((f) => f.error.startsWith("429"))) {
+      const tried = [...new Set(failedAttempts.map((f) => f.model))].join(" and ");
+      throw new Error(`Gemini quota exceeded for ${tried}. Wait a minute and try again, or check your plan and rate limits in Google AI Studio.`);
+    }
     throw new Error(status ? `Gemini error ${status}: ${message}` : message);
   }
 
-  private async call(model: string, req: JsonRequest): Promise<JsonResponse> {
+  /** For tests: forget which models were skipped. */
+  static resetCircuit() {
+    skipUntil.clear();
+  }
+
+  private async call(model: string, req: JsonRequest, hasFallback = false): Promise<JsonResponse> {
     const started = Date.now();
     const thinking = thinkingConfig(model, req.thinking);
     const request = this.client.models.generateContent({
@@ -86,7 +118,9 @@ export class GeminiProvider implements LlmProvider {
         ...(thinking ? { thinkingConfig: thinking } : {}),
       },
     });
-    const timeout = req.purpose === "spec" ? config.specTimeoutMs : config.llmTimeoutMs;
+    const full = req.purpose === "spec" ? config.specTimeoutMs : config.llmTimeoutMs;
+    // With a fallback waiting, don't sit on a slow main model for the full timeout: give up sooner and switch.
+    const timeout = hasFallback ? Math.min(full, config.failoverTimeoutMs) : full;
     const res = await withTimeout(request, timeout, `Gemini ${req.purpose} call (${model})`);
     const text = res.text ?? "";
     let data: unknown;

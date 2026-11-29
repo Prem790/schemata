@@ -142,6 +142,7 @@ export const PLANTUML_GUIDE: Record<DiagramType, string> = {
 - External systems go OUTSIDE the boundary: cloud "Name" as ext. Data stores: database "Name" as db, queue "Name" as q.
 - A ui component never connects to a database, queue or external system. It reaches data only through a service interface.
 - Draw every data store, queue and external system from the spec, and connect each one; nothing is left floating.
+- A scheduler only triggers work (scheduler --> worker : triggers). It provides no interface of its own.
 - Every component must connect to something. Arrows point from the caller to what it depends on.
 Example:
 @startuml

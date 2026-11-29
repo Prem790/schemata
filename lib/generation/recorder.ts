@@ -35,7 +35,12 @@ export function createRecorder(target: { conversationId: string; versionId: stri
           break;
         case "done":
           run("done", () =>
-            store.finishVersion(target.versionId, { status: e.data.status, model, timings: e.data.timings, totalMs: e.data.totalMs }),
+            store.finishVersion(target.versionId, {
+              status: e.data.status,
+              model: e.data.breakdown?.models.join(", ") || model,
+              timings: { ...e.data.timings, ...(e.data.breakdown ? { breakdown: e.data.breakdown } : {}) } as unknown as Record<string, number>,
+              totalMs: e.data.totalMs,
+            }),
           );
           break;
       }

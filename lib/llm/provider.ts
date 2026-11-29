@@ -20,6 +20,8 @@ export type JsonResponse = {
   tokensIn: number;
   tokensOut: number;
   ms: number;
+  /** Attempts that failed before this answer (e.g. main model overloaded), with the time each one cost. */
+  failedAttempts?: { model: string; error: string; ms: number }[];
 };
 
 /** One interface for every LLM vendor, so switching Gemini → OpenAI/Claude is a config change. */

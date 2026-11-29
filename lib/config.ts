@@ -35,6 +35,12 @@ export const config = {
   get maxRepairAttempts(): number {
     return int("MAX_REPAIR_ATTEMPTS", 2);
   },
+  /** Repairs for a diagram that renders but has missing elements or UML rule issues (syntax repairs use maxRepairAttempts). */
+  get maxQualityRepairs(): number {
+    const raw = process.env.MAX_QUALITY_REPAIRS;
+    const n = raw === undefined ? 1 : Number.parseInt(raw, 10);
+    return Number.isFinite(n) && n >= 0 ? n : 1;
+  },
   get llmTimeoutMs(): number {
     return int("LLM_TIMEOUT_MS", 45_000);
   },
@@ -48,6 +54,31 @@ export const config = {
     if (s && s.length >= 16) return s;
     if (process.env.NODE_ENV === "production") throw new Error("SESSION_SECRET must be set (at least 16 characters).");
     return "dev-only-session-secret-change-me";
+  },
+  /**
+   * Owner's API token: lets scripts (curl, the benchmark) call /api/generate with "user_email" instead of a login
+   * cookie, and skips the per-user / per-IP limits. When unset, only signed-in browser sessions can generate.
+   */
+  get apiToken(): string | undefined {
+    return process.env.API_TOKEN || undefined;
+  },
+  /** Generation limits (rolling windows; 0 = unlimited). */
+  get rateLimits() {
+    const n = (name: string, fallback: number) => {
+      const raw = process.env[name];
+      const v = raw === undefined || raw === "" ? fallback : Number.parseInt(raw, 10);
+      return Number.isFinite(v) && v >= 0 ? v : fallback;
+    };
+    return {
+      userPer10Min: n("RATE_USER_PER_10_MIN", 5),
+      userPerDay: n("RATE_USER_PER_DAY", 30),
+      ipPerDay: n("RATE_IP_PER_DAY", 50),
+      globalPerDay: n("RATE_GLOBAL_PER_DAY", 300),
+    };
+  },
+  /** With a fallback model, give up on a slow main model after this long instead of the full timeout. */
+  get failoverTimeoutMs(): number {
+    return int("FAILOVER_TIMEOUT_MS", 25_000);
   },
   /** Bearer token for GET /api/feedback/export (training data). When unset, the export is disabled. */
   get exportToken(): string | undefined {

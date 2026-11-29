@@ -174,6 +174,11 @@ export class MockProvider implements LlmProvider {
       return { data: { design: (hit ?? latest)?.n ?? 0 }, tokensIn: 0, tokensOut: 0, ms: 100 };
     }
     if (req.purpose === "spec") {
+      // A fix request as a patch: the mock changes nothing (a real model returns the corrections).
+      if (req.user.includes("Return JSON with only what changes")) {
+        const empty = { goals: [], actors: [], externalSystems: [], components: [], dataStores: [], dataEntities: [], interactions: [], stateMachines: [], deployment: [], assumptions: [], remove: [] };
+        return { data: empty, tokensIn: 0, tokensOut: 0, ms: 200 };
+      }
       // A fix request returns the spec it was given (a real model would correct it; the mock keeps it).
       const previous = /Previous spec:\n([\s\S]*?)\n\nReturn the corrected/.exec(req.user)?.[1];
       if (previous) return { data: JSON.parse(previous), tokensIn: 0, tokensOut: 0, ms: 300 };

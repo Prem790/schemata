@@ -109,6 +109,25 @@ export const DesignSpecJsonSchema = obj({
 
 export const DiagramOutputJsonSchema = obj({ plantuml: str });
 
+/**
+ * A small correction to a design: only the elements to add or replace (each one complete), plus what to remove.
+ * Much shorter than a full design, so the "design fix" call is fast. Merged by code (lib/generation/specPatch.ts).
+ */
+const SPEC_SECTIONS = ["goals", "actors", "externalSystems", "components", "dataStores", "dataEntities", "interactions", "stateMachines", "deployment"] as const;
+export type SpecSection = (typeof SPEC_SECTIONS)[number];
+export const SpecPatch = DesignSpec.pick({
+  goals: true, actors: true, externalSystems: true, components: true, dataStores: true,
+  dataEntities: true, interactions: true, stateMachines: true, deployment: true, assumptions: true,
+}).extend({
+  remove: z.array(z.object({ section: z.enum(SPEC_SECTIONS), name: z.string() })),
+});
+export type SpecPatch = z.infer<typeof SpecPatch>;
+const specProps = (DesignSpecJsonSchema as { properties: Record<string, unknown> }).properties;
+export const SpecPatchJsonSchema = obj({
+  ...Object.fromEntries([...SPEC_SECTIONS, "assumptions"].map((k) => [k, specProps[k]])),
+  remove: arr(obj({ section: { type: "string", enum: [...SPEC_SECTIONS] }, name: str })),
+});
+
 /** Answer to an update request: is it a change to this system, or a different system? Plus the resulting spec. */
 export const SpecUpdateOutput = z.object({
   relation: z.enum(["update", "new_system"]),

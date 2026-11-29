@@ -11,6 +11,37 @@
 
 import { GoogleGenAI } from "@google/genai";
 
+// LLM_PROVIDER=openai: check the OpenAI key and model instead (one tiny request; never prints the key).
+if (process.env.LLM_PROVIDER === "openai" && process.argv[1]?.endsWith("check-key.mjs")) {
+  const okey = process.env.OPENAI_API_KEY;
+  const model = process.env.OPENAI_MODEL || "gpt-5.4-mini";
+  if (!okey) {
+    console.error("OPENAI_API_KEY is not set. Put it in .env (never commit .env).");
+    process.exit(1);
+  }
+  console.log(`Checking OpenAI key ****${okey.slice(-4)} on ${model}…\n`);
+  const t = Date.now();
+  const res = await fetch(`${(process.env.OPENAI_BASE_URL || "https://api.openai.com/v1").replace(/\/+$/, "")}/chat/completions`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${okey}` },
+    body: JSON.stringify({ model, messages: [{ role: "user", content: "Reply with the word OK." }] }),
+  }).catch((e) => ({ ok: false, status: 0, json: async () => ({ error: { message: e.message } }) }));
+  const body = await res.json().catch(() => ({}));
+  if (res.ok) {
+    console.log(`  ✓ ${model.padEnd(28)} OK  (${((Date.now() - t) / 1000).toFixed(1)}s)\n\nReady.`);
+    process.exit(0);
+  }
+  const msg = body?.error?.message ?? "";
+  const why =
+    res.status === 401 ? "KEY INVALID or revoked." :
+    res.status === 404 ? `MODEL NOT AVAILABLE for this key (${msg}). Check OPENAI_MODEL.` :
+    res.status === 429 ? `QUOTA OR RATE LIMIT: ${msg}` :
+    res.status >= 500 ? `OPENAI OVERLOADED (${res.status}): temporary.` :
+    res.status === 0 ? `COULD NOT REACH OPENAI: ${msg}` : `ERROR ${res.status}: ${msg}`;
+  console.log(`  ✗ ${model.padEnd(28)} ${why}`);
+  process.exit(1);
+}
+
 const key = process.env.GEMINI_API_KEY;
 if (!key && process.argv[1]?.endsWith("check-key.mjs")) {
   console.error("GEMINI_API_KEY is not set. Put it in .env (never commit .env).");

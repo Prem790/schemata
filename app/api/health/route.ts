@@ -8,7 +8,8 @@ export const dynamic = "force-dynamic";
 /** GET /api/health: PlantUML up? LLM key set? Database reachable (when configured)? */
 export async function GET() {
   const [plantuml, db] = await Promise.all([plantumlHealthy(), dbHealthy()]);
-  const llmConfigured = config.llmProvider === "mock" || Boolean(config.geminiApiKey);
+  const llmConfigured =
+    config.llmProvider === "mock" || Boolean(config.llmProvider === "openai" ? config.openaiApiKey : config.geminiApiKey);
   const historyEnabled = dbEnabled();
   let sessionSecret = true;
   try {
@@ -24,7 +25,7 @@ export async function GET() {
       plantuml,
       llmProvider: config.llmProvider,
       llmConfigured,
-      model: config.llmProvider === "mock" ? "mock-model" : config.geminiModel,
+      model: config.llmModel,
       maxDiagrams: config.maxDiagrams,
       historyEnabled,
       db,

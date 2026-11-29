@@ -7,8 +7,23 @@ function int(name: string, fallback: number): number {
 }
 
 export const config = {
-  get llmProvider(): "gemini" | "mock" {
-    return process.env.LLM_PROVIDER === "mock" ? "mock" : "gemini";
+  get llmProvider(): "gemini" | "openai" | "mock" {
+    const p = process.env.LLM_PROVIDER;
+    return p === "mock" || p === "openai" ? p : "gemini";
+  },
+  get openaiApiKey(): string | undefined {
+    return process.env.OPENAI_API_KEY || undefined;
+  },
+  get openaiModel(): string {
+    return process.env.OPENAI_MODEL || "gpt-5.4-mini";
+  },
+  get openaiBaseUrl(): string {
+    return (process.env.OPENAI_BASE_URL || "https://api.openai.com/v1").replace(/\/+$/, "");
+  },
+  /** The model name shown in health checks and the benchmark. */
+  get llmModel(): string {
+    const p = this.llmProvider;
+    return p === "mock" ? "mock-model" : p === "openai" ? this.openaiModel : this.geminiModel;
   },
   get geminiApiKey(): string | undefined {
     return process.env.GEMINI_API_KEY || undefined;

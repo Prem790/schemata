@@ -2,7 +2,7 @@ import { config } from "@/lib/config";
 
 export type JsonRequest = {
   /** Which step this call is for; the mock provider uses it to pick a canned answer. */
-  purpose: "spec" | "diagram" | "repair" | "route";
+  purpose: "spec" | "diagram" | "repair" | "route" | "intent";
   system: string;
   user: string;
   jsonSchema: unknown;
@@ -38,6 +38,9 @@ export async function getProvider(): Promise<LlmProvider> {
   if (config.llmProvider === "mock") {
     const { MockProvider } = await import("./mock");
     cached = new MockProvider();
+  } else if (config.llmProvider === "openai") {
+    const { OpenAIProvider } = await import("./openai");
+    cached = new OpenAIProvider();
   } else {
     const { GeminiProvider } = await import("./gemini");
     cached = new GeminiProvider();

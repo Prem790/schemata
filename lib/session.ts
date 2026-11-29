@@ -46,3 +46,22 @@ export function sessionCookieOptions() {
     maxAge: SESSION_MAX_AGE,
   };
 }
+
+/** True when the request carries the owner's API token (Authorization: Bearer <API_TOKEN>). Constant-time compare. */
+export function hasApiToken(req: Request): boolean {
+  const token = config.apiToken;
+  const header = req.headers.get("authorization") ?? "";
+  if (!token || !header.startsWith("Bearer ")) return false;
+  const hash = (v: string) => createHmac("sha256", "api-token").update(v).digest();
+  return timingSafeEqual(hash(header.slice(7).trim()), hash(token));
+}
+
+/**
+ * The caller's IP for per-network limits. Behind our proxy (Caddy) the last X-Forwarded-For entry is the address
+ * the proxy saw; earlier entries come from the client and can be faked.
+ */
+export function clientIp(req: Request): string {
+  const forwarded = req.headers.get("x-forwarded-for");
+  const last = forwarded?.split(",").map((s) => s.trim()).filter(Boolean).at(-1);
+  return last || req.headers.get("x-real-ip") || "unknown";
+}

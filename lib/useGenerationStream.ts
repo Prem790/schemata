@@ -4,6 +4,7 @@ import { useCallback, useRef, useState } from "react";
 import type { DiagramResult } from "@/lib/generation/orchestrator";
 import type { DesignSpec } from "@/lib/schemas";
 import type { ConversationDetail, StoredVersion } from "@/lib/db/store";
+import type { Breakdown } from "@/lib/generation/timing";
 import type { DiagramType } from "@/lib/uml/types";
 
 export type CardState = {
@@ -19,6 +20,8 @@ export type CardState = {
 export type StreamState = {
   running: boolean;
   error: string | null;
+  /** The error is a usage limit or sign-in prompt, not a failure: shown as a friendly note. */
+  limited?: boolean;
   spec: DesignSpec | null;
   specMs: number | null;
   specIssues: string[];
@@ -26,7 +29,7 @@ export type StreamState = {
   specAutoAdded: string[];
   model: string | null;
   cards: CardState[];
-  done: { status: string; totalMs: number; timings: Record<string, number> } | null;
+  done: { status: string; totalMs: number; timings: Record<string, number>; breakdown?: Breakdown } | null;
   /** Non-fatal messages, e.g. "this chat couldn't be saved". */
   notices: string[];
   /** For an update of an earlier version: which one, what changed, and how each diagram is handled. */
@@ -150,7 +153,7 @@ export function useChat({ onSaved }: { onSaved?: (conversationId: string) => voi
       });
       if (!res.ok || !res.body) {
         const err = await res.json().catch(() => null);
-        update(id, (s) => ({ ...finish(s, "Request failed."), error: err?.error?.message ?? `Request failed (${res.status})` }));
+        update(id, (s) => ({ ...finish(s, "Request failed."), error: err?.error?.message ?? `Request failed (${res.status})`, limited: res.status === 429 || res.status === 401 }));
         return;
       }
       const reader = res.body.getReader();
@@ -248,7 +251,10 @@ function versionToTurn(v: StoredVersion): Turn {
       relation: v.relation ?? "new",
       specChanges: v.changes ?? [],
       plan: v.plan ?? [],
-      done: v.totalMs != null ? { status: v.status, totalMs: v.totalMs, timings: v.timings ?? {} } : null,
+      done:
+        v.totalMs != null
+          ? { status: v.status, totalMs: v.totalMs, timings: v.timings ?? {}, breakdown: (v.timings as { breakdown?: Breakdown } | null)?.breakdown }
+          : null,
       cards: v.diagramTypes.map((type) => {
         const d = byType.get(type);
         if (!d) return { id: `${v.id}-${type}`, type, phase: "failed" as const, lastError: "Not saved: the generation was interrupted." };

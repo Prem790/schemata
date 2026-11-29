@@ -15,7 +15,7 @@ describe.skipIf(!url)("database (integration)", () => {
   beforeAll(async () => {
     // Start from an empty schema so migrations are exercised too.
     const admin = new Pool({ connectionString: url });
-    await admin.query("DROP TABLE IF EXISTS diagrams, versions, conversations, users, schema_migrations CASCADE");
+    await admin.query("DROP TABLE IF EXISTS generation_events, feedback, diagrams, versions, conversations, users, schema_migrations CASCADE");
     await admin.end();
     process.env.DATABASE_URL = url;
     pool = await import("@/lib/db/pool");
@@ -144,5 +144,74 @@ describe.skipIf(!url)("database (integration)", () => {
     expect(await store.deleteConversation(owner.id, id)).toBe(true);
     expect(await store.getConversation(owner.id, id)).toBeNull();
     expect((await store.listConversations(owner.id)).map((c) => c.id)).not.toContain(id);
+  });
+
+  describe("usage limits", () => {
+    const env = { ...process.env };
+    const setLimits = (l: Record<string, string>) => Object.assign(process.env, l);
+    afterAll(() => {
+      for (const k of ["RATE_USER_PER_10_MIN", "RATE_USER_PER_DAY", "RATE_IP_PER_DAY", "RATE_GLOBAL_PER_DAY"]) {
+        if (env[k] === undefined) delete process.env[k];
+        else process.env[k] = env[k];
+      }
+    });
+    const clear = async () => (await pool.db()).query("DELETE FROM generation_events");
+
+    it("allows one generation at a time per user", async () => {
+      await clear();
+      setLimits({ RATE_USER_PER_10_MIN: "5", RATE_USER_PER_DAY: "30", RATE_IP_PER_DAY: "50", RATE_GLOBAL_PER_DAY: "300" });
+      const rl = await import("@/lib/db/rateLimit");
+      const u = await store.upsertUser("busy@example.com");
+      const a = await rl.startGeneration(u.id, "1.1.1.1", false);
+      const [b, c] = await Promise.all([rl.startGeneration(u.id, "1.1.1.1", false), rl.startGeneration(u.id, "1.1.1.1", false)]);
+      expect(a.ok).toBe(true);
+      expect([b.ok, c.ok]).toEqual([false, false]);
+      expect(!b.ok && b.code).toBe("busy");
+      await rl.finishGeneration((a as { eventId: string }).eventId);
+      expect((await rl.startGeneration(u.id, "1.1.1.1", false)).ok).toBe(true);
+    });
+
+    it("stops a user after the burst and daily limits, with a friendly message and wait", async () => {
+      await clear();
+      setLimits({ RATE_USER_PER_10_MIN: "2", RATE_USER_PER_DAY: "3" });
+      const rl = await import("@/lib/db/rateLimit");
+      const u = await store.upsertUser("burst@example.com");
+      const run = async () => {
+        const r = await rl.startGeneration(u.id, "2.2.2.2", false);
+        if (r.ok) await rl.finishGeneration(r.eventId);
+        return r;
+      };
+      expect((await run()).ok).toBe(true);
+      expect((await run()).ok).toBe(true);
+      const burst = await run();
+      expect(!burst.ok && [burst.code, burst.retryAfterSec > 500]).toEqual(["user_burst", true]);
+      expect(!burst.ok && burst.message).toMatch(/2 designs in the last 10 minutes\. Try again in about 10 minutes/);
+      // Age the events past the 10-minute window: now the daily limit decides.
+      await (await pool.db()).query("UPDATE generation_events SET started_at = now() - interval '1 hour'");
+      expect((await run()).ok).toBe(true);
+      const daily = await run();
+      expect(!daily.ok && daily.code).toBe("user_daily");
+      expect(!daily.ok && daily.message).toMatch(/You've reached today's limit of 3 designs\. Try again in about 23 hours/);
+    });
+
+    it("limits a network and the whole app; the owner's API token skips user and network limits only", async () => {
+      await clear();
+      setLimits({ RATE_USER_PER_10_MIN: "0", RATE_USER_PER_DAY: "0", RATE_IP_PER_DAY: "2", RATE_GLOBAL_PER_DAY: "4" });
+      const rl = await import("@/lib/db/rateLimit");
+      const users = await Promise.all(["n1", "n2", "n3"].map((n) => store.upsertUser(`${n}@example.com`)));
+      const run = async (userId: string, ip: string, key = false) => {
+        const r = await rl.startGeneration(userId, ip, key);
+        if (r.ok) await rl.finishGeneration(r.eventId);
+        return r;
+      };
+      expect((await run(users[0].id, "3.3.3.3")).ok).toBe(true);
+      expect((await run(users[1].id, "3.3.3.3")).ok).toBe(true);
+      const ip = await run(users[2].id, "3.3.3.3");
+      expect(!ip.ok && ip.code).toBe("ip_daily");
+      expect((await run(users[2].id, "3.3.3.3", true)).ok).toBe(true); // API token: same IP, still allowed
+      expect((await run(users[2].id, "4.4.4.4")).ok).toBe(true); // 4th of the app-wide 4
+      const global = await run(users[2].id, "5.5.5.5", true);
+      expect(!global.ok && global.code).toBe("global_daily");
+    });
   });
 });

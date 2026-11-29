@@ -120,4 +120,21 @@ export const MIGRATIONS: { id: string; sql: string }[] = [
       CREATE INDEX feedback_by_diagram ON feedback (diagram_id);
     `,
   },
+  {
+    id: "006_rate_limits",
+    sql: `
+      -- One row per generation request, for rate limits (per user, per IP, whole app) and "one at a time per user".
+      CREATE TABLE generation_events (
+        id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        user_id      uuid REFERENCES users(id) ON DELETE SET NULL,
+        ip           text,
+        via_api_key  boolean NOT NULL DEFAULT false,
+        started_at   timestamptz NOT NULL DEFAULT now(),
+        finished_at  timestamptz
+      );
+      CREATE INDEX generation_events_user ON generation_events (user_id, started_at DESC);
+      CREATE INDEX generation_events_ip ON generation_events (ip, started_at DESC);
+      CREATE INDEX generation_events_time ON generation_events (started_at DESC);
+    `,
+  },
 ];

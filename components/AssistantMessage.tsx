@@ -1,9 +1,10 @@
 "use client";
 
-import { Check, ChevronRight, CircleX, Loader2, Sparkles } from "lucide-react";
+import { Check, ChevronRight, CircleX, Clock, Loader2, Sparkles } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { CardState, Turn } from "@/lib/useGenerationStream";
 import { DIAGRAM_LABELS } from "@/lib/uml/types";
+import type { Breakdown } from "@/lib/generation/timing";
 import { DiagramCard } from "./DiagramCard";
 import { DESIGN_PHRASES, FOLLOW_UP_OPENER, PhaseIcon, fmtSeconds, useRotatingPhrase } from "./shared";
 
@@ -26,7 +27,14 @@ export function AssistantMessage({ turn }: { turn: Turn }) {
     <div className="space-y-4">
       <SpecBlock turn={turn} elapsed={elapsed} />
 
-      {s.error && (
+      {s.error && s.limited && (
+        <div className="flex gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+          <Clock size={16} className="mt-0.5 shrink-0" />
+          <span>{s.error}</span>
+        </div>
+      )}
+
+      {s.error && !s.limited && (
         <div className="flex gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
           <CircleX size={16} className="mt-0.5 shrink-0" />
           <span>{s.error}</span>
@@ -54,10 +62,11 @@ export function AssistantMessage({ turn }: { turn: Turn }) {
         ))}
 
       {!s.running && s.cards.length > 0 && (
-        <p className="text-xs text-zinc-500">
-          {s.cards.filter((c) => c.phase === "done").length} of {s.cards.length} diagrams · {fmtSeconds(s.done?.totalMs ?? elapsed)}
-          {s.model && <span className="font-mono"> · {s.model}</span>}
-        </p>
+        <TimingLine
+          summary={`${s.cards.filter((c) => c.phase === "done").length} of ${s.cards.length} diagrams · ${fmtSeconds(s.done?.totalMs ?? elapsed)}`}
+          model={s.done?.breakdown?.models.join(", ") || s.model}
+          breakdown={s.done?.breakdown}
+        />
       )}
     </div>
   );
@@ -226,4 +235,9 @@ function StatusLine({ cards, running, updating }: { cards: CardState[]; running:
       ))}
     </div>
   );
+}
+
+/** Footer: how many diagrams and how long it took. (The detailed per-stage timing is recorded for the benchmark, not shown.) */
+function TimingLine({ summary }: { summary: string; model?: string | null; breakdown?: Breakdown }) {
+  return <p className="text-xs text-zinc-500">{summary}</p>;
 }

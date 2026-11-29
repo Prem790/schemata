@@ -14,11 +14,28 @@ export function cleanPlantUml(raw: string): string {
 
 const SEQ_DECL = /^(\s*)(participant|actor|boundary|control|entity|database|collections|queue)\s+("[^"]+"|[\w.]+)\s+(<<[^>]+>>(?:\s*<<[^>]+>>)*)\s+as\s+([\w.]+)(.*)$/;
 
+const TIME_AND_STATE = /^(\s*)@(?!startuml|enduml)(\S+)\s+(\S.*)$/i;
+const TIMING_STATE = /^(\s*)([\w.]+)\s+is\s+([^"{\s].*?)\s*$/;
+
 /**
  * Deterministic fixes for syntax mistakes LLMs make often, applied before rendering so they never cost a repair call.
  * Sequence: the stereotype must come after the alias (participant "X" as x <<external>>), not before it.
+ * Timing: a time point must be on its own line ("@100", then "R1 is Busy"), and a state with spaces must be quoted.
  */
 export function fixKnownSyntax(code: string, type: string): string {
+  if (type === "timing") {
+    return code
+      .split("\n")
+      .flatMap((line) => {
+        const t = TIME_AND_STATE.exec(line);
+        return t ? [`${t[1]}@${t[2]}`, `${t[1]}${t[3]}`] : [line];
+      })
+      .map((line) => {
+        const m = TIMING_STATE.exec(line);
+        return m && /\s/.test(m[3]) ? `${m[1]}${m[2]} is "${m[3].replace(/"/g, "'")}"` : line;
+      })
+      .join("\n");
+  }
   if (type !== "sequence") return code;
   return code
     .split("\n")

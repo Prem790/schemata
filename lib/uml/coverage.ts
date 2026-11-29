@@ -25,8 +25,10 @@ export function requiredElements(type: DiagramType, spec: DesignSpec): string[] 
     case "deployment":
       return uniq([...spec.deployment.map((d) => d.node), ...spec.dataStores.map((d) => d.name)]);
     case "class":
-    case "object":
       return uniq(spec.dataEntities.map((e) => e.name));
+    case "object":
+      // An object diagram is one example scenario, kept small to stay readable: at most 10 records.
+      return uniq(spec.dataEntities.map((e) => e.name)).slice(0, 10);
     case "sequence":
     case "communication": {
       const main = primaryInteraction(spec);

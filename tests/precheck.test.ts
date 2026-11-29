@@ -34,3 +34,19 @@ describe("fixKnownSyntax", () => {
     expect(fixKnownSyntax('participant "P" as p <<external>>', "sequence")).toBe('participant "P" as p <<external>>');
   });
 });
+
+describe("timing diagram fixes", () => {
+  it("moves a state onto its own line after the time point and quotes states with spaces", async () => {
+    const { fixKnownSyntax } = await import("@/lib/uml/precheck");
+    const code = ['robust "Feed" as R1', "@0 R1 is Streaming live market data", "@100", "R1 is Idle", 'R1 is "Already quoted"', "@startuml"].join("\n");
+    expect(fixKnownSyntax(code, "timing").split("\n")).toEqual([
+      'robust "Feed" as R1',
+      "@0",
+      'R1 is "Streaming live market data"',
+      "@100",
+      "R1 is Idle",
+      'R1 is "Already quoted"',
+      "@startuml",
+    ]);
+  });
+});

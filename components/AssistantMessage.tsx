@@ -50,7 +50,7 @@ export function AssistantMessage({ turn }: { turn: Turn }) {
       {s.cards
         .filter((c) => c.phase !== "waiting" || s.spec)
         .map((c) => (
-          <DiagramCard key={c.id} card={{ ...c, planned: s.plan.find((p) => p.type === c.type)?.mode }} />
+          <DiagramCard key={c.id} card={{ ...c, planned: s.plan.find((p) => p.type === c.type)?.mode }} canRate={!!turn.versionNo} />
         ))}
 
       {!s.running && s.cards.length > 0 && (

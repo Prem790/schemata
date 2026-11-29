@@ -6,6 +6,7 @@ import type { CardState } from "@/lib/useGenerationStream";
 import { DIAGRAM_LABELS } from "@/lib/uml/types";
 import { DRAWING_PHRASES, PhaseIcon, download, fmtSeconds, pickFor } from "./shared";
 import { DiagramViewer } from "./DiagramViewer";
+import { FeedbackControl } from "./FeedbackControl";
 
 function phaseText(card: CardState & { planned?: "new" | "update" | "reuse" }): string {
   if (card.phase === "waiting") return "Waiting for the design…";
@@ -19,7 +20,7 @@ function phaseText(card: CardState & { planned?: "new" | "update" | "reuse" }): 
   return prefix || "Valid";
 }
 
-export function DiagramCard({ card }: { card: CardState & { planned?: "new" | "update" | "reuse" } }) {
+export function DiagramCard({ card, canRate = false }: { card: CardState & { planned?: "new" | "update" | "reuse" }; canRate?: boolean }) {
   const [showCode, setShowCode] = useState(false);
   const [viewing, setViewing] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -54,6 +55,19 @@ export function DiagramCard({ card }: { card: CardState & { planned?: "new" | "u
           <PhaseIcon card={card} /> {phaseText(card)}
         </span>
         <div className="ml-auto flex items-center">
+          {canRate && r && (card.phase === "done" || card.phase === "failed") && (
+            <>
+              <FeedbackControl
+                diagramId={r.id}
+                initial={{
+                  rating: (r as { feedbackRating?: 1 | -1 | null }).feedbackRating ?? null,
+                  tags: (r as { feedbackTags?: string[] | null }).feedbackTags ?? [],
+                  comment: (r as { feedbackComment?: string | null }).feedbackComment ?? "",
+                }}
+              />
+              <span className="mx-1 h-5 w-px bg-zinc-200 dark:bg-zinc-700" />
+            </>
+          )}
           {svgUrl && (
             <button className="icon-btn" onClick={() => setViewing(true)} title="Open full size" aria-label="Open full size">
               <Maximize2 size={15} />

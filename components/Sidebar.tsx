@@ -41,7 +41,8 @@ export function Sidebar({
   onNewChat: () => void;
   health: Health | null;
   user: SessionUser | null;
-  historyEnabled: boolean;
+  /** null while the page is still asking the server. */
+  historyEnabled: boolean | null;
   conversations: ConversationSummary[] | null;
   activeId: string | null;
   onSelect: (id: string) => void;
@@ -86,9 +87,9 @@ export function Sidebar({
         </div>
 
         <nav className="mt-4 flex-1 overflow-y-auto px-2" aria-label="Chat history">
-          {!historyEnabled ? (
+          {historyEnabled === false ? (
             <p className="px-2 text-xs text-zinc-500">History is off on this server. Set DATABASE_URL to save chats.</p>
-          ) : conversations === null ? (
+          ) : historyEnabled === null || conversations === null ? (
             <div className="space-y-2 px-2">
               {[0, 1, 2].map((i) => (
                 <div key={i} className="h-6 animate-pulse rounded bg-zinc-200/70 dark:bg-zinc-800" />

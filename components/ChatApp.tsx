@@ -159,7 +159,7 @@ export function ChatApp() {
         onNewChat={newChat}
         health={health}
         user={session?.user ?? null}
-        historyEnabled={session?.historyEnabled ?? false}
+        historyEnabled={session ? session.historyEnabled : null}
         conversations={conversations}
         activeId={conversationId}
         onSelect={open}

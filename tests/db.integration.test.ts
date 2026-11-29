@@ -98,6 +98,42 @@ describe.skipIf(!url)("database (integration)", () => {
     expect(versions.map((v) => v.parentVersionNo)).toEqual([null, 1, 1]);
   });
 
+  it("stores feedback per user, only on their own diagrams, and feeds it to the export and hints", async () => {
+    const owner = await store.upsertUser("rater@example.com");
+    const other = await store.upsertUser("stranger@example.com");
+    const conversationId = await store.createConversation(owner.id, "fb");
+    const v1 = await store.createVersion(conversationId, "SEBI compliance", ["sequence", "component"], "v3");
+    const rec = recorder.createRecorder({ conversationId, versionId: v1.id, versionNo: 1 }, "mock-model");
+    const run = await orchestrator.runGeneration("SEBI compliance", ["sequence", "component"], {
+      llm: new mock.MockProvider(),
+      render: async () => ({ ok: true, svg: "<svg/>", ms: 1 }),
+      emit: (e) => rec.record(e),
+    });
+    await rec.flush();
+    const seq = run.diagrams.find((d) => d.type === "sequence")!;
+
+    expect(await store.setFeedback(other.id, seq.id, { rating: 1, tags: [], comment: null })).toBe(false); // not their chat
+    expect(await store.setFeedback(owner.id, seq.id, { rating: 1, tags: [], comment: null })).toBe(true);
+    expect(await store.setFeedback(owner.id, seq.id, { rating: -1, tags: ["wrong-arrows"], comment: "replies should be dashed" })).toBe(true); // replaces
+
+    const detail = await store.getConversation(owner.id, conversationId);
+    const saved = detail!.versions[0].diagrams.find((d) => d.id === seq.id)!;
+    expect([saved.feedbackRating, saved.feedbackTags, saved.feedbackComment]).toEqual([-1, ["wrong-arrows"], "replies should be dashed"]);
+
+    const rows = (await store.getTrainingRows()).filter((r) => r.conversationId === conversationId);
+    const seqRow = rows.find((r) => r.diagramId === seq.id)!;
+    expect([seqRow.ratings, seqRow.tags, seqRow.comments]).toEqual([[-1], ["wrong-arrows"], ["replies should be dashed"]]);
+    expect(seqRow.attempts[0].request?.user).toContain("Design spec");
+
+    const hints = await store.getFeedbackHints(owner.id, "sequence");
+    expect(hints.join(" | ")).toContain("arrows pointing the wrong way");
+    expect(hints.join(" | ")).toContain("replies should be dashed");
+    expect((await store.getFeedbackHints(other.id, "sequence")).join(" ")).not.toContain("replies should be dashed"); // comments stay private
+
+    expect(await store.deleteFeedback(owner.id, seq.id)).toBe(true);
+    expect((await store.getTrainingRows()).find((r) => r.diagramId === seq.id)?.ratings).toEqual([]);
+  });
+
   it("keeps users' chats apart and soft-deletes", async () => {
     const owner = await store.upsertUser("owner@example.com");
     const other = await store.upsertUser("other@example.com");

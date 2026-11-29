@@ -21,7 +21,14 @@ function error(status: number, code: string, message: string) {
 }
 
 type SaveTarget = { conversationId: string; versionId: string; versionNo: number };
-type Prepared = { target?: SaveTarget; lines?: ParentContext[]; generationPrompt?: string; notice?: string; response?: Response };
+type Prepared = {
+  target?: SaveTarget;
+  lines?: ParentContext[];
+  generationPrompt?: string;
+  feedbackHints?: Partial<Record<DiagramType, string[]>>;
+  notice?: string;
+  response?: Response;
+};
 
 /**
  * Decides where this generation is saved. Returns a target, nothing (saving is off or there is no user),
@@ -63,7 +70,13 @@ async function prepareSave(
     }
     conversationId ??= await store.createConversation(userId, body.prompt.split("\n")[0].slice(0, 80));
     const version = await store.createVersion(conversationId, body.prompt, types, PROMPT_VERSION, generationPrompt);
-    return { target: { conversationId, versionId: version.id, versionNo: version.versionNo }, lines, generationPrompt };
+    // Learning in context from feedback: mistakes users flagged on earlier diagrams of these types.
+    const feedbackHints: Partial<Record<DiagramType, string[]>> = {};
+    for (const type of types) {
+      const hints = await store.getFeedbackHints(userId, type).catch(() => []);
+      if (hints.length) feedbackHints[type] = hints;
+    }
+    return { target: { conversationId, versionId: version.id, versionNo: version.versionNo }, lines, generationPrompt, feedbackHints };
   } catch (err) {
     console.error("[generate] could not prepare saving:", (err as Error).message);
     return { notice: "This chat couldn't be saved (database unavailable). The diagrams are still generated." };
@@ -131,6 +144,7 @@ export async function POST(req: Request) {
         },
       },
       lines,
+      { feedbackHints: save.feedbackHints },
     );
     await recorder?.flush();
     const done = events.find((e) => e.event === "done");
@@ -186,6 +200,7 @@ export async function POST(req: Request) {
             },
           },
           lines,
+          { feedbackHints: save.feedbackHints },
         );
       } catch (err) {
         emit({ event: "error", data: { message: (err as Error).message } });

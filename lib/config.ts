@@ -49,6 +49,10 @@ export const config = {
     if (process.env.NODE_ENV === "production") throw new Error("SESSION_SECRET must be set (at least 16 characters).");
     return "dev-only-session-secret-change-me";
   },
+  /** Bearer token for GET /api/feedback/export (training data). When unset, the export is disabled. */
+  get exportToken(): string | undefined {
+    return process.env.EXPORT_TOKEN || undefined;
+  },
   get renderTimeoutMs(): number {
     return int("RENDER_TIMEOUT_MS", 10_000);
   },

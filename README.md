@@ -52,7 +52,8 @@ With `DATABASE_URL` set (Postgres), every generation is saved. Tables are create
   you signed in. API clients can send `"user_email"` instead.
 - **Conversations and versions:** each prompt in a chat is stored as a new, immutable version (v1, v2, …) with
   its spec and every diagram (code, SVG, checks, repair attempts). Send `"conversation_id"` to continue a chat.
-- **Endpoints:** `GET/POST/DELETE /api/session`, `GET /api/conversations`, `GET/DELETE /api/conversations/:id`.
+- **Endpoints:** `GET/POST/DELETE /api/session`, `GET /api/conversations`, `GET/DELETE /api/conversations/:id`,
+  `POST/DELETE /api/feedback`, `GET /api/feedback/export`.
 - Without `DATABASE_URL` the app still generates diagrams; nothing is saved.
 
 Integration tests run against a real database when `TEST_DATABASE_URL` is set.
@@ -78,6 +79,30 @@ updates the EV design even after a hotel design was added in between.
 
 Every version is stored separately (v1, v2, …) with its changes and per-diagram plan, so earlier outputs stay
 exactly as they were. Over the API, send `"conversation_id"` with the follow-up prompt.
+
+## Feedback and reinforcement learning (case 3)
+
+**Collect.** Every diagram has 👍 / 👎. A 👎 asks what was wrong (tags such as "wrong arrows" or "missing element",
+plus an optional comment). One rating per user per diagram, saved in a `feedback` table; rating a diagram that was
+reused unchanged counts for the original.
+
+**Store what training needs.** Each generation already keeps the exact system and user prompts the model saw, its raw
+output, every repair attempt with the renderer's or checker's message, and quality metrics. That is a complete
+rollout: prompt → output → environment feedback → next attempt.
+
+**Reward** in [-1, 1]: automatic from measured quality (`1 − 0.15·repairs − 0.1·missing − 0.05·rule issues`, −1 if it
+never rendered); when rated, `0.7 · user rating + 0.3 · automatic`.
+
+**Hand-off to the RL trainer.** `GET /api/feedback/export` (Bearer `EXPORT_TOKEN`) returns JSON Lines in OpenPipe
+ART's format: `TrajectoryGroup`s of `Trajectory` objects (`messages_and_choices`, `reward`, `metrics`, `metadata`),
+grouped by chat design + diagram type so GRPO can compare attempts. `?format=summary` gives counts.
+
+**The RL container.** [`trainer/`](trainer/README.md) loads the export into real `art.TrajectoryGroup` objects and
+reports stats (`--dry-run`, no GPU), or trains an open model on a GPU (`--mode sft` / `--mode grpo`), with a Dockerfile.
+ART trains open-weight models (e.g. Qwen), not Gemini; the trained model can be served and plugged in as a provider.
+
+**Learning right away.** Before drawing a diagram, the model is shown the problems users flagged most for that type
+(and the user's own recent comments), so feedback improves output today, without waiting for training.
 
 ## How it works
 

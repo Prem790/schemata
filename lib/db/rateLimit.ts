@@ -43,11 +43,17 @@ export async function startGeneration(userId: string | null, ip: string, viaApiK
     };
 
     if (userId && !viaApiKey) {
-      // One generation at a time per user (rows older than 10 minutes are treated as stuck and ignored).
-      const running = await count("user_id = $1 AND finished_at IS NULL", [userId], "10 minutes");
-      if (running.n > 0) {
-        await client.query("ROLLBACK");
-        return { ok: false, code: "busy", message: "You already have a design in progress. Wait for it to finish, then send the next one.", retryAfterSec: 30 };
+      // A few generations at once per user, e.g. in two tabs (rows older than 10 minutes are treated as stuck).
+      if (limits.userConcurrent > 0) {
+        const running = await count("user_id = $1 AND finished_at IS NULL", [userId], "10 minutes");
+        if (running.n >= limits.userConcurrent) {
+          await client.query("ROLLBACK");
+          const message =
+            limits.userConcurrent === 1
+              ? "You already have a design in progress. Wait for it to finish, then send the next one."
+              : `You have ${running.n} designs in progress. Wait for one to finish, then send the next one.`;
+          return { ok: false, code: "busy", message, retryAfterSec: 30 };
+        }
       }
       if (limits.userPer10Min > 0) {
         const r = await count("user_id = $1", [userId], "10 minutes");

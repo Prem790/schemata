@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { DiagramResult } from "@/lib/generation/orchestrator";
 import type { DesignSpec } from "@/lib/schemas";
 import type { ConversationDetail, StoredVersion } from "@/lib/db/store";
@@ -48,7 +48,13 @@ export type Turn = {
   types: DiagramType[];
   startedAt: number;
   stream: StreamState;
+  /** Opened while the server was still working on it (e.g. after the phone put the tab to sleep): polled until done. */
+  resumed?: boolean;
 };
+
+/** A generation still "running" after this long is treated as stopped (matches the server's stuck-job cutoff). */
+const STILL_RUNNING_MS = 10 * 60_000;
+const POLL_MS = 4000;
 
 const emptyStream = (): StreamState => ({
   running: true,
@@ -125,6 +131,7 @@ export function useChat({ onSaved }: { onSaved?: (conversationId: string) => voi
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
+  const streamingRef = useRef(false);
   const conversationRef = useRef<string | null>(null);
   const onSavedRef = useRef(onSaved);
   onSavedRef.current = onSaved;
@@ -141,6 +148,7 @@ export function useChat({ onSaved }: { onSaved?: (conversationId: string) => voi
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
+    streamingRef.current = true;
     const id = crypto.randomUUID();
     setTurns((ts) => [...ts, { id, prompt, types, startedAt: Date.now(), stream: emptyStream() }]);
 
@@ -193,6 +201,8 @@ export function useChat({ onSaved }: { onSaved?: (conversationId: string) => voi
         return;
       }
       update(id, (s) => ({ ...finish(s, "Request failed."), error: (err as Error).message }));
+    } finally {
+      if (abortRef.current === controller) streamingRef.current = false;
     }
   }, []);
 
@@ -223,6 +233,28 @@ export function useChat({ onSaved }: { onSaved?: (conversationId: string) => voi
     }
   }, []);
 
+  // A generation that is still running on the server (we reconnected after the tab slept, or switched chats):
+  // re-read the chat every few seconds until it finishes, so the result shows up without a manual refresh.
+  const waitingOnServer = !!conversationId && turns.some((t) => t.resumed && t.stream.running);
+  useEffect(() => {
+    if (!waitingOnServer || !conversationId) return;
+    const timer = setInterval(async () => {
+      if (streamingRef.current) return;
+      try {
+        const res = await fetch(`/api/conversations/${conversationId}`);
+        if (!res.ok) return;
+        const { conversation } = (await res.json()) as { conversation: ConversationDetail };
+        if (conversationRef.current !== conversation.id || streamingRef.current) return;
+        const next = conversation.versions.map(versionToTurn);
+        setTurns(next);
+        if (!next.some((t) => t.stream.running)) onSavedRef.current?.(conversation.id); // refresh the sidebar title
+      } catch {
+        /* try again on the next tick */
+      }
+    }, POLL_MS);
+    return () => clearInterval(timer);
+  }, [waitingOnServer, conversationId]);
+
   const running = turns.some((t) => t.stream.running);
   return { turns, running, loading, conversationId, send, stop, reset, load };
 }
@@ -230,23 +262,26 @@ export function useChat({ onSaved }: { onSaved?: (conversationId: string) => voi
 /** Rebuilds a finished turn from a saved version, so old chats look exactly as they did. */
 function versionToTurn(v: StoredVersion): Turn {
   const byType = new Map(v.diagrams.map((d) => [d.type, d]));
-  const interrupted = v.status === "running";
+  const unfinished = v.status === "running";
+  const stillRunning = unfinished && Date.now() - new Date(v.createdAt).getTime() < STILL_RUNNING_MS;
+  const interrupted = unfinished && !stillRunning;
   return {
     id: v.id,
     versionNo: v.versionNo,
     prompt: v.prompt,
     types: v.diagramTypes,
     startedAt: new Date(v.createdAt).getTime(),
+    resumed: stillRunning,
     stream: {
-      running: false,
-      error: v.error ?? (interrupted && !v.diagrams.length ? "This generation was interrupted." : null),
+      running: stillRunning,
+      error: v.error ?? (interrupted && !v.diagrams.length ? "This generation stopped before it finished." : null),
       spec: v.spec,
       specMs: v.specMs,
       specIssues: v.specIssues,
       specFixed: v.specFixed,
       specAutoAdded: v.specAutoAdded,
       model: v.model,
-      notices: [],
+      notices: stillRunning ? ["Still generating on the server. This updates by itself when it's done."] : [],
       parentVersionNo: v.relation === "update" ? (v.parentVersionNo ?? v.versionNo - 1) : v.relation === "new_system" ? v.versionNo - 1 : null,
       relation: v.relation ?? "new",
       specChanges: v.changes ?? [],
@@ -257,7 +292,8 @@ function versionToTurn(v: StoredVersion): Turn {
           : null,
       cards: v.diagramTypes.map((type) => {
         const d = byType.get(type);
-        if (!d) return { id: `${v.id}-${type}`, type, phase: "failed" as const, lastError: "Not saved: the generation was interrupted." };
+        if (!d && stillRunning) return { id: `${v.id}-${type}`, type, phase: v.spec ? ("generating" as const) : ("waiting" as const) };
+        if (!d) return { id: `${v.id}-${type}`, type, phase: "failed" as const, lastError: "Not saved: the generation stopped before this diagram finished." };
         return { id: d.id, type, phase: d.status === "failed" ? ("failed" as const) : ("done" as const), result: { ...d, attempts: [] } };
       }),
     },

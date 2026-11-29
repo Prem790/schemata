@@ -113,6 +113,35 @@ describe("slow main model", () => {
   });
 });
 
+describe("every model fails", () => {
+  beforeEach(() => {
+    process.env.GEMINI_API_KEY = "test-key";
+    process.env.GEMINI_MODEL = "main-model";
+    process.env.GEMINI_FALLBACK_MODEL = "backup-model";
+    process.env.FAILOVER_TIMEOUT_MS = "25000";
+    process.env.SPEC_TIMEOUT_MS = "45000";
+    GeminiProvider.resetCircuit();
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    delete process.env.GEMINI_FALLBACK_MODEL;
+    delete process.env.FAILOVER_TIMEOUT_MS;
+    delete process.env.SPEC_TIMEOUT_MS;
+  });
+
+  it("says what happened to each model, and gives up on the last one after the design timeout", async () => {
+    const p = new GeminiProvider();
+    (p as unknown as { client: unknown }).client = { models: { generateContent: () => new Promise(() => {}) } };
+    const pending = p.generateJson({ ...req, purpose: "spec" }).catch((e: Error) => e);
+    await vi.advanceTimersByTimeAsync(25_000 + 45_000 + 10);
+    const err = (await pending) as Error;
+    expect(err.message).toBe(
+      "Every Gemini model failed (main-model: timed out after 25 s; backup-model: timed out after 45 s). Google may be overloaded; try again in a minute.",
+    );
+  });
+});
+
 describe("design fix as a patch", () => {
   it("replaces, adds and removes items by name, keeping everything else", () => {
     const patched = applySpecPatch(MOCK_SPEC, {

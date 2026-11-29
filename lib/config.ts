@@ -21,7 +21,7 @@ export const config = {
     return process.env.GEMINI_FALLBACK_MODEL || undefined;
   },
   get specTimeoutMs(): number {
-    return int("SPEC_TIMEOUT_MS", 90_000);
+    return int("SPEC_TIMEOUT_MS", 45_000);
   },
   get plantumlUrl(): string {
     return (process.env.PLANTUML_URL || "http://localhost:8080").replace(/\/+$/, "");
@@ -70,7 +70,8 @@ export const config = {
       return Number.isFinite(v) && v >= 0 ? v : fallback;
     };
     return {
-      userPer10Min: n("RATE_USER_PER_10_MIN", 5),
+      userConcurrent: n("RATE_USER_CONCURRENT", 3),
+      userPer10Min: n("RATE_USER_PER_10_MIN", 10),
       userPerDay: n("RATE_USER_PER_DAY", 30),
       ipPerDay: n("RATE_IP_PER_DAY", 50),
       globalPerDay: n("RATE_GLOBAL_PER_DAY", 300),

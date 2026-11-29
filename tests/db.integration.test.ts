@@ -150,7 +150,7 @@ describe.skipIf(!url)("database (integration)", () => {
     const env = { ...process.env };
     const setLimits = (l: Record<string, string>) => Object.assign(process.env, l);
     afterAll(() => {
-      for (const k of ["RATE_USER_PER_10_MIN", "RATE_USER_PER_DAY", "RATE_IP_PER_DAY", "RATE_GLOBAL_PER_DAY"]) {
+      for (const k of ["RATE_USER_CONCURRENT", "RATE_USER_PER_10_MIN", "RATE_USER_PER_DAY", "RATE_IP_PER_DAY", "RATE_GLOBAL_PER_DAY"]) {
         if (env[k] === undefined) delete process.env[k];
         else process.env[k] = env[k];
       }
@@ -159,7 +159,7 @@ describe.skipIf(!url)("database (integration)", () => {
 
     it("allows one generation at a time per user", async () => {
       await clear();
-      setLimits({ RATE_USER_PER_10_MIN: "5", RATE_USER_PER_DAY: "30", RATE_IP_PER_DAY: "50", RATE_GLOBAL_PER_DAY: "300" });
+      setLimits({ RATE_USER_CONCURRENT: "1", RATE_USER_PER_10_MIN: "5", RATE_USER_PER_DAY: "30", RATE_IP_PER_DAY: "50", RATE_GLOBAL_PER_DAY: "300" });
       const rl = await import("@/lib/db/rateLimit");
       const u = await store.upsertUser("busy@example.com");
       const a = await rl.startGeneration(u.id, "1.1.1.1", false);
@@ -171,9 +171,20 @@ describe.skipIf(!url)("database (integration)", () => {
       expect((await rl.startGeneration(u.id, "1.1.1.1", false)).ok).toBe(true);
     });
 
+    it("allows a few at once per user (e.g. two tabs), then asks to wait", async () => {
+      await clear();
+      setLimits({ RATE_USER_CONCURRENT: "3", RATE_USER_PER_10_MIN: "10" });
+      const rl = await import("@/lib/db/rateLimit");
+      const u = await store.upsertUser("tabs@example.com");
+      const results = await Promise.all([1, 2, 3, 4].map(() => rl.startGeneration(u.id, "6.6.6.6", false)));
+      expect(results.filter((r) => r.ok)).toHaveLength(3);
+      const busy = results.find((r) => !r.ok);
+      expect(busy && !busy.ok && busy.message).toBe("You have 3 designs in progress. Wait for one to finish, then send the next one.");
+    });
+
     it("stops a user after the burst and daily limits, with a friendly message and wait", async () => {
       await clear();
-      setLimits({ RATE_USER_PER_10_MIN: "2", RATE_USER_PER_DAY: "3" });
+      setLimits({ RATE_USER_CONCURRENT: "1", RATE_USER_PER_10_MIN: "2", RATE_USER_PER_DAY: "3" });
       const rl = await import("@/lib/db/rateLimit");
       const u = await store.upsertUser("burst@example.com");
       const run = async () => {

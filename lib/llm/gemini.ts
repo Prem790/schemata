@@ -22,6 +22,13 @@ function thinkingConfig(model: string, effort: JsonRequest["thinking"]) {
 }
 
 /** Pull a readable message and HTTP status out of the SDK's error (its message is often a JSON string). */
+/** "Gemini spec call (x) timed out after 25000 ms" → "timed out after 25 s"; "503 The model is overloaded…" stays short. */
+function shortReason(error: string): string {
+  const t = /timed out after (\d+) ms/.exec(error);
+  if (t) return `timed out after ${Math.round(Number(t[1]) / 1000)} s`;
+  return error.length > 80 ? `${error.slice(0, 77)}…` : error;
+}
+
 export function describeGeminiError(err: unknown): { status?: number; message: string } {
   const e = err as { status?: number; message?: string };
   let message = e?.message ?? String(err);
@@ -95,6 +102,12 @@ export class GeminiProvider implements LlmProvider {
     if (failedAttempts.length && failedAttempts.every((f) => f.error.startsWith("429"))) {
       const tried = [...new Set(failedAttempts.map((f) => f.model))].join(" and ");
       throw new Error(`Gemini quota exceeded for ${tried}. Wait a minute and try again, or check your plan and rate limits in Google AI Studio.`);
+    }
+    // Several models tried: say what happened to each, so "Google is slow" is obvious from the message.
+    const tried = [...new Set(failedAttempts.map((f) => f.model))];
+    if (tried.length > 1) {
+      const each = tried.map((m) => `${m}: ${shortReason(failedAttempts.filter((f) => f.model === m).at(-1)!.error)}`).join("; ");
+      throw new Error(`Every Gemini model failed (${each}). Google may be overloaded; try again in a minute.`);
     }
     throw new Error(status ? `Gemini error ${status}: ${message}` : message);
   }

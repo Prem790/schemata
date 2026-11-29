@@ -17,3 +17,7 @@ npm-debug.log*
 # local sync scratch
 .sync-update.tgz
 
+
+# trainer virtualenv
+trainer/.venv/
+__pycache__/

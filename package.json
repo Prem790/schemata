@@ -9,7 +9,9 @@
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "models": "node --env-file=.env scripts/list-models.mjs"
+    "models": "node --env-file=.env scripts/list-models.mjs",
+    "bench": "node --env-file-if-exists=.env scripts/bench.mjs",
+    "check-key": "node --env-file=.env scripts/check-key.mjs"
   },
   "engines": {
     "node": ">=22"

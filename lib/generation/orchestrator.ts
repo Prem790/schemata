@@ -31,6 +31,11 @@ export type Attempt = {
   stage: "precheck" | "render" | "quality" | "llm";
   missing?: string[];
   issues?: string[];
+  /**
+   * The exact LLM call that produced this code: kept so each generation can later become an RL training
+   * example (prompt → model output → reward). `output` is the model's own PlantUML, before our clean-up/layout.
+   */
+  request?: { purpose: "diagram" | "repair"; system: string; user: string; output?: string };
 };
 
 export type DiagramResult = {
@@ -115,6 +120,8 @@ export async function runGeneration(
   types: DiagramType[],
   deps: Deps,
   context?: ParentContext | ParentContext[] | null,
+  /** Mistakes users flagged on earlier diagrams of each type, shown to the model so it avoids them now. */
+  options?: { feedbackHints?: Partial<Record<DiagramType, string[]>> },
 ): Promise<{ status: "completed" | "partial" | "failed"; spec: DesignSpec | null; diagrams: DiagramResult[]; changes: string[] }> {
   const started = Date.now();
   const requestId = crypto.randomUUID();
@@ -229,7 +236,7 @@ export async function runGeneration(
       const plan = plans[i];
       if (plan.mode === "reuse") return Promise.resolve(reuseDiagram(id, plan.source, spec, deps));
       const base = plan.mode === "update" ? { previous: plan.source.plantuml!, sourceId: plan.source.id, change: prompt, changes } : undefined;
-      return generateDiagram(id, type, history, spec, deps, base);
+      return generateDiagram(id, type, history, spec, deps, base, options?.feedbackHints?.[type] ?? []);
     }),
   );
   const diagrams = settled.map((s, i) =>
@@ -300,7 +307,8 @@ function reuseDiagram(id: string, source: ParentContext["diagrams"][number], spe
     tokensIn: 0,
     tokensOut: 0,
     mode: "reused",
-    sourceDiagramId: source.id,
+    // Point at the diagram the model actually drew, even across several reuses, so feedback reaches it.
+    sourceDiagramId: source.mode === "reused" && source.sourceDiagramId ? source.sourceDiagramId : source.id,
   };
   deps.emit({ event: "diagram_completed", data: result });
   return result;
@@ -325,6 +333,7 @@ async function generateDiagram(
   spec: DesignSpec,
   deps: Deps,
   base?: { previous: string; sourceId: string; change: string; changes: string[] },
+  feedbackHints: string[] = [],
 ): Promise<DiagramResult> {
   const started = Date.now();
   deps.emit({ event: "diagram_started", data: { id, type } });
@@ -369,11 +378,16 @@ async function generateDiagram(
         })
       : null;
 
+  let lastRequest: Attempt["request"];
+  const record = (a: Attempt) => attempts.push(lastRequest ? { ...a, request: lastRequest } : a);
+
   const ask = async (purpose: "diagram" | "repair", user: string) => {
+    const system = diagramSystem(type);
+    lastRequest = { purpose, system, user };
     const res = await deps.llm.generateJson({
       purpose,
       diagramType: type,
-      system: diagramSystem(type),
+      system,
       user,
       jsonSchema: DiagramOutputJsonSchema,
       temperature: purpose === "diagram" ? 0.2 : 0,
@@ -381,19 +395,21 @@ async function generateDiagram(
     });
     tokensIn += res.tokensIn;
     tokensOut += res.tokensOut;
-    return applyLayout(fixKnownSyntax(cleanPlantUml(DiagramOutput.parse(res.data).plantuml), type), type);
+    const output = DiagramOutput.parse(res.data).plantuml;
+    lastRequest = { purpose, system, user, output };
+    return applyLayout(fixKnownSyntax(cleanPlantUml(output), type), type);
   };
 
   let code: string;
   try {
     code = await ask(
       "diagram",
-      base
+      (base
         ? diagramUpdatePrompt(prompt, spec, required, base.previous, base.change, base.changes)
-        : diagramUserPrompt(prompt, spec, required),
+        : diagramUserPrompt(prompt, spec, required)) + feedbackNote(feedbackHints),
     );
   } catch (err) {
-    attempts.push({ code: "", error: (err as Error).message, stage: "llm" });
+    record({ code: "", error: (err as Error).message, stage: "llm" });
     return finish({ status: "failed", plantuml: null, svg: null, error: (err as Error).message, missing: required });
   }
 
@@ -408,7 +424,7 @@ async function generateDiagram(
       if (rendered.ok) {
         svg = rendered.svg;
       } else if (rendered.unavailable) {
-        attempts.push({ code, error: rendered.error, stage: "render" });
+        record({ code, error: rendered.error, stage: "render" });
         return finish({ status: "failed", plantuml: code, svg: null, error: rendered.error, missing: [] });
       } else {
         syntaxError = rendered.error;
@@ -425,10 +441,10 @@ async function generateDiagram(
       const current = { code, svg, missing, issues };
       if (!best || score(current) < score(best)) best = current;
       const clean = missing.length === 0 && issues.length === 0;
-      attempts.push({ code, error: null, stage: clean ? "render" : "quality", missing, issues });
+      record({ code, error: null, stage: clean ? "render" : "quality", missing, issues });
       if (clean) return finishBest()!;
     } else {
-      attempts.push({ code, error: syntaxError, line, stage: pre ? "precheck" : "render" });
+      record({ code, error: syntaxError, line, stage: pre ? "precheck" : "render" });
     }
 
     // 3. Out of repair budget: return the best valid diagram, or fail.
@@ -458,13 +474,19 @@ async function generateDiagram(
         svg ? qualityRepairPrompt(code, missing, issues, spec) : repairUserPrompt(code, syntaxError ?? "unknown error", line),
       );
     } catch (err) {
-      attempts.push({ code, error: (err as Error).message, stage: "llm" });
+      record({ code, error: (err as Error).message, stage: "llm" });
       return (
         finishBest() ??
         finish({ status: "failed", plantuml: code, svg: null, error: (err as Error).message, missing: required })
       );
     }
   }
+}
+
+/** Short, capped note listing what users disliked before; empty when there is no feedback yet. */
+function feedbackNote(hints: string[]): string {
+  if (!hints.length) return "";
+  return `\n\nUsers flagged these problems in earlier diagrams of this type. Avoid them:\n${hints.slice(0, 5).map((h) => `- ${h}`).join("\n")}`;
 }
 
 function failedResult(id: string, type: DiagramType, message: string): DiagramResult {

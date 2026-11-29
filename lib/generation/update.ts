@@ -25,6 +25,9 @@ export type ParentContext = {
     required: string[];
     missing: string[];
     issues: string[];
+    /** For a diagram that was itself reused: the original it came from. */
+    mode?: "new" | "updated" | "reused";
+    sourceDiagramId?: string | null;
   }[];
 };
 

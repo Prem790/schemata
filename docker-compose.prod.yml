@@ -1,0 +1,62 @@
+# Production stack for one small server: app + PlantUML + Postgres behind Caddy (automatic HTTPS).
+# Run from the repo folder:   docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build
+# Only Caddy is reachable from the internet (ports 80/443). Everything else talks on the private network.
+services:
+  caddy:
+    image: caddy:2.8-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - app
+
+  app:
+    build: .
+    restart: unless-stopped
+    env_file: .env.production
+    environment:
+      NODE_ENV: production
+      PLANTUML_URL: http://plantuml:8080
+      DATABASE_URL: postgres://uml:${POSTGRES_PASSWORD}@postgres:5432/uml_chat
+    depends_on:
+      postgres:
+        condition: service_healthy
+      plantuml:
+        condition: service_started
+
+  plantuml:
+    image: plantuml/plantuml-server:jetty
+    restart: unless-stopped
+    environment:
+      # The model writes the PlantUML code, so it must not be able to read files or fetch URLs (!include etc.).
+      PLANTUML_SECURITY_PROFILE: SANDBOX
+      ALLOW_PLANTUML_INCLUDE: "false"
+      # Keep Java's memory small on a 2 GB server (read by every JVM).
+      JAVA_TOOL_OPTIONS: -Xmx384m
+
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: uml
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: uml_chat
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U uml -d uml_chat"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:

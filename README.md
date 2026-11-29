@@ -1,146 +1,198 @@
 # Schemata
 
-A chat platform that turns a software design prompt into **validated, rendered UML diagrams**.
-The LLM writes PlantUML, a PlantUML server renders it to SVG (and acts as the syntax judge),
-and broken diagrams are repaired automatically. Results stream to the UI one diagram at a time.
+**Describe a software system in plain English and get every UML diagram you need, checked, rendered and consistent with each other.**
+Schemata designs the system once, draws all 14 UML diagram types from that one design, verifies each diagram with a real PlantUML renderer, repairs broken ones automatically, and learns from user feedback.
 
-> Status: **step 1** — generation, validation, repair, streaming and the UI.
-> Next steps: users and conversations, versioned updates, feedback and the ART export.
+![Next.js](https://img.shields.io/badge/Next.js-15-black?logo=nextdotjs)
+![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
+![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)
+![PlantUML](https://img.shields.io/badge/PlantUML-server-yellowgreen)
+![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
+![LLM](https://img.shields.io/badge/LLM-OpenAI%20%7C%20Gemini-412991)
+![Tests](https://img.shields.io/badge/tests-103%20passing-brightgreen)
 
-## Quick start
+---
 
-Requirements: Node.js 22+, Docker Desktop.
+## Core features
 
-```bash
-cp .env.example .env          # then put your GEMINI_API_KEY in .env
-docker compose up -d          # starts the PlantUML server (8080) and Postgres (5433)
-npm install
-npm run dev                   # http://localhost:3000
+- **All 14 UML 2.5 diagram types:** class, object, component, composite structure, deployment, package, use case, activity, state, sequence, communication, interaction overview, timing and profile.
+- **Design first, draw second.** One structured design (actors, components, data, flows, deployment) is the single source of truth, so every diagram uses the same names and parts.
+- **Verified, not just generated.** Every diagram is rendered by a real PlantUML server, checked for completeness (every element the design requires is drawn) and for UML rules. Broken diagrams are repaired automatically with the renderer's exact error.
+- **Streaming.** Diagrams appear one by one as soon as each is ready.
+- **Follow-ups that edit, not restart.** "Add email alerts" updates the design and redraws only the diagrams whose part changed; the rest are reused. Questions like "explain the timing diagram" get a text answer, with nothing redrawn.
+- **Explained diagrams.** Each diagram comes with a short explanation and a "how to read it" line for people new to UML.
+- **Feedback loop for RL.** 👍/👎 with tags and comments, a reward per diagram, and an export in [OpenPipe ART](https://github.com/OpenPipe/ART)'s trajectory format, plus a trainer script.
+- **Production basics:** sign-in, per-user and app-wide usage limits, model fallback and timeouts, versioned chat history, Docker deployment with automatic HTTPS.
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+  B["Browser<br/>(React UI)"] -- "POST /api/generate<br/>SSE events back" --> S["Next.js app server<br/>(checks, orchestrator)"]
+  S -- "JSON in / JSON out" --> L["LLM<br/>OpenAI or Gemini"]
+  S -- "PlantUML in / SVG or error out" --> P["PlantUML server<br/>(Docker)"]
+  S -- "SQL" --> D[("PostgreSQL<br/>users, chats, versions,<br/>diagrams, feedback, limits")]
+  D -. "JSONL export" .-> T["ART trainer<br/>(offline, Python)"]
 ```
 
-No API key yet? Set `LLM_PROVIDER=mock` in `.env` to try the full pipeline with canned diagrams.
+**One prompt, from click to diagrams:**
 
-Check the setup: `curl localhost:3000/api/health`
+```mermaid
+sequenceDiagram
+  participant UI as Browser
+  participant API as /api/generate
+  participant LLM as LLM
+  participant PU as PlantUML
+  participant DB as Postgres
 
-## API
-
-`POST /api/generate` accepts the assignment's input format:
-
-```bash
-curl -N -X POST http://localhost:3000/api/generate \
-  -H 'Content-Type: application/json' \
-  -d '{
-    "prompt": "I am working on a compliance monitoring solution which will pull in the latest circulars from SEBI and parse them...",
-    "diagram_types": ["sequential", "component"]
-  }'
+  UI->>API: prompt + diagram types
+  API->>DB: check login + usage limits, create conversation and version
+  API-->>UI: event: conversation
+  API->>LLM: design call (structured JSON)
+  API->>API: check the design in code, patch small gaps
+  opt real gaps remain
+    API->>LLM: design fix (a short patch)
+  end
+  API-->>UI: event: spec
+  par one call per diagram, in parallel
+    API->>LLM: draw diagram (PlantUML + explanation)
+    API->>API: fix known syntax slips, pre-check
+    API->>PU: render
+    PU-->>API: SVG, or error + line number
+    opt syntax error or missing elements
+      API->>LLM: repair with the exact error
+    end
+    API->>DB: save diagram
+    API-->>UI: event: diagram_completed
+  end
+  API->>DB: finish version
+  API-->>UI: event: done
 ```
 
-- Default response: a **Server-Sent Events** stream with `started`, `spec`, `diagram_started`,
-  `diagram_repairing`, `diagram_completed` / `diagram_failed` and `done` events.
-- Add `?stream=false` to receive a single JSON response when everything is finished.
-- Diagram type names are normalised (`sequential` → `sequence`, `flowchart` → `activity`, …).
-  Unsupported names return `400` with the list of supported types.
-
-Supported types: class, object, component, composite structure, deployment, package, use case,
-activity, state, sequence, communication, interaction overview, timing, profile (all 14 UML 2.5 types).
-
-## Users and saved chats
-
-With `DATABASE_URL` set (Postgres), every generation is saved. Tables are created automatically on first use.
-
-- **Users:** first visit asks for a name and email (no password); a cookie signed with `SESSION_SECRET` keeps
-  you signed in. API clients can send `"user_email"` instead.
-- **Conversations and versions:** each prompt in a chat is stored as a new, immutable version (v1, v2, …) with
-  its spec and every diagram (code, SVG, checks, repair attempts). Send `"conversation_id"` to continue a chat.
-- **Endpoints:** `GET/POST/DELETE /api/session`, `GET /api/conversations`, `GET/DELETE /api/conversations/:id`,
-  `POST/DELETE /api/feedback`, `GET /api/feedback/export`.
-- Without `DATABASE_URL` the app still generates diagrams; nothing is saved.
-
-Integration tests run against a real database when `TEST_DATABASE_URL` is set.
-
-## Updating a design (follow-ups)
-
-A follow-up message in an existing chat **edits the latest design** instead of starting over:
-
-1. The model gets the previous spec plus the requested change and returns the updated spec, keeping
-   untouched parts exactly as they were.
-2. Code compares the two specs and lists what changed (`+ component NotificationService`, `~ entity Loan`, …).
-3. Each requested diagram is planned: **reused** if the part of the spec it draws didn't change (no LLM call),
-   **updated** (the model edits the previous diagram's code) if it did or if the message names that diagram,
-   and **new** if the previous version didn't have that type.
-
-If a follow-up describes a **different, unrelated system**, the model says so (`relation: "new_system"`) and code
-double-checks it by comparing element names between the two designs. The new system is then designed from scratch
-(no diff, all diagrams new), and the chat suggests starting a new chat.
-
-A chat can hold several designs (**design lines**). When a chat has more than one, a small routing call picks
-which design a follow-up is about, so you can switch to another system and later come back: "add idle fees"
-updates the EV design even after a hotel design was added in between.
-
-Every version is stored separately (v1, v2, …) with its changes and per-diagram plan, so earlier outputs stay
-exactly as they were. Over the API, send `"conversation_id"` with the follow-up prompt.
-
-## Feedback and reinforcement learning (case 3)
-
-**Collect.** Every diagram has 👍 / 👎. A 👎 asks what was wrong (tags such as "wrong arrows" or "missing element",
-plus an optional comment). One rating per user per diagram, saved in a `feedback` table; rating a diagram that was
-reused unchanged counts for the original.
-
-**Store what training needs.** Each generation already keeps the exact system and user prompts the model saw, its raw
-output, every repair attempt with the renderer's or checker's message, and quality metrics. That is a complete
-rollout: prompt → output → environment feedback → next attempt.
-
-**Reward** in [-1, 1]: automatic from measured quality (`1 − 0.15·repairs − 0.1·missing − 0.05·rule issues`, −1 if it
-never rendered); when rated, `0.7 · user rating + 0.3 · automatic`.
-
-**Hand-off to the RL trainer.** `GET /api/feedback/export` (Bearer `EXPORT_TOKEN`) returns JSON Lines in OpenPipe
-ART's format: `TrajectoryGroup`s of `Trajectory` objects (`messages_and_choices`, `reward`, `metrics`, `metadata`),
-grouped by chat design + diagram type so GRPO can compare attempts. `?format=summary` gives counts.
-
-**The RL container.** [`trainer/`](trainer/README.md) loads the export into real `art.TrajectoryGroup` objects and
-reports stats (`--dry-run`, no GPU), or trains an open model on a GPU (`--mode sft` / `--mode grpo`), with a Dockerfile.
-ART trains open-weight models (e.g. Qwen), not Gemini; the trained model can be served and plugged in as a provider.
-
-**Learning right away.** Before drawing a diagram, the model is shown the problems users flagged most for that type
-(and the user's own recent comments), so feedback improves output today, without waiting for training.
-
-## How it works
-
-1. **Design spec first.** One LLM call turns the prompt into a structured spec (goals, actors, components,
-   data stores, entities, flows, deployment nodes), validated with Zod and then checked by code for
-   consistency (every goal covered, every component used, a source for the user's existing setup, one
-   main database). Problems get one LLM fix call plus deterministic clean-ups. Every diagram is drawn from this
-   spec, so names stay consistent across diagrams.
-2. **Diagrams in parallel.** One focused LLM call per diagram type, with type-specific PlantUML
-   rules, structured JSON output, and low temperature.
-3. **Validate and repair.** Known LLM syntax slips are fixed in code first. Then a real render on the
-   PlantUML server is the syntax judge; its error and line number go back to the LLM for a targeted fix.
-   Diagrams that render are also checked for quality: every element from the spec must appear, and
-   component diagrams must follow UML interface rules. Problems trigger a quality repair. At most two
-   repairs per diagram; the best valid attempt is kept, and one failing diagram never affects the others.
-4. **Stream.** Each diagram is sent to the browser the moment it's ready.
+**Follow-ups** in the same chat: a quick check decides whether the message is a **question** (answered in text) or a **change**. A change edits the saved design, then each diagram is **reused** (its part of the design didn't change: no model call), **updated** (the model edits the previous diagram) or drawn **new**. An unrelated system in the same chat is detected and designed from scratch as a separate "design line".
 
 ### The four technical questions
 
 | Question | Answer |
 | --- | --- |
-| How is UML generated and rendered on the UI? | The LLM writes PlantUML (covers nearly all 14 UML types). A self-hosted PlantUML server renders SVG, shown through an `<img>` so diagram content can't run scripts. Code view and SVG/.puml downloads per diagram. |
-| How are syntax issues controlled and verified? | Structured JSON output validated with Zod → pre-checks → the PlantUML renderer is the source of truth → automatic repair loop with the exact error and line (max 2) → clear per-diagram failure. |
-| How is latency minimised? | Spec once, then all diagrams in parallel; streaming per diagram; Gemini 2.5 Flash with thinking disabled for diagram calls; short type-specific prompts; per-stage timings returned in the `done` event. Caching and incremental updates come in the next step. |
-| How is feedback collected for the RL trainer? | Next step: per-diagram thumbs up/down + comments stored in Postgres with the exact LLM messages, exported as ART trajectories. |
+| How is UML rendered in the UI? | The LLM writes PlantUML; a self-hosted PlantUML server renders SVG on the backend; the browser shows it as an `<img>`, so diagram content can never run scripts. Code view, copy and `.svg` / `.puml` downloads per diagram. |
+| How is syntax controlled and verified? | Structured JSON output (schema-checked) → known mistakes fixed in code → pre-check → the real renderer is the judge → repair with the exact error and line (max 2) → completeness and UML-rule checks (max 1 quality repair) → the best valid version is kept. |
+| How is latency kept low? | One design, then all diagrams in parallel; streaming per diagram; the design covers only what the chosen diagrams need; fixes are short patches; code fixes before LLM repairs; unchanged diagrams reused on follow-ups; model fallback, a circuit breaker and timeouts. |
+| How is feedback collected for the RL trainer? | Per-diagram 👍/👎 + tags + comment in Postgres, next to the exact prompts and outputs of every attempt; a reward mixing human and automatic quality; `GET /api/feedback/export` returns ART `TrajectoryGroup`s as JSON Lines. |
+
+---
+
+## Setup & install (run it locally)
+
+**You need:** Node.js 22+, Docker Desktop, and **one** LLM API key: OpenAI *or* Google Gemini. No key? Use the mock mode below.
+
+```bash
+git clone https://github.com/Prem790/schemata.git
+cd schemata
+cp .env.example .env            # then fill in your key (see the table below)
+docker compose up -d            # PlantUML server on :8080 and Postgres on :5433
+npm install
+npm run check-key               # optional: checks your LLM key and model
+npm run dev                     # http://localhost:3000
+```
+
+Open http://localhost:3000, enter a name and email (no password), and describe a system. The database tables are created automatically on first use.
+
+### Environment variables (`.env`)
+
+Only the first block is needed to start. Never commit `.env`.
+
+| Variable | Needed? | What it is / where to get it |
+| --- | --- | --- |
+| `LLM_PROVIDER` | Yes | `openai`, `gemini`, or `mock` (canned diagrams, no key needed) |
+| `OPENAI_API_KEY` | If `openai` | Create one at [platform.openai.com/api-keys](https://platform.openai.com/api-keys) |
+| `OPENAI_MODEL` | Optional | Default `gpt-5.4-mini` |
+| `GEMINI_API_KEY` | If `gemini` | Create one at [aistudio.google.com/apikey](https://aistudio.google.com/apikey) |
+| `GEMINI_MODEL` / `GEMINI_FALLBACK_MODEL` | Optional | Main model and a backup used when the main one is overloaded |
+| `PLANTUML_URL` | Preset | `http://localhost:8080` (the Docker container above) |
+| `DATABASE_URL` | Preset | `postgres://uml:uml@localhost:5433/uml_chat` (the Docker container above). Remove it to run without saving (no sign-in, no history) |
+| `SESSION_SECRET` | Production | Signs the login cookie. Any random string of 16+ characters: `openssl rand -hex 24` |
+| `API_TOKEN` | Optional | Lets scripts (curl, the benchmark) call the API without a browser login: `openssl rand -hex 24` |
+| `EXPORT_TOKEN` | Optional | Protects the training-data export: `openssl rand -hex 24` |
+| `RATE_*`, `*_TIMEOUT_MS`, `MAX_*` | Optional | Usage limits, timeouts and repair limits; defaults are in `.env.example` |
+
+**Quick try without any key:** set `LLM_PROVIDER=mock` and restart `npm run dev`.
+
+### Tests and benchmark
+
+```bash
+npm test                                    # unit tests
+TEST_DATABASE_URL=postgres://uml:uml@localhost:5433/uml_chat_test npm test   # + database tests (create the uml_chat_test database first)
+npm run bench -- --delay 10                 # latency and quality benchmark against the running app
+npm run bench -- --compare bench-results/<earlier-run>.json                  # compare two runs (e.g. OpenAI vs Gemini)
+```
+
+---
+
+## Usage / API
+
+`POST /api/generate` is the main entry point. It needs a signed-in browser, or your `API_TOKEN` plus a `user_email`:
+
+```bash
+curl -N -X POST http://localhost:3000/api/generate \
+  -H "Authorization: Bearer $API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "prompt": "A compliance tool that pulls new SEBI circulars, finds gaps against our controls and alerts the compliance team.",
+    "diagram_types": ["sequence", "component"],
+    "user_email": "me@example.com"
+  }'
+```
+
+- **Response:** a Server-Sent Events stream: `conversation`, `started`, `spec`, `diagram_started`, `diagram_repairing`, `diagram_completed` / `diagram_failed`, `answer` (for questions), `done`. Add `?stream=false` for one JSON response at the end.
+- **Follow-up:** send the same request with `"conversation_id"` from the `conversation` event and a new prompt ("add email alerts…", or "explain the sequence diagram").
+- **Diagram names** are forgiving (`sequential` → `sequence`, `flowchart` → `activity`). Up to 6 types per request.
+- **Other endpoints:** `GET/POST/DELETE /api/session`, `GET /api/conversations`, `GET/DELETE /api/conversations/:id`, `POST/DELETE /api/feedback`, `GET /api/feedback/export` (Bearer `EXPORT_TOKEN`), `GET /api/health`.
+
+---
+
+## Feedback and reinforcement learning
+
+- **Collect:** 👍/👎 on every diagram; 👎 asks what was wrong (wrong arrows, missing element, wrong notation, messy layout, didn't render) plus an optional comment.
+- **Reward** in [−1, 1]: automatic `1 − 0.15·repairs − 0.1·missing − 0.05·rule issues` (−1 if it never rendered); when rated, `0.7 · human + 0.3 · automatic`.
+- **Export:** each diagram's attempts become an ART `Trajectory` (system prompt → request → model output → renderer feedback → next attempt), grouped by design + diagram type for GRPO.
+- **Trainer:** [`trainer/`](trainer/README.md) checks the export (`--dry-run`, no GPU) or trains an open model on a GPU (`--mode sft` / `--mode grpo`).
+- **Used right away:** the most common complaints for a diagram type are added to the drawing prompt, so feedback helps before any training.
+
+---
+
+## Deployment
+
+One small server (AWS Lightsail, 2 GB) runs everything with Docker Compose: the app, PlantUML (locked down so diagram code can't read files or URLs), Postgres and Caddy (automatic HTTPS).
+
+```bash
+cp deploy/production.env.example .env.production   # fill in keys and secrets
+docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build
+```
+
+Nightly database backups: [`deploy/backup.sh`](deploy/backup.sh).
+
+---
 
 ## Project structure
 
 ```
-app/api/generate     SSE endpoint (spec → parallel diagrams → render → repair)
-app/api/health       Checks the PlantUML server and LLM configuration
-components/          Generator form and diagram cards
-lib/generation/      Orchestrator
-lib/llm/             Provider interface, Gemini provider, mock provider, prompts
-lib/uml/             Diagram types and aliases, pre-checks, PlantUML renderer client
-tests/               Vitest unit tests (npm test)
+app/api/            generate (SSE), session, conversations, feedback (+ export), health
+components/         Chat UI: sidebar, composer, diagram cards, answers, sign-in
+lib/generation/     Orchestrator, design checks and patches, update planning, timing
+lib/llm/            Provider interface, OpenAI, Gemini and mock providers, prompts
+lib/uml/            Diagram types and guides, syntax fixes, coverage and lint checks, renderer client
+lib/db/             Postgres pool, migrations, queries, usage limits
+lib/feedback/       Rewards and ART export
+trainer/            ART trainer (Python)
+scripts/            Benchmark, key check
+deploy/             Caddyfile, production env template, backup script
+tests/              Vitest tests (npm test)
 ```
 
 ## Scripts
 
-`npm run dev` · `npm run build` · `npm test` · `npm run typecheck`
+`npm run dev` · `npm run build` · `npm test` · `npm run typecheck` · `npm run check-key` · `npm run bench`

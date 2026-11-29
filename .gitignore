@@ -21,3 +21,6 @@ npm-debug.log*
 # trainer virtualenv
 trainer/.venv/
 __pycache__/
+
+# benchmark output
+bench-results/

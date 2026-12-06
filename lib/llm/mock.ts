@@ -1,4 +1,4 @@
-import type { DesignSpec } from "@/lib/schemas";
+import type { DesignSpec, Requirements } from "@/lib/schemas";
 import type { JsonRequest, JsonResponse, LlmProvider } from "./provider";
 
 /**
@@ -43,6 +43,7 @@ export const MOCK_SPEC: DesignSpec = {
   interactions: [
     {
       name: "Process a new circular",
+      satisfies: ["G0", "G1", "G2", "G3"],
       steps: [
         { from: "IngestionScheduler", to: "CircularFetcher", message: "fetchLatest()", async: true },
         { from: "CircularFetcher", to: "SEBIWebsite", message: "GET circulars", async: false },
@@ -55,6 +56,15 @@ export const MOCK_SPEC: DesignSpec = {
         { from: "GapAnalyzer", to: "ImpactAssessor", message: "assess(gaps)", async: false },
         { from: "ImpactAssessor", to: "ComplianceDB", message: "save impact report", async: false },
         { from: "ComplianceOfficer", to: "ComplianceDashboard", message: "view report", async: false },
+      ],
+      alternatives: [
+        {
+          afterStep: 2,
+          mainCondition: "new circulars found",
+          condition: "no new circulars",
+          steps: [{ from: "CircularFetcher", to: "ComplianceDB", message: "log empty run", async: false }],
+          outcome: "nothing new to review",
+        },
       ],
     },
   ],
@@ -72,8 +82,24 @@ export const MOCK_SPEC: DesignSpec = {
   deployment: [
     { node: "WebApp", kind: "container", hosts: ["ComplianceDashboard"] },
     { node: "WorkerCluster", kind: "container", hosts: ["IngestionScheduler", "CircularFetcher", "ClauseParser", "RequirementExtractor", "GapAnalyzer", "ImpactAssessor"] },
+    { node: "DatabaseServer", kind: "managed PostgreSQL", hosts: ["ComplianceDB", "ControlRegister"] },
   ],
   assumptions: ["Existing controls are kept in a control register database."],
+};
+
+export const MOCK_REQUIREMENTS: Requirements = {
+  domain: "Regulatory compliance monitoring (SEBI circulars)",
+  systemRole: "An internal compliance tool; SEBI's website and the LLM are outside it.",
+  essentials: ["ComplianceOfficer", "SEBIWebsite", "CircularFetcher", "GapAnalyzer", "ComplianceDB", "ControlRegister"],
+  functional: MOCK_SPEC.goals.map((g) => ({ id: g.id, description: g.description, source: "explicit" as const, priority: "must" as const })),
+  constraints: [],
+  invariants: [],
+  ambiguities: [
+    { question: "How are new circulars found?", options: ["Scheduled pull", "Push feed"], choice: "Hourly scheduled pull", reason: "No push feed is assumed", impact: "medium" },
+  ],
+  assumptions: [],
+  domainRules: [],
+  outOfScope: ["Filing responses to SEBI"],
 };
 
 const DIAGRAMS: Record<string, string> = {
@@ -184,6 +210,9 @@ export class MockProvider implements LlmProvider {
         ms: 100,
       };
     }
+    if (req.purpose === "review") {
+      return { data: { issues: [] }, tokensIn: 0, tokensOut: 0, ms: 100 };
+    }
     if (req.purpose === "spec") {
       // A fix request as a patch: the mock changes nothing (a real model returns the corrections).
       if (req.user.includes("Return JSON with only what changes")) {
@@ -202,7 +231,7 @@ export class MockProvider implements LlmProvider {
         spec.goals.push({ id: `G${spec.goals.length + 1}`, description: change.slice(0, 120), coveredBy: ["ComplianceDashboard"] });
         return { data: { relation: "update", spec }, tokensIn: 0, tokensOut: 0, ms: 300 };
       }
-      return { data: MOCK_SPEC, tokensIn: 0, tokensOut: 0, ms: 300 };
+      return { data: { ...MOCK_SPEC, requirements: MOCK_REQUIREMENTS }, tokensIn: 0, tokensOut: 0, ms: 300 };
     }
     const type = req.diagramType ?? "sequence";
     const plantuml =

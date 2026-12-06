@@ -1,6 +1,6 @@
 import { GoogleGenAI, ThinkingLevel } from "@google/genai";
 import { config } from "@/lib/config";
-import { type JsonRequest, type JsonResponse, type LlmProvider, withTimeout } from "./provider";
+import { type JsonRequest, type JsonResponse, type LlmProvider, withTimeout, isDesignCall } from "./provider";
 
 const RETRYABLE = new Set([429, 500, 503, 504]);
 const BACKOFF_MS = [1500, 4000];
@@ -14,10 +14,10 @@ const skipUntil = new Map<string, number>();
 function thinkingConfig(model: string, effort: JsonRequest["thinking"]) {
   if (!effort) return undefined;
   if (/gemini-2\./.test(model)) {
-    const budget = { none: 0, low: 512, medium: 2048 }[effort];
+    const budget = { none: 0, low: 512, medium: 2048, high: 8192 }[effort];
     return { thinkingBudget: budget };
   }
-  const level = { none: ThinkingLevel.MINIMAL, low: ThinkingLevel.LOW, medium: ThinkingLevel.MEDIUM }[effort];
+  const level = { none: ThinkingLevel.MINIMAL, low: ThinkingLevel.LOW, medium: ThinkingLevel.MEDIUM, high: ThinkingLevel.HIGH }[effort];
   return { thinkingLevel: level };
 }
 
@@ -131,7 +131,7 @@ export class GeminiProvider implements LlmProvider {
         ...(thinking ? { thinkingConfig: thinking } : {}),
       },
     });
-    const full = req.purpose === "spec" ? config.specTimeoutMs : config.llmTimeoutMs;
+    const full = req.timeoutMs ?? (isDesignCall(req.purpose) ? config.specTimeoutMs : config.llmTimeoutMs);
     // With a fallback waiting, don't sit on a slow main model for the full timeout: give up sooner and switch.
     const timeout = hasFallback ? Math.min(full, config.failoverTimeoutMs) : full;
     const res = await withTimeout(request, timeout, `Gemini ${req.purpose} call (${model})`);

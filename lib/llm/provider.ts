@@ -2,13 +2,15 @@ import { config } from "@/lib/config";
 
 export type JsonRequest = {
   /** Which step this call is for; the mock provider uses it to pick a canned answer. */
-  purpose: "spec" | "diagram" | "repair" | "route" | "intent";
+  purpose: "requirements" | "spec" | "review" | "diagram" | "repair" | "route" | "intent";
   system: string;
   user: string;
   jsonSchema: unknown;
   temperature: number;
   /** How much the model may "think" before answering. "none" is fastest. Mapped per model family. */
-  thinking?: "none" | "low" | "medium";
+  thinking?: "none" | "low" | "medium" | "high";
+  /** Overrides the default timeout for this call (e.g. a short cap on the optional design fix). */
+  timeoutMs?: number;
   /** For purpose "diagram"/"repair": which diagram type is being produced. */
   diagramType?: string;
 };
@@ -63,4 +65,9 @@ export function withTimeout<T>(promise: Promise<T>, ms: number, label: string): 
       },
     );
   });
+}
+
+/** Calls that return a whole design (or judge one): these get the longer design timeout. */
+export function isDesignCall(purpose: JsonRequest["purpose"]): boolean {
+  return purpose === "spec" || purpose === "requirements" || purpose === "review";
 }

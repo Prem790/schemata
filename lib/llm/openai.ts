@@ -1,5 +1,5 @@
 import { config } from "@/lib/config";
-import { type JsonRequest, type JsonResponse, type LlmProvider, withTimeout } from "./provider";
+import { type JsonRequest, type JsonResponse, type LlmProvider, withTimeout, isDesignCall } from "./provider";
 
 const RETRYABLE = new Set([429, 500, 502, 503, 504]);
 const BACKOFF_MS = [1500, 4000];
@@ -100,7 +100,7 @@ export class OpenAIProvider implements LlmProvider {
     if (!skip.has("reasoning_effort") && req.thinking) body.reasoning_effort = req.thinking;
 
     const controller = new AbortController();
-    const timeout = req.purpose === "spec" ? config.specTimeoutMs : config.llmTimeoutMs;
+    const timeout = req.timeoutMs ?? (isDesignCall(req.purpose) ? config.specTimeoutMs : config.llmTimeoutMs);
     const request = fetch(`${this.baseUrl}/chat/completions`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${this.apiKey}` },

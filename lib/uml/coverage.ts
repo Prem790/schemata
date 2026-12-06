@@ -1,9 +1,9 @@
 import type { DesignSpec } from "@/lib/schemas";
 import type { DiagramType } from "./types";
 
-/** The main flow: the interaction with the most steps. */
+/** The main flow: the one marked primary, else the interaction with the most steps. */
 export function primaryInteraction(spec: DesignSpec) {
-  return [...spec.interactions].sort((a, b) => b.steps.length - a.steps.length)[0];
+  return spec.interactions.find((i) => i.kind === "primary") ?? [...spec.interactions].sort((a, b) => b.steps.length - a.steps.length)[0];
 }
 
 /**

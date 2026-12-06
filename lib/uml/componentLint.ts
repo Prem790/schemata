@@ -17,6 +17,8 @@ export function parseComponentDiagram(code: string) {
   const elements = new Map<string, Element>(); // key: id (alias or name)
   const byName = new Map<string, string>(); // lowercased display name -> id
   const links: Link[] = [];
+  /** Bare names used in links that were never declared: PlantUML silently draws a stray element for each. */
+  const undeclared = new Set<string>();
   let title: string | null = null;
   const packages: string[] = [];
 
@@ -40,7 +42,9 @@ export function parseComponentDiagram(code: string) {
     }
     const plain = unquote(t);
     if (elements.has(plain)) return plain;
-    return byName.get(plain.toLowerCase()) ?? plain;
+    const found = byName.get(plain.toLowerCase());
+    if (!found) undeclared.add(plain);
+    return found ?? plain;
   };
 
   for (const rawLine of code.split("\n")) {
@@ -99,12 +103,26 @@ export function parseComponentDiagram(code: string) {
       else links.push({ from: left, to: right, directed: false, dashedOrSolid: arrow, label });
     }
   }
-  return { elements, links, title, packages };
+  return { elements, links, title, packages, undeclared };
 }
 
-export function lintComponentDiagram(code: string): string[] {
-  const { elements, links, title, packages } = parseComponentDiagram(code);
+/**
+ * @param known Names from the design (elements and interfaces). When given, anything drawn that the design does
+ *              not contain is reported: the diagram must not invent parts.
+ */
+export function lintComponentDiagram(code: string, known?: string[]): string[] {
+  const { elements, links, title, packages, undeclared } = parseComponentDiagram(code);
   const issues: string[] = [];
+  for (const u of undeclared) {
+    if (!elements.has(u)) issues.push(`"${u}" is used in a link but never declared, so PlantUML draws a stray box. Use the alias of a declared element.`);
+  }
+  if (known?.length) {
+    const sq = (x: string) => x.toLowerCase().replace(/[^a-z0-9]/g, "");
+    const names = new Set(known.map(sq));
+    for (const el of elements.values()) {
+      if (!undeclared.has(el.id) && !names.has(sq(el.name))) issues.push(`${el.name} is not part of the design. Remove it, or use the design's name for it.`);
+    }
+  }
   const kind = (id: string) => elements.get(id)?.kind ?? "other";
   const name = (id: string) => elements.get(id)?.name ?? id;
 
@@ -171,21 +189,6 @@ export function lintComponentDiagram(code: string): string[] {
       const via = [...providers.keys()].filter((i) => ![...(providers.get(i) ?? [])].includes(ui)).map(name);
       issues.push(
         `UI ${name(ui)} connects directly to ${name(other)}. Remove that link; the UI should reach it through a service interface${via.length ? ` (e.g. ${via.slice(0, 2).join(" or ")})` : ""}, and that service connects to ${name(other)}.`,
-      );
-    }
-  }
-
-  // A UI talks to one facade (reporting/query API), not to every pipeline service.
-  for (const [id, el] of elements) {
-    if (el.stereotype !== "ui") continue;
-    // Only pipeline/processing services count: an interactive app's UI may legitimately call browse/order/track APIs.
-    const PROCESSING = /pars|extract|analy|gap|impact|assess|classif|ingest|enrich|score|match/i;
-    const used = [...consumers]
-      .filter(([i, cs]) => cs.has(id) && [name(i), ...[...(providers.get(i) ?? [])].map(name)].some((n) => PROCESSING.test(n)))
-      .map(([i]) => i);
-    if (used.length > 2) {
-      issues.push(
-        `UI ${el.name} calls ${used.length} service interfaces (${used.map(name).join(", ")}). Processing runs automatically from the worker; the UI should only read results through one reporting/query interface. Keep the most suitable one and remove the other "uses" links from the UI.`,
       );
     }
   }

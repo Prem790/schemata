@@ -147,7 +147,7 @@ export function normalizeDiagramTypes(input: string[]): NormalizeResult {
  */
 export const PLANTUML_GUIDE: Record<DiagramType, string> = {
   component: `UML component diagram. Show the system's building blocks and how they depend on each other THROUGH INTERFACES.
-- Put the system's own components inside one boundary package with a short name that is NOT the title (e.g. package "Compliance Platform" { ... }).
+- Put the system's own components inside one boundary package with a short name that is NOT the title (e.g. package "Shop Platform" { ... }).
 - Each component: [Name] as alias. Give "ui", "worker" and "scheduler" components a stereotype: [Name] <<ui>> as alias.
 - Interfaces are the point of this diagram:
   * Declare each provided interface: () "Name" as iName, and attach it to its provider with a plain line: provider - iName.
@@ -272,7 +272,7 @@ stop
   Requests are always solid arrows (-> or ->>); dashed arrows (-->) are only for replies going back to the caller.
 - Periodic or repeated messages go in a loop: loop every 30 seconds ... end.
 - activate/deactivate the participant while it is working.
-- Show at least one alternative path with alt ... else ... end (e.g. no new data, or a failure), and loop ... end for repeated work.
+- Use alt ... else ... end only for the alternatives in the spec, loop ... end only for real repetition, and par only for independent concurrent work. Do not add fragments just to have them.
 Example:
 @startuml
 actor Customer
@@ -299,7 +299,7 @@ deactivate OrderService
 - Links carry numbered messages in order: o1 --> o2 : 1: request()\n4: result, o2 --> o3 : 2: query().
 - Numbers must follow the order of the main interaction in the spec.`,
   "interaction-overview": `UML interaction overview diagram (drawn with activity syntax).
-- start, then each node is a reference to an interaction: :ref Fetch circulars;
+- start, then each node is a reference to an interaction: :ref Place order;
 - Use if/else and fork to show how interactions are combined; stop at the end.`,
   timing: `UML timing diagram.
 - Declare each participant ONCE: robust "Name" as R1 (a few named states) or concise "Name" as C1. Not both for the same participant.

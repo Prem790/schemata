@@ -52,17 +52,6 @@ describe("component lint regression: v3 SEBI diagram", () => {
   });
 });
 
-describe("UI facade rule", () => {
-  const ui = (apis: string[]) =>
-    `@startuml\npackage "P" {\n[AppUI] <<ui>> as ui\n${apis.map((a, i) => `[${a}Service] as s${i}\n() "${a}API" as i${i}\ns${i} - i${i}\nui ..> i${i} : uses`).join("\n")}\n}\n@enduml`;
-  it("allows an interactive UI to call several business APIs", () => {
-    expect(lintComponentDiagram(ui(["Restaurant", "Order", "Tracking"])).join("\n")).not.toMatch(/service interfaces/);
-  });
-  it("flags a UI that drives the processing pipeline", () => {
-    expect(lintComponentDiagram(ui(["Parsing", "Extraction", "GapAnalysis"])).join("\n")).toMatch(/calls 3 service interfaces/);
-  });
-});
-
 describe("queues drawn as interfaces", () => {
   // From a real run: the telemetry queue came out as an interface circle.
   const code = `@startuml

@@ -322,3 +322,12 @@ describe("deadline reference", () => {
     expect(sequenceFromSpec(spec)).toContain("ref over");
   });
 });
+
+describe("activity and communication keep async messages back to a caller", () => {
+  it("draws callbacks ('confirm merchant', 'show completion') as steps, not as answers", () => {
+    const spec = normalizeFlows(structuredClone(ONDC_RUN_SPEC)).spec;
+    const act = activityFromSpec(spec);
+    for (const m of ["confirm merchant", "confirm delivery done", "delivered", "show completion"]) expect(act).toContain(`:${m};`);
+    expect(communicationFromSpec(spec)).toMatch(/\d+: confirm merchant/);
+  });
+});

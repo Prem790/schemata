@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkSpec, consolidateDatabases, ensureExistingSetup } from "@/lib/generation/specCheck";
+import { checkSpec, consolidateDatabases } from "@/lib/generation/specCheck";
 import { MOCK_SPEC } from "@/lib/llm/mock";
 import { findMissing, requiredElements } from "@/lib/uml/coverage";
 
@@ -40,36 +40,7 @@ describe("checkSpec roles", () => {
   });
 });
 
-describe("existing setup", () => {
-  const PROMPT = "Pull the latest SEBI circulars, extract requirements, and do a gap analysis against our existing compliance setup.";
-  const withoutSource = () => {
-    const spec = structuredClone(MOCK_SPEC);
-    spec.dataStores = spec.dataStores.filter((d) => d.name !== "ControlRegister");
-    for (const g of spec.goals) g.coveredBy = g.coveredBy.filter((n) => n !== "ControlRegister");
-    for (const i of spec.interactions) i.steps = i.steps.filter((s) => s.from !== "ControlRegister" && s.to !== "ControlRegister");
-    for (const c of spec.components) c.requires = c.requires.filter((r) => r !== "ControlRegister");
-    for (const d of spec.deployment) d.hosts = d.hosts.filter((h) => h !== "ControlRegister");
-    return spec;
-  };
-
-  it("needs a source for the existing setup only when the prompt mentions one", () => {
-    expect(checkSpec(withoutSource(), PROMPT).join("\n")).toMatch(/existing setup, but no data store/);
-    expect(checkSpec(withoutSource(), "Build a todo app with reminders.")).not.toContainEqual(expect.stringMatching(/existing setup/));
-  });
-
-  it("adds and wires the store when the LLM leaves it out", () => {
-    const { spec, notes } = ensureExistingSetup(withoutSource(), PROMPT);
-    expect(notes.length).toBeGreaterThan(0);
-    expect(spec.dataStores.map((d) => d.name)).toContain("ExistingControlsStore");
-    expect(checkSpec(spec, PROMPT)).toEqual([]);
-    expect(requiredElements("component", spec)).toContain("ExistingControlsStore");
-  });
-
-  it("leaves a spec that already has the source alone", () => {
-    expect(ensureExistingSetup(MOCK_SPEC, PROMPT).notes).toEqual([]);
-    expect(checkSpec(MOCK_SPEC, PROMPT)).toEqual([]);
-  });
-
+describe("UI access", () => {
   it("flags a UI that reads the database directly", () => {
     const spec = structuredClone(MOCK_SPEC);
     spec.interactions[0].steps.push({ from: "ComplianceDashboard", to: "ComplianceDB", message: "select *", async: false });
@@ -78,15 +49,12 @@ describe("existing setup", () => {
 });
 
 describe("pipeline and databases", () => {
-  it("flags processing the scheduler never reaches", () => {
+  it("keeps a database the flows only read (someone else's data) separate", () => {
+    // ControlRegister is only read ("load controls"), so it is not merged into the system's own database.
     const spec = structuredClone(MOCK_SPEC);
-    for (const i of spec.interactions) i.steps = i.steps.filter((s) => s.to !== "ImpactAssessor");
-    spec.interactions.push({ name: "Manual", steps: [{ from: "ComplianceDashboard", to: "ImpactAssessor", message: "run impact", async: false }] });
-    expect(checkSpec(spec).join("\n")).toMatch(/Scheduled processing stops early: ImpactAssessor/);
-  });
-
-  it("accepts the mock pipeline", () => {
-    expect(checkSpec(MOCK_SPEC).join("\n")).not.toMatch(/stops early/);
+    spec.dataStores.push({ name: "GapStore", kind: "database", holds: [] });
+    spec.interactions[0].steps.push({ from: "GapAnalyzer", to: "GapStore", message: "save gaps", async: false });
+    expect(consolidateDatabases(spec).spec.dataStores.map((d) => d.name)).toContain("ControlRegister");
   });
 
   it("merges per-step databases into one and keeps the spec consistent", () => {

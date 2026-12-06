@@ -22,7 +22,7 @@ export function applySpecPatch(spec: DesignSpec, patch: SpecPatch): DesignSpec {
   for (const section of Object.keys(keyOf) as SpecSection[]) {
     const key = keyOf[section];
     let items: any[] = out[section];
-    const removed = new Set(patch.remove.filter((r) => r.section === section).map((r) => norm(r.name)));
+    const removed = new Set((patch.remove ?? []).filter((r) => r.section === section).map((r) => norm(r.name)));
     if (removed.size) items = items.filter((x) => !removed.has(norm(key(x))));
     for (const p of patch[section] ?? []) {
       const i = items.findIndex((x) => norm(key(x)) === norm(key(p)));
@@ -32,5 +32,6 @@ export function applySpecPatch(spec: DesignSpec, patch: SpecPatch): DesignSpec {
     out[section] = items;
   }
   out.assumptions = [...new Set([...out.assumptions, ...(patch.assumptions ?? [])])];
+  if (patch.essentials?.length && out.requirements) out.requirements = { ...out.requirements, essentials: patch.essentials };
   return out as DesignSpec;
 }

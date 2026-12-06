@@ -1,0 +1,156 @@
+import type { DesignSpec, Requirements } from "@/lib/schemas";
+
+const S = (from: string, to: string, message: string, async = false, reply = "") => ({ from, to, message, async, reply });
+const req = (c: Partial<Requirements["constraints"][number]>): Requirements =>
+  ({
+    domain: "",
+    systemRole: "",
+    essentials: [],
+    functional: [],
+    constraints: [{ id: "C1", description: "", metric: "", startsAt: "", endsAt: "", budget: "", stages: [], onBreach: "", source: "explicit", ...c }],
+    invariants: [],
+    ambiguities: [],
+    assumptions: [],
+    domainRules: [],
+    outOfScope: [],
+  }) as Requirements;
+
+/** ONDC delivery design from a real run: a single flow delivers every goal. */
+export const ONDC_RUN_SPEC: DesignSpec = {
+  title: "ONDC 30-Minute Delivery",
+  summary: "Buyer app on ONDC.",
+  requirements: req({
+    budget: "30 minutes",
+    startsAt: "buyer submits order",
+    endsAt: "order delivered",
+    onBreach: "Stop promising 30 minutes for that order, cancel pending commitments, notify the buyer.",
+  }),
+  goals: [
+    { id: "G1", description: "Let a buyer place an order for food or clothes.", coveredBy: ["Buyer", "Catalog and Order Service", "Order Database"] },
+    { id: "G2", description: "Route the order through ONDC to a merchant for acceptance.", coveredBy: ["ONDC Network", "ONDC Gateway", "Catalog and Order Service"] },
+    { id: "G3", description: "Assign a delivery partner and complete last-mile delivery.", coveredBy: ["Delivery Partner", "Delivery Assignment Service", "ONDC Gateway", "Order Database"] },
+    { id: "G4", description: "Keep the order within the 30-minute delivery promise in Bangalore.", coveredBy: ["Catalog and Order Service", "Delivery Assignment Service", "Order Database"] },
+  ],
+  actors: [{ name: "Buyer", description: "orders" }],
+  externalSystems: [
+    { name: "ONDC Network", description: "" },
+    { name: "Merchant", description: "" },
+    { name: "Delivery Partner", description: "" },
+  ],
+  components: [
+    { name: "BuyerApp", kind: "ui", responsibility: "", provides: [], requires: [] },
+    { name: "Catalog and Order Service", kind: "service", responsibility: "", provides: ["OrderAPI"], requires: [] },
+    { name: "Delivery Assignment Service", kind: "service", responsibility: "", provides: ["DeliveryAPI"], requires: [] },
+    { name: "ONDC Gateway", kind: "gateway", responsibility: "", provides: ["ONDCMessaging"], requires: [] },
+  ],
+  dataStores: [{ name: "Order Database", kind: "database", holds: [] }],
+  dataEntities: [],
+  interactions: [
+    {
+      name: "Place And Deliver Order",
+      kind: "primary",
+      trigger: "",
+      outcome: "The order is delivered within 30 minutes.",
+      satisfies: ["G1", "G2", "G3", "G4"],
+      steps: [
+        S("Buyer", "BuyerApp", "submit order", false, "order details"),
+        S("BuyerApp", "Catalog and Order Service", "create order", false, "order pending"),
+        S("Catalog and Order Service", "Order Database", "save order"),
+        S("Catalog and Order Service", "ONDC Gateway", "route order", false, "merchant requested"),
+        S("ONDC Gateway", "ONDC Network", "send order", true),
+        S("ONDC Network", "Merchant", "share order", true),
+        S("Merchant", "ONDC Network", "accept order", true),
+        S("ONDC Network", "ONDC Gateway", "merchant accepted", true),
+        S("ONDC Gateway", "Catalog and Order Service", "confirm merchant", true),
+        S("Catalog and Order Service", "Delivery Assignment Service", "assign delivery", false, "delivery requested"),
+        S("Delivery Assignment Service", "ONDC Gateway", "request delivery", false, "delivery partner requested"),
+        S("ONDC Gateway", "ONDC Network", "send delivery request", true),
+        S("ONDC Network", "Delivery Partner", "share delivery", true),
+        S("Delivery Partner", "ONDC Network", "complete delivery", true),
+        S("ONDC Network", "ONDC Gateway", "delivery completed", true),
+        S("ONDC Gateway", "Delivery Assignment Service", "confirm delivery done", true),
+        S("Delivery Assignment Service", "Order Database", "mark delivered", false, "delivered"),
+        S("Catalog and Order Service", "BuyerApp", "show completion", true),
+      ],
+      alternatives: [],
+    },
+  ],
+  stateMachines: [],
+  deployment: [],
+  assumptions: [],
+};
+
+/** Apartment maintenance design from a real run: the 2-hour limit is watched by a separate scheduled flow. */
+export const MAINTENANCE_SPEC: DesignSpec = {
+  title: "Apartment Maintenance System",
+  summary: "",
+  requirements: req({
+    budget: "2 hours",
+    startsAt: "assignment sent to technician",
+    endsAt: "technician responds",
+    onBreach: "Mark the request overdue, notify the building manager and resident, and allow reassignment.",
+  }),
+  goals: [
+    { id: "G1", description: "Residents can report maintenance issues.", coveredBy: ["Resident Portal", "Maintenance Service", "Main Database"] },
+    { id: "G2", description: "The building manager can assign a technician to a reported issue.", coveredBy: ["Manager Portal", "Maintenance Service", "Main Database"] },
+    { id: "G3", description: "The technician can respond to the assignment within 2 hours.", coveredBy: ["TechnicianPortal", "MaintenanceService", "MainDatabase"] },
+    { id: "G4", description: "Residents receive SMS updates about the maintenance request.", coveredBy: ["Maintenance Service", "Sms Gateway"] },
+  ],
+  actors: [
+    { name: "Resident", description: "" },
+    { name: "Building Manager", description: "" },
+    { name: "Technician", description: "" },
+  ],
+  externalSystems: [{ name: "SmsProvider", description: "" }],
+  components: [
+    { name: "ResidentPortal", kind: "ui", responsibility: "", provides: [], requires: [] },
+    { name: "ManagerPortal", kind: "ui", responsibility: "", provides: [], requires: [] },
+    { name: "TechnicianPortal", kind: "ui", responsibility: "", provides: [], requires: [] },
+    { name: "MaintenanceService", kind: "service", responsibility: "", provides: ["MaintenanceServiceAPI"], requires: [] },
+    { name: "NotificationWorker", kind: "worker", responsibility: "", provides: [], requires: [] },
+    { name: "SlaJobScheduler", kind: "scheduler", responsibility: "", provides: [], requires: [] },
+    { name: "SmsGateway", kind: "gateway", responsibility: "", provides: ["SmsGatewayAPI"], requires: [] },
+  ],
+  dataStores: [{ name: "MainDatabase", kind: "database", holds: [] }],
+  dataEntities: [],
+  interactions: [
+    {
+      name: "ReportAndAssignMaintenanceRequest",
+      kind: "primary",
+      trigger: "",
+      outcome: "The request is assigned and answered in time.",
+      satisfies: ["G1", "G2", "G3", "G4"],
+      steps: [
+        S("Resident", "ResidentPortal", "report issue", false, "issue submitted"),
+        S("ResidentPortal", "MaintenanceService", "create request", false, "request created"),
+        S("MaintenanceService", "MainDatabase", "save request"),
+        S("BuildingManager", "ManagerPortal", "assign technician", false, "assignment chosen"),
+        S("ManagerPortal", "MaintenanceService", "assign technician", false, "assigned"),
+        S("MaintenanceService", "SmsGateway", "send technician SMS"),
+        S("SmsGateway", "SmsProvider", "deliver technician SMS", false, "delivered"),
+        S("Technician", "TechnicianPortal", "respond assignment"),
+        S("TechnicianPortal", "MaintenanceService", "record response", false, "response recorded"),
+        S("MaintenanceService", "SmsGateway", "send resident SMS"),
+        S("SmsGateway", "SmsProvider", "deliver resident SMS", false, "delivered"),
+      ],
+      alternatives: [],
+    },
+    {
+      name: "MonitorResponseDeadline",
+      kind: "scheduled",
+      trigger: "every 5 minutes",
+      outcome: "Overdue requests are flagged.",
+      satisfies: ["C1"],
+      steps: [
+        S("SlaJobScheduler", "NotificationWorker", "run SLA check", true),
+        S("NotificationWorker", "MainDatabase", "load open requests", false, "overdue requests"),
+        S("NotificationWorker", "SmsGateway", "send reminder SMS"),
+        S("SmsGateway", "SmsProvider", "deliver reminder SMS", false, "delivered"),
+      ],
+      alternatives: [],
+    },
+  ],
+  stateMachines: [],
+  deployment: [],
+  assumptions: [],
+};

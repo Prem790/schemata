@@ -8,7 +8,7 @@ import type { RenderResult } from "@/lib/uml/render";
  */
 
 export type CallRecord = {
-  purpose: "spec" | "diagram" | "repair" | "route" | "intent";
+  purpose: "requirements" | "spec" | "review" | "diagram" | "repair" | "route" | "intent";
   diagramType?: string;
   /** Milliseconds since the request started, and how long the call took. */
   startMs: number;
@@ -37,7 +37,11 @@ export type DiagramTiming = {
 
 export type Breakdown = {
   routingMs: number;
+  /** The requirements call (constraints, decisions, domain rules) before the design. */
+  requirementsMs: number;
   specMs: number;
+  /** Architect review calls (all rounds). */
+  reviewMs: number;
   /** Extra spec call(s) to fix gaps found by the checks; 0 when none was needed. */
   specFixMs: number;
   /** When the first diagram was ready (what the user waits for before seeing a picture). */
@@ -127,7 +131,9 @@ export function createTimer() {
       }
       return {
         routingMs: sum(calls.filter((c) => c.purpose === "route" || c.purpose === "intent").map((c) => c.ms)),
+        requirementsMs: sum(calls.filter((c) => c.purpose === "requirements").map((c) => c.ms)),
         specMs: specCalls[0]?.ms ?? 0,
+        reviewMs: sum(calls.filter((c) => c.purpose === "review").map((c) => c.ms)),
         specFixMs: sum(specCalls.slice(1).map((c) => c.ms)),
         firstDiagramMs,
         totalMs: now(),

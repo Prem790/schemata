@@ -15,17 +15,25 @@ import {
   diagramUpdatePrompt,
   INTENT_SYSTEM,
   intentUserPrompt,
+  REVIEW_SYSTEM,
+  reviewUserPrompt,
+  reviewLine,
 } from "@/lib/llm/prompts";
+import { ReviewOutput, ReviewOutputJsonSchema, type ReviewIssue } from "@/lib/schemas";
 import { DesignSpec, DesignSpecJsonSchema, DiagramOutput, IntentOutput, IntentOutputJsonSchema, DiagramOutputJsonSchema, SpecPatch, SpecPatchJsonSchema, SpecUpdateOutput, SpecUpdateOutputJsonSchema } from "@/lib/schemas";
 import { applySpecPatch } from "./specPatch";
 import { fillNote, scopeNote, trimToScope } from "./specScope";
 import { lintComponentDiagram, pruneUnusedInterfaces } from "@/lib/uml/componentLint";
+import { lintSequenceDiagram } from "@/lib/uml/sequenceLint";
 import { findMissing, requiredElements } from "@/lib/uml/coverage";
 import { applyLayout } from "@/lib/uml/layout";
 import { cleanPlantUml, fixKnownSyntax, precheck } from "@/lib/uml/precheck";
 import type { RenderResult } from "@/lib/uml/render";
 import type { DiagramType } from "@/lib/uml/types";
-import { checkSpec, consolidateDatabases, ensureExistingSetup } from "./specCheck";
+import { checkSpec, consolidateDatabases, normalizeFlows, participantNames, pruneUnused } from "./specCheck";
+import { codeDrawnExplanation, componentFromSpec, sequenceFromSpec } from "@/lib/uml/fromSpec";
+import { OTHER_GENERATORS, canDrawFromSpec, otherExplanation } from "@/lib/uml/fromSpecOther";
+import { lintObjectDiagram } from "@/lib/uml/objectLint";
 import { type Breakdown, createTimer } from "./timing";
 import { type DiagramPlan, type ParentContext, appendChange, diffSpecs, isNewSystem, mentionedTypes, planDiagrams } from "./update";
 
@@ -81,6 +89,13 @@ export type GenerationEvent =
         issues: string[];
         fixed: boolean;
         autoAdded: string[];
+        /** Architect review: rounds run and the problems it still sees (high/medium), if any. */
+        review?: { rounds: number; open: ReviewIssue[] };
+        /**
+         * Honest label for the design: validated (review ran, nothing open), warnings (only medium problems open),
+         * open_problems (high-severity review findings or failed checks remain), checked (code checks only).
+         */
+        designStatus: DesignStatus;
         /** For updates: what changed compared with the previous version, and how each diagram is handled. */
         changes: string[];
         plan: { type: DiagramType; mode: "new" | "update" | "reuse"; reason?: string }[];
@@ -106,6 +121,8 @@ export type GenerationEvent =
   /** Sent by the API route, not the orchestrator: where this generation is saved (or why it isn't). */
   | { event: "conversation"; data: { conversationId: string; versionId: string; versionNo: number } }
   | { event: "notice"; data: { message: string } }
+  /** Where the design step is (requirements, design, review round…), shown while the user waits. */
+  | { event: "progress"; data: { message: string } }
   | {
       event: "done";
       data: {
@@ -116,6 +133,14 @@ export type GenerationEvent =
         breakdown?: Breakdown;
       };
     };
+
+export type DesignStatus = "validated" | "warnings" | "open_problems" | "checked";
+
+export function designStatus(codeIssues: number, review?: { open: ReviewIssue[] }): DesignStatus {
+  if (codeIssues > 0 || review?.open.some((i) => i.severity === "high")) return "open_problems";
+  if (review?.open.length) return "warnings";
+  return review ? "validated" : "checked";
+}
 
 export type Deps = {
   llm: LlmProvider;
@@ -189,8 +214,11 @@ export async function runGeneration(
   let spec: DesignSpec;
   let issues: string[] = [];
   let fixed = false;
-  let autoAdded: string[] = [];
+  const autoAdded: string[] = [];
+  let review: { rounds: number; open: ReviewIssue[] } | undefined;
   try {
+    // One design call: it writes the short requirements (essentials, constraints, assumptions) and then the design.
+    deps.emit({ event: "progress", data: { message: parent ? "Updating the design…" : "Designing the architecture…" } });
     if (parent) {
       const out = await updateSpec(parent, prompt, deps, types);
       spec = out.spec;
@@ -207,46 +235,18 @@ export async function runGeneration(
       // New design: only the sections the requested diagrams need (shorter answer = faster).
       spec = trimToScope(await buildSpec(prompt, deps, types), types);
     }
-    // Deterministic clean-ups first (free, instant): a store for the user's existing setup, one main database.
-    // Running them before the checks means the LLM fix is only called for gaps code can't patch itself.
-    const cleanUp = () => {
-      for (const step of [(s: DesignSpec) => ensureExistingSetup(s, history), consolidateDatabases]) {
-        const patch = step(spec);
-        spec = patch.spec;
-        autoAdded.push(...patch.notes);
-      }
-    };
-    cleanUp();
-    issues = checkSpec(spec, history);
-    if (issues.length > 0) {
-      try {
-        timer.setSpecFixReasons(issues);
-        // Ask only for the parts to add/change/remove (a short answer = a fast call), then merge it in code.
-        const res = await deps.llm.generateJson({
-          purpose: "spec",
-          system: specSystem,
-          user: specPatchPrompt(history, spec, issues),
-          jsonSchema: SpecPatchJsonSchema,
-          temperature: 0.2,
-          thinking: "low",
-        });
-        const patched = SpecPatch.safeParse(res.data);
-        // Tolerate a model that returns a whole design instead of a patch.
-        const candidate = patched.success ? DesignSpec.parse(applySpecPatch(spec, patched.data)) : DesignSpec.parse(res.data);
-        const remaining = checkSpec(candidate, history);
-        if (remaining.length < issues.length) {
-          spec = candidate;
-          issues = remaining;
-          fixed = true;
-        }
-      } catch {
-        // Keep the spec as it is; the remaining issues are reported to the UI.
-      }
-      // The fix may have introduced something the clean-ups handle (e.g. a second database).
-      const before = autoAdded.length;
-      cleanUp();
-      if (autoAdded.length > before) issues = checkSpec(spec, history);
-    }
+    if (!spec.requirements && parent?.spec.requirements) spec = { ...spec, requirements: parent.spec.requirements };
+
+    // 2. Deterministic clean-ups (free, instant), then code checks + architect review, fixing in rounds.
+    const cleaned = cleanUpSpec(spec, history);
+    spec = cleaned.spec;
+    autoAdded.push(...cleaned.notes);
+    const result = await reviewAndFix(spec, history, specSystem, parent ? prompt : undefined, deps, timer, types);
+    spec = result.spec;
+    issues = result.issues;
+    fixed = result.fixed;
+    autoAdded.push(...result.notes);
+    review = result.review;
     if (autoAdded.length) fixed = true;
   } catch (err) {
     deps.emit({ event: "error", data: { message: `Could not build the design spec: ${(err as Error).message}` } });
@@ -257,8 +257,11 @@ export async function runGeneration(
     return { status: "failed", spec: null, diagrams: [], changes: [] };
   }
   const specMs = Date.now() - specStarted;
-  const changes = parent ? diffSpecs(parent.spec, spec) : [];
-  const plans: DiagramPlan[] = parent ? planDiagrams(types, parent, spec, prompt) : types.map((type) => ({ type, mode: "new" as const }));
+  // Compare against the previous design normalized the same way, so older designs (saved before flows were
+  // normalized) don't show spurious changes.
+  const before = parent ? { ...parent, spec: normalizeFlows(parent.spec).spec } : null;
+  const changes = before ? diffSpecs(before.spec, spec) : [];
+  const plans: DiagramPlan[] = before ? planDiagrams(types, before, spec, prompt) : types.map((type) => ({ type, mode: "new" as const }));
   deps.emit({
     event: "spec",
     data: {
@@ -266,7 +269,9 @@ export async function runGeneration(
       ms: specMs,
       issues,
       fixed,
-      autoAdded,
+      autoAdded: [...new Set(autoAdded)],
+      ...(review ? { review } : {}),
+      designStatus: designStatus(issues.filter((i) => !i.startsWith("Review (")).length, review),
       changes,
       plan: plans.map((p) => ({ type: p.type, mode: p.mode, ...(p.mode === "update" ? { reason: p.reason } : {}) })),
       relation,
@@ -354,7 +359,7 @@ async function updateSpec(parent: ParentContext, change: string, deps: Deps, typ
     system: SPEC_SYSTEM + SPEC_UPDATE_RULES,
     user: specUpdatePrompt(parent.effectivePrompt, parent.spec, change) + fillNote(types, parent.spec),
     jsonSchema: SpecUpdateOutputJsonSchema,
-    temperature: 0.2,
+    temperature: 0.1,
     thinking: "low",
   });
   const wrapped = SpecUpdateOutput.safeParse(res.data);
@@ -409,10 +414,124 @@ async function buildSpec(prompt: string, deps: Deps, types: DiagramType[]): Prom
     system: SPEC_SYSTEM,
     user: specUserPrompt(prompt) + scopeNote(types),
     jsonSchema: DesignSpecJsonSchema,
-    temperature: 0.3,
+    temperature: 0.1,
     thinking: "low",
   });
   return DesignSpec.parse(res.data);
+}
+
+/** Free, deterministic corrections: one main database, consistent flows. */
+function cleanUpSpec(input: DesignSpec, _history: string): { spec: DesignSpec; notes: string[] } {
+  let spec = input;
+  const notes: string[] = [];
+  for (const step of [consolidateDatabases, normalizeFlows, pruneUnused]) {
+    const patch = step(spec);
+    spec = patch.spec;
+    notes.push(...patch.notes);
+  }
+  return { spec, notes };
+}
+
+async function reviewDesign(spec: DesignSpec, history: string, change: string | undefined, deps: Deps): Promise<ReviewIssue[]> {
+  try {
+    const res = await deps.llm.generateJson({
+      purpose: "review",
+      system: REVIEW_SYSTEM,
+      user: reviewUserPrompt(history, spec, change),
+      jsonSchema: ReviewOutputJsonSchema,
+      temperature: 0,
+      thinking: "medium",
+    });
+    return ReviewOutput.parse(res.data).issues;
+  } catch {
+    return []; // a failed review never blocks the design; code checks still apply
+  }
+}
+
+const blocking = (review: ReviewIssue[]) => review.filter((i) => i.severity !== "low");
+
+/**
+ * The design loop: code checks + an architect review find problems, one patch call fixes them, and the result is
+ * checked again, for up to REVIEW_ROUNDS rounds. The best version seen is kept (fewest high-severity problems, then
+ * medium ones, then code issues), so a fix that makes things worse is thrown away.
+ */
+async function reviewAndFix(
+  input: DesignSpec,
+  history: string,
+  specSystem: string,
+  change: string | undefined,
+  deps: Deps,
+  timer: ReturnType<typeof createTimer>,
+  types: DiagramType[] = [],
+): Promise<{ spec: DesignSpec; issues: string[]; fixed: boolean; notes: string[]; review?: { rounds: number; open: ReviewIssue[] } }> {
+  const rounds = config.reviewRounds;
+  const evaluate = async (spec: DesignSpec) => ({
+    spec,
+    code: checkSpec(spec, history),
+    review: rounds > 0 ? await reviewDesign(spec, history, change, deps) : [],
+  });
+  const score = (x: { code: string[]; review: ReviewIssue[] }) =>
+    x.review.filter((i) => i.severity === "high").length * 4 + x.review.filter((i) => i.severity === "medium").length * 2 + x.code.length;
+
+  deps.emit({ event: "progress", data: { message: rounds > 0 ? "Architect review…" : "Checking the design…" } });
+  let best = await evaluate(input);
+  let current = best;
+  let fixed = false;
+  const notes: string[] = [];
+  // With the review off, code issues still get one fix attempt (the previous behaviour).
+  const maxFixes = Math.max(1, rounds);
+  for (let round = 0; round < maxFixes; round++) {
+    const problems = [...current.code, ...blocking(current.review).map((i) => `[${i.severity}] ${reviewLine(i)}`)];
+    if (!problems.length) break;
+    if (round === 0) timer.setSpecFixReasons(problems);
+    deps.emit({
+      event: "progress",
+      data: { message: `Fixing ${problems.length} design problem${problems.length > 1 ? "s" : ""} (round ${round + 1} of ${maxFixes})…` },
+    });
+    let candidate: DesignSpec;
+    try {
+      // Ask only for the parts to add/change/remove (a short answer = a fast call), then merge it in code.
+      const res = await deps.llm.generateJson({
+        purpose: "spec",
+        system: specSystem,
+        user: specPatchPrompt(history, current.spec, problems),
+        jsonSchema: SpecPatchJsonSchema,
+        temperature: 0.1,
+        thinking: "low",
+        // Optional: never let a slow fix hold the user up (a timed-out fix cost a run 60 s for nothing).
+        timeoutMs: config.fixTimeoutMs,
+      });
+      const patched = SpecPatch.safeParse(res.data);
+      // Tolerate a model that returns a whole design instead of a patch.
+      candidate = patched.success ? DesignSpec.parse(applySpecPatch(current.spec, patched.data)) : DesignSpec.parse(res.data);
+      if (!candidate.requirements && current.spec.requirements) candidate = { ...candidate, requirements: current.spec.requirements };
+      // The fix may add sections the requested diagrams don't use (e.g. entities); keep the design to its scope.
+      if (types.length) candidate = trimToScope(candidate, types);
+    } catch (err) {
+      notes.push(`Design fix failed (${(err as Error).message.slice(0, 120)}); the problems below are still open.`);
+      break; // keep the best design so far; its remaining issues are reported
+    }
+    const cleaned = cleanUpSpec(candidate, history);
+    const next = await evaluate(cleaned.spec);
+    const before = current.code.length + blocking(current.review).length;
+    const after = next.code.length + blocking(next.review).length;
+    if (score(next) < score(best)) {
+      best = next;
+      fixed = true;
+      notes.push(...cleaned.notes, `Design fix: ${before} → ${after} problem${after === 1 ? "" : "s"}.`);
+    } else {
+      notes.push(`Design fix not used: it left ${after} problem${after === 1 ? "" : "s"} (was ${before}).`);
+    }
+    current = best; // a fix that made things worse is dropped; the next round starts again from the best design
+  }
+  const open = blocking(best.review);
+  return {
+    spec: best.spec,
+    issues: [...best.code, ...open.map((i) => `Review (${i.severity}): ${reviewLine(i)}`)],
+    fixed,
+    notes,
+    ...(rounds > 0 ? { review: { rounds, open } } : {}),
+  };
 }
 
 async function generateDiagram(
@@ -496,6 +615,30 @@ async function generateDiagram(
     return type === "component" ? pruneUnusedInterfaces(code).code : code;
   };
 
+  // Component and sequence diagrams are drawn from the design by code, so they always match it and each other.
+  // The model only draws them if the generated code ever fails to render.
+  const codeDraws = (type === "component" || type === "sequence" || canDrawFromSpec(type, spec)) && config.codeDrawnTypes.includes(type);
+  if (codeDraws) {
+    const draw = () =>
+      type === "component" ? componentFromSpec(spec) : type === "sequence" ? sequenceFromSpec(spec) : OTHER_GENERATORS[type as keyof typeof OTHER_GENERATORS](spec);
+    const generated = applyLayout(draw(), type);
+    const pre = precheck(generated, type);
+    const rendered = pre ? null : await deps.render(generated);
+    if (rendered?.ok) {
+      explanation =
+        type === "component" || type === "sequence" ? codeDrawnExplanation(type, spec) : otherExplanation(type as keyof typeof OTHER_GENERATORS, spec);
+      const missing = findMissing(generated, required);
+      const issues = lintFor(type, generated, spec);
+      record({ code: generated, error: null, stage: missing.length || issues.length ? "quality" : "render", missing, issues });
+      return finish({ status: "ok", plantuml: generated, svg: rendered.svg, error: null, missing, issues });
+    }
+    if (rendered?.unavailable) {
+      record({ code: generated, error: rendered.error, stage: "render" });
+      return finish({ status: "failed", plantuml: generated, svg: null, error: rendered.error, missing: [] });
+    }
+    record({ code: generated, error: pre ?? rendered?.error ?? "render failed", line: rendered?.line, stage: pre ? "precheck" : "render" });
+  }
+
   let code: string;
   try {
     code = await ask(
@@ -533,7 +676,7 @@ async function generateDiagram(
     let issues: string[] = [];
     if (svg) {
       missing = findMissing(code, required);
-      issues = type === "component" ? lintComponentDiagram(code) : [];
+      issues = lintFor(type, code, spec);
       const current = { code, svg, missing, issues };
       if (!best || score(current) < score(best)) best = current;
       const clean = missing.length === 0 && issues.length === 0;
@@ -580,6 +723,15 @@ async function generateDiagram(
       );
     }
   }
+}
+
+/** UML rule checks for the types we lint, including "nothing that isn't in the design". */
+function lintFor(type: DiagramType, code: string, spec: DesignSpec): string[] {
+  const known = [...participantNames(spec), ...spec.components.flatMap((c) => c.provides)];
+  if (type === "component") return lintComponentDiagram(code, known);
+  if (type === "sequence") return lintSequenceDiagram(code, known);
+  if (type === "object") return lintObjectDiagram(code, spec);
+  return [];
 }
 
 /** Short, capped note listing what users disliked before; empty when there is no feedback yet. */

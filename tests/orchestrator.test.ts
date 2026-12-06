@@ -72,11 +72,12 @@ describe("runGeneration", () => {
   it("fixes a spec that fails the consistency check", async () => {
     const broken = { ...MOCK_SPEC, goals: [{ id: "G2", description: "Gap analysis", coveredBy: [] }] };
     // First answer is broken; the fix call returns the consistent spec.
-    const llm = scripted((req, n) => (req.purpose === "spec" ? (n === 1 ? broken : MOCK_SPEC) : undefined));
+    const specCalls = () => llm.calls.filter((c) => c.purpose === "spec");
+    const llm = scripted((req) => (req.purpose === "spec" ? (specCalls().length === 1 ? broken : MOCK_SPEC) : undefined));
     const events: GenerationEvent[] = [];
     await runGeneration(PROMPT, ["component"], { llm, render: okRender, emit: (e) => events.push(e) });
     expect(llm.calls.filter((c) => c.purpose === "spec")).toHaveLength(2);
-    expect(llm.calls[1].user).toContain("not covered by any element");
+    expect(specCalls()[1].user).toContain("not covered by any element");
     const spec = events.find((e) => e.event === "spec");
     expect(spec?.event === "spec" && spec.data.fixed).toBe(true);
   });

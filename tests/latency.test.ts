@@ -172,7 +172,7 @@ describe("design fix as a patch", () => {
       model: "s",
       async generateJson(r) {
         calls.push(r);
-        if (r.purpose === "spec" && calls.length === 1) return { data: broken, tokensIn: 0, tokensOut: 0, ms: 1 };
+        if (r.purpose === "spec" && calls.filter((c) => c.purpose === "spec").length === 1) return { data: broken, tokensIn: 0, tokensOut: 0, ms: 1 };
         if (r.purpose === "spec") {
           // The patch: cover the goal.
           return { data: { goals: [{ id: "G2", description: "Gap analysis", coveredBy: ["GapAnalyzer", "ControlRegister"] }], actors: [], externalSystems: [], components: [], dataStores: [], dataEntities: [], interactions: [], stateMachines: [], deployment: [], assumptions: [], remove: [] }, tokensIn: 0, tokensOut: 0, ms: 1 };
@@ -182,8 +182,9 @@ describe("design fix as a patch", () => {
     };
     const events: GenerationEvent[] = [];
     await runGeneration("SEBI compliance with gap analysis", ["component"], { llm, render: okRender, emit: (e) => events.push(e) });
-    expect(calls[1].user).toContain("Return JSON with only what changes");
-    expect(Object.keys((calls[1].jsonSchema as { properties: object }).properties)).toContain("remove");
+    const fix = calls.filter((c) => c.purpose === "spec")[1];
+    expect(fix.user).toContain("Return JSON with only what changes");
+    expect(Object.keys((fix.jsonSchema as { properties: object }).properties)).toContain("remove");
     const spec = events.find((e) => e.event === "spec");
     expect(spec?.event === "spec" && [spec.data.fixed, spec.data.spec.goals.find((g) => g.id === "G2")?.coveredBy.length]).toEqual([true, 2]);
     const done = events.find((e) => e.event === "done");

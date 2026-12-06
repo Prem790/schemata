@@ -18,6 +18,8 @@ const safeId = (prefix: string, name: string, taken: Set<string>) => {
 
 /** Steps that answer an earlier call in the same list (drawn as replies elsewhere, not as new actions/messages). */
 function isAnswer(steps: Step[], k: number): boolean {
+  // Only a synchronous return answers a call; an async message back ("record rejection" pushed later) is a new message.
+  if (steps[k].async) return false;
   return steps.slice(0, k).some((c) => !c.async && norm(c.from) === norm(steps[k].to) && norm(c.to) === norm(steps[k].from));
 }
 

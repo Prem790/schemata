@@ -43,6 +43,7 @@ export function toTrajectory(row: TrainingRow): ArtTrajectory | null {
       repairs: row.repairs,
       missing_elements: row.missing.length,
       rule_issues: row.issues.length,
+      design_issues: row.designIssues ?? 0,
       attempts: calls.length,
       first_attempt_reward: attemptReward(row.attempts[0] ?? { error: "none" }),
       latency_ms: row.latencyMs ?? 0,

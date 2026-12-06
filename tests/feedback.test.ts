@@ -14,6 +14,8 @@ describe("rewards", () => {
     expect(automaticReward({ status: "repaired", repairs: 2, missing: ["A"], issues: ["x"] })).toBe(0.55);
     expect(automaticReward({ status: "failed", repairs: 2, missing: [], issues: [] })).toBe(-1);
     expect(attemptReward({ error: "Syntax Error?" })).toBe(-1);
+    // A clean drawing of a design the review still finds wrong is not a perfect diagram.
+    expect(automaticReward({ status: "ok", repairs: 0, missing: [], issues: [], designIssues: 2 })).toBe(0.8);
     expect(attemptReward({ error: null, missing: ["A", "B"] })).toBe(0.8);
   });
 
@@ -35,6 +37,7 @@ function row(over: Partial<TrainingRow> = {}): TrainingRow {
     repairs: 1,
     missing: [],
     issues: [],
+    designIssues: 0,
     latencyMs: 1200,
     attempts: [
       { code: "@startuml\nA -> \n@enduml", error: "Syntax Error?", stage: "render", request: { purpose: "diagram", system: "SYS", user: "Draw it", output: "@startuml\nA ->\n@enduml" } },

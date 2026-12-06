@@ -349,6 +349,8 @@ export type TrainingRow = {
   repairs: number;
   missing: string[];
   issues: string[];
+  /** Open problems in the design this diagram was drawn from (code checks + architect review). */
+  designIssues: number;
   latencyMs: number | null;
   attempts: import("@/lib/generation/orchestrator").Attempt[];
   versionId: string;
@@ -367,6 +369,7 @@ export type TrainingRow = {
 export async function getTrainingRows(since?: string): Promise<TrainingRow[]> {
   const { rows } = await (await db()).query<TrainingRow>(
     `SELECT d.id AS "diagramId", d.type, d.status, d.mode, d.repairs, d.missing, d.issues, d.latency_ms AS "latencyMs",
+            jsonb_array_length(COALESCE(v.spec_issues, '[]'::jsonb)) AS "designIssues",
             d.attempts, v.id AS "versionId", v.version_no AS "versionNo", v.line_no AS "lineNo",
             v.conversation_id AS "conversationId", v.prompt, v.model, v.prompt_version AS "promptVersion",
             d.created_at AS "createdAt",

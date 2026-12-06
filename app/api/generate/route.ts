@@ -298,6 +298,18 @@ export async function POST(req: Request) {
           : null;
       })(),
       changes: result.changes,
+      design_issues: (() => {
+        const spec = events.find((e) => e.event === "spec");
+        return spec?.event === "spec" ? spec.data.issues : [];
+      })(),
+      design_status: (() => {
+        const spec = events.find((e) => e.event === "spec");
+        return spec?.event === "spec" ? spec.data.designStatus : null;
+      })(),
+      review: (() => {
+        const spec = events.find((e) => e.event === "spec");
+        return spec?.event === "spec" ? (spec.data.review ?? null) : null;
+      })(),
       answer: result.answer ?? null,
       spec: result.spec,
       diagrams: result.diagrams.map(({ attempts, ...d }) => d),

@@ -9,12 +9,23 @@
 const clamp = (x: number) => Math.max(-1, Math.min(1, x));
 const round = (x: number) => Math.round(x * 1000) / 1000;
 
-export type Measured = { status: "ok" | "repaired" | "failed"; repairs: number; missing: string[]; issues: string[] };
+export type Measured = {
+  status: "ok" | "repaired" | "failed";
+  repairs: number;
+  missing: string[];
+  issues: string[];
+  /** Problems still open in the design itself (code checks + architect review): a clean drawing of a wrong design is not a good diagram. */
+  designIssues?: number;
+};
 
-/** 1.0 = rendered first time, complete and clean; −1.0 = never produced a valid diagram. */
+/** 1.0 = rendered first time, complete and clean, from a design with no open problems; −1.0 = never produced a valid diagram. */
 export function automaticReward(d: Measured): number {
   if (d.status === "failed") return -1;
-  const penalty = 0.15 * Math.min(d.repairs, 3) + 0.1 * Math.min(d.missing.length, 4) + 0.05 * Math.min(d.issues.length, 5);
+  const penalty =
+    0.15 * Math.min(d.repairs, 3) +
+    0.1 * Math.min(d.missing.length, 4) +
+    0.05 * Math.min(d.issues.length, 5) +
+    0.1 * Math.min(d.designIssues ?? 0, 4);
   return round(clamp(1 - penalty));
 }
 

@@ -11,6 +11,7 @@
     "test": "vitest run",
     "models": "node --env-file=.env scripts/list-models.mjs",
     "bench": "node --env-file-if-exists=.env scripts/bench.mjs",
+    "eval": "node --env-file-if-exists=.env scripts/eval.mjs",
     "check-key": "node --env-file=.env scripts/check-key.mjs"
   },
   "engines": {

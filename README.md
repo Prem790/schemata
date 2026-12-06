@@ -17,6 +17,8 @@ Schemata designs the system once, draws all 14 UML diagram types from that one d
 ## Core features
 
 - **All 14 UML 2.5 diagram types:** class, object, component, composite structure, deployment, package, use case, activity, state, sequence, communication, interaction overview, timing and profile.
+- **Essentials first, at architecture level.** One design call first writes what we're building, the essential parties and parts a system of this kind can't work without (checked in code: each must be declared and used in a flow), each time limit with the exact events that start and stop the clock, and 3–5 visible assumptions. The design stays at 5–9 components and 1–3 flows, following published UML and C4 guidance (one scenario per sequence diagram, few participants, container-level components). An optional LLM architect review (`REVIEW_ROUNDS`, off by default) is available, but research found such passes slow and not reliably better than rules in the prompt.
+- **Component and sequence diagrams drawn by code.** Both are generated from the design's flows, not by the model, so they always agree. The sequence diagram shows the main scenario only (people on the left, outside parties on the right, only meaningful replies, failures in `alt` boxes that end the flow); the component diagram labels each dependency with a few words.
 - **Design first, draw second.** One structured design (actors, components, data, flows, deployment) is the single source of truth, so every diagram uses the same names and parts.
 - **Verified, not just generated.** Every diagram is rendered by a real PlantUML server, checked for completeness (every element the design requires is drawn) and for UML rules. Broken diagrams are repaired automatically with the renderer's exact error.
 - **Streaming.** Diagrams appear one by one as soon as each is ready.
@@ -51,14 +53,15 @@ sequenceDiagram
   UI->>API: prompt + diagram types
   API->>DB: check login + usage limits, create conversation and version
   API-->>UI: event: conversation
-  API->>LLM: design call (structured JSON)
-  API->>API: check the design in code, patch small gaps
-  opt real gaps remain
+  API->>LLM: design call: essentials, constraints, assumptions, then the design
+  API->>API: normalize flows, check the design in code
+  opt problems found
     API->>LLM: design fix (a short patch)
   end
   API-->>UI: event: spec
-  par one call per diagram, in parallel
-    API->>LLM: draw diagram (PlantUML + explanation)
+  par one diagram at a time each, in parallel
+    API->>API: component and sequence: generated from the design by code
+    API->>LLM: other types: draw diagram (PlantUML + explanation)
     API->>API: fix known syntax slips, pre-check
     API->>PU: render
     PU-->>API: SVG, or error + line number
@@ -117,6 +120,8 @@ Only the first block is needed to start. Never commit `.env`.
 | `SESSION_SECRET` | Production | Signs the login cookie. Any random string of 16+ characters: `openssl rand -hex 24` |
 | `API_TOKEN` | Optional | Lets scripts (curl, the benchmark) call the API without a browser login: `openssl rand -hex 24` |
 | `EXPORT_TOKEN` | Optional | Protects the training-data export: `openssl rand -hex 24` |
+| `REVIEW_ROUNDS` | Optional | Optional LLM architect review rounds (default 0 = off) |
+| `CODE_DRAWN_TYPES` | Optional | Diagram types generated from the design by code (default: every type except `object`; a type whose design section is empty falls back to the model; empty = the model draws them all) |
 | `RATE_*`, `*_TIMEOUT_MS`, `MAX_*` | Optional | Usage limits, timeouts and repair limits; defaults are in `.env.example` |
 
 **Quick try without any key:** set `LLM_PROVIDER=mock` and restart `npm run dev`.
@@ -128,6 +133,7 @@ npm test                                    # unit tests
 TEST_DATABASE_URL=postgres://uml:uml@localhost:5433/uml_chat_test npm test   # + database tests (create the uml_chat_test database first)
 npm run bench -- --delay 10                 # latency and quality benchmark against the running app
 npm run bench -- --compare bench-results/<earlier-run>.json                  # compare two runs (e.g. OpenAI vs Gemini)
+npm run eval                                # correctness eval: 13 one-line prompts from different domains, essentials + architecture checks
 ```
 
 ---
@@ -157,7 +163,7 @@ curl -N -X POST http://localhost:3000/api/generate \
 ## Feedback and reinforcement learning
 
 - **Collect:** 👍/👎 on every diagram; 👎 asks what was wrong (wrong arrows, missing element, wrong notation, messy layout, didn't render) plus an optional comment.
-- **Reward** in [−1, 1]: automatic `1 − 0.15·repairs − 0.1·missing − 0.05·rule issues` (−1 if it never rendered); when rated, `0.7 · human + 0.3 · automatic`.
+- **Reward** in [−1, 1]: automatic `1 − 0.15·repairs − 0.1·missing − 0.05·rule issues − 0.1·open design issues` (−1 if it never rendered); when rated, `0.7 · human + 0.3 · automatic`.
 - **Export:** each diagram's attempts become an ART `Trajectory` (system prompt → request → model output → renderer feedback → next attempt), grouped by design + diagram type for GRPO.
 - **Trainer:** [`trainer/`](trainer/README.md) checks the export (`--dry-run`, no GPU) or trains an open model on a GPU (`--mode sft` / `--mode grpo`).
 - **Used right away:** the most common complaints for a diagram type are added to the drawing prompt, so feedback helps before any training.
@@ -188,11 +194,11 @@ lib/uml/            Diagram types and guides, syntax fixes, coverage and lint ch
 lib/db/             Postgres pool, migrations, queries, usage limits
 lib/feedback/       Rewards and ART export
 trainer/            ART trainer (Python)
-scripts/            Benchmark, key check
+scripts/            Benchmark, correctness eval, key check
 deploy/             Caddyfile, production env template, backup script
 tests/              Vitest tests (npm test)
 ```
 
 ## Scripts
 
-`npm run dev` · `npm run build` · `npm test` · `npm run typecheck` · `npm run check-key` · `npm run bench`
+`npm run dev` · `npm run build` · `npm test` · `npm run typecheck` · `npm run check-key` · `npm run bench` · `npm run eval`

@@ -38,6 +38,9 @@ export const DESIGN_PHRASES = [
   "Sketching the architecture…",
   "Deciding who talks to whom…",
   "Checking every requirement has a home…",
+  "Pinning down the requirements…",
+  "Reviewing it like a principal architect…",
+  "Walking every failure path…",
 ];
 export const FOLLOW_UP_OPENER = "Looking back through this chat…";
 export const DRAWING_PHRASES = ["Sharpening the pencils…", "Lining up the boxes…", "Connecting the dots…"];

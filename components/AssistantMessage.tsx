@@ -69,7 +69,12 @@ export function AssistantMessage({ turn }: { turn: Turn }) {
       {s.cards
         .filter((c) => c.phase !== "waiting" || s.spec)
         .map((c) => (
-          <DiagramCard key={c.id} card={{ ...c, planned: s.plan.find((p) => p.type === c.type)?.mode }} canRate={!!turn.versionNo} />
+          <DiagramCard
+            key={c.id}
+            card={{ ...c, planned: s.plan.find((p) => p.type === c.type)?.mode }}
+            canRate={!!turn.versionNo}
+            designOpen={statusOf(s)?.label === "design has open problems"}
+          />
         ))}
 
       {!s.running && s.cards.length > 0 && (
@@ -95,14 +100,18 @@ function SpecBlock({ turn, elapsed }: { turn: Turn; elapsed: number }) {
     return (
       <div className="flex items-center gap-2 text-sm text-zinc-500">
         <Loader2 size={15} className="animate-spin" />
-        <span>{phrase}</span>
+        <span>{s.stage ?? phrase}</span>
         <span className="tabular-nums text-zinc-400">{fmtSeconds(elapsed)}</span>
       </div>
     );
   }
 
   const spec = s.spec;
-  const covered = spec.goals.filter((g) => g.coveredBy.length > 0).length;
+  // A goal is covered when a flow delivers it (listed in "satisfies"), not just because parts are named for it.
+  // Designs saved before flows listed goals fall back to the parts named.
+  const satisfied = new Set(spec.interactions.flatMap((i) => i.satisfies ?? []));
+  const isCovered = (g: (typeof spec.goals)[number]) => (satisfied.size ? satisfied.has(g.id) : g.coveredBy.length > 0);
+  const covered = spec.goals.filter(isCovered).length;
   const counts = [
     [spec.components.length, "components"],
     [spec.externalSystems.length, "external systems"],
@@ -127,6 +136,9 @@ function SpecBlock({ turn, elapsed }: { turn: Turn; elapsed: number }) {
           </span>
         )}
         <span className="shrink-0 text-zinc-400">· {fmtSeconds(s.specMs ?? 0)}</span>
+        {statusOf(s) && (
+          <span className={`shrink-0 ${statusOf(s)!.className}`}>· {statusOf(s)!.label}</span>
+        )}
         {(s.specFixed || s.specIssues.length > 0) && (
           <span className={`hidden shrink-0 sm:inline ${s.specIssues.length ? "text-amber-600" : "text-zinc-400"}`}>
             · {s.specIssues.length ? `${s.specIssues.length} open issue${s.specIssues.length > 1 ? "s" : ""}` : "auto-corrected"}
@@ -165,6 +177,8 @@ function SpecBlock({ turn, elapsed }: { turn: Turn; elapsed: number }) {
           )}
           <p className="leading-relaxed text-zinc-700 dark:text-zinc-300">{spec.summary}</p>
 
+          {spec.requirements && <RequirementsBlock req={spec.requirements} />}
+
           <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-zinc-500">
             {counts.map(([n, label]) => (
               <span key={label}>
@@ -175,12 +189,12 @@ function SpecBlock({ turn, elapsed }: { turn: Turn; elapsed: number }) {
 
           <div>
             <p className="mb-1.5 text-xs font-medium text-zinc-500">
-              Goals · {covered}/{spec.goals.length} covered
+              Goals · {covered}/{spec.goals.length} delivered by a flow
             </p>
             <ul className="space-y-1.5">
               {spec.goals.map((g) => (
                 <li key={g.id} className="flex gap-2">
-                  {g.coveredBy.length ? <Check size={14} className="mt-0.5 shrink-0 text-emerald-600" /> : <CircleX size={14} className="mt-0.5 shrink-0 text-red-500" />}
+                  {isCovered(g) ? <Check size={14} className="mt-0.5 shrink-0 text-emerald-600" /> : <CircleX size={14} className="mt-0.5 shrink-0 text-red-500" />}
                   <span>
                     {g.description}
                     <span className="block text-xs text-zinc-500">{g.coveredBy.join(", ") || "not covered"}</span>
@@ -199,6 +213,13 @@ function SpecBlock({ turn, elapsed }: { turn: Turn; elapsed: number }) {
                 ))}
               </ul>
             </div>
+          )}
+
+          {s.review && (
+            <p className="text-xs text-zinc-500">
+              Architect review ({s.review.rounds} round{s.review.rounds > 1 ? "s" : ""} max):{" "}
+              {s.review.open.length ? `${s.review.open.length} problem${s.review.open.length > 1 ? "s" : ""} still open (listed below)` : "no open problems"}
+            </p>
           )}
 
           {s.specIssues.length > 0 && (
@@ -251,4 +272,92 @@ function StatusLine({ cards, running, updating }: { cards: CardState[]; running:
 /** Footer: how many diagrams and how long it took. (The detailed per-stage timing is recorded for the benchmark, not shown.) */
 function TimingLine({ summary }: { summary: string; model?: string | null; breakdown?: Breakdown }) {
   return <p className="text-xs text-zinc-500">{summary}</p>;
+}
+
+type Req = NonNullable<NonNullable<Turn["stream"]["spec"]>["requirements"]>;
+
+/** What the design was built to satisfy: the system's role, measurable constraints (with their exact window) and decisions. */
+function RequirementsBlock({ req }: { req: Req }) {
+  return (
+    <div className="space-y-2 rounded-lg border border-zinc-200 p-3 text-xs dark:border-zinc-800">
+      <p className="text-zinc-600 dark:text-zinc-400">
+        <span className="font-medium text-zinc-800 dark:text-zinc-200">Role: </span>
+        {req.systemRole}
+      </p>
+      {(req.essentials ?? []).length > 0 && (
+        <p className="text-zinc-600 dark:text-zinc-400">
+          <span className="font-medium text-zinc-800 dark:text-zinc-200">Essentials: </span>
+          {req.essentials.join(", ")}
+        </p>
+      )}
+      {(req.constraints ?? []).length > 0 && (
+        <div>
+          <p className="mb-1 font-medium text-zinc-500">Constraints</p>
+          <ul className="space-y-1.5">
+            {(req.constraints ?? []).map((c) => (
+              <li key={c.id} className="text-zinc-700 dark:text-zinc-300">
+                <span className="font-medium">{c.id}</span> {c.description}: {c.budget}, from <em>{c.startsAt}</em> to <em>{c.endsAt}</em>
+                {(c.stages ?? []).length > 0 && <span className="block text-zinc-500">Proposed stages (an assumption): {c.stages.join(" · ")}</span>}
+                <span className="block text-zinc-500">On breach: {c.onBreach}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {(req.invariants ?? []).length > 0 && (
+        <div>
+          <p className="mb-1 font-medium text-zinc-500">Must always hold</p>
+          <ul className="list-disc space-y-0.5 pl-4 text-zinc-600 dark:text-zinc-400">
+            {(req.invariants ?? []).map((i) => (
+              <li key={i.id}>
+                <span className="font-medium text-zinc-700 dark:text-zinc-300">{i.id}</span> {i.rule}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {((req.ambiguities ?? []).length > 0 || (req.assumptions ?? []).length > 0) && (
+        <div>
+          <p className="mb-1 font-medium text-zinc-500">Assumed (say so in a follow-up to change one)</p>
+          <ul className="list-disc space-y-0.5 pl-4 text-zinc-600 dark:text-zinc-400">
+            {[...(req.ambiguities ?? [])]
+              .sort((a, b) => rank(a.impact) - rank(b.impact))
+              .map((d) => (
+                <li key={d.question}>
+                  <span className="font-medium text-zinc-700 dark:text-zinc-300">{d.question}</span> {d.choice}{" "}
+                  <span className="text-zinc-500">({d.reason})</span>
+                  {d.impact === "high" && <span className="ml-1 text-amber-600">· high impact</span>}
+                </li>
+              ))}
+            {(req.assumptions ?? [])
+              .filter((a) => a.impact !== "low")
+              .map((a) => (
+                <li key={a.statement}>
+                  {a.statement} <span className="text-zinc-500">({a.reason})</span>
+                </li>
+              ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const rank = (impact: string) => (impact === "high" ? 0 : impact === "medium" ? 1 : 2);
+
+/** Whether the design passed review, shown next to its title. Saved versions derive it from their stored issues. */
+function statusOf(s: Turn["stream"]): { label: string; className: string } | null {
+  const status =
+    s.designStatus ??
+    (s.specIssues.some((i) => i.startsWith("Review (high)") || !i.startsWith("Review ("))
+      ? s.specIssues.length
+        ? "open_problems"
+        : undefined
+      : s.specIssues.length
+        ? "warnings"
+        : undefined);
+  if (status === "validated") return { label: "reviewed, no open problems", className: "text-emerald-600" };
+  if (status === "warnings") return { label: "reviewed, minor gaps", className: "text-amber-600" };
+  if (status === "open_problems") return { label: "design has open problems", className: "text-red-600" };
+  return null;
 }

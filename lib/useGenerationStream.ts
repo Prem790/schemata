@@ -25,6 +25,9 @@ export type StreamState = {
   spec: DesignSpec | null;
   specMs: number | null;
   specIssues: string[];
+  /** Architect review of this design (live generations only): rounds allowed and problems still open. */
+  review?: { rounds: number; open: { severity: string; problem: string; fix: string }[] };
+  designStatus?: "validated" | "warnings" | "open_problems" | "checked";
   specFixed: boolean;
   specAutoAdded: string[];
   model: string | null;
@@ -32,6 +35,8 @@ export type StreamState = {
   done: { status: string; totalMs: number; timings: Record<string, number>; breakdown?: Breakdown } | null;
   /** Non-fatal messages, e.g. "this chat couldn't be saved". */
   notices: string[];
+  /** Live label for the design step (requirements, design, review round…); cleared when the design arrives. */
+  stage?: string;
   /** For an update of an earlier version: which one, what changed, and how each diagram is handled. */
   parentVersionNo: number | null;
   specChanges: string[];
@@ -92,6 +97,8 @@ function reduce(s: StreamState, event: string, data: any): StreamState {
         spec: data.spec,
         specMs: data.ms,
         specIssues: data.issues ?? [],
+        review: data.review,
+        designStatus: data.designStatus,
         specFixed: !!data.fixed,
         specAutoAdded: data.autoAdded ?? [],
         specChanges: data.changes ?? [],
@@ -114,6 +121,8 @@ function reduce(s: StreamState, event: string, data: any): StreamState {
       return { ...s, answer: data.text, relation: "question", parentVersionNo: data.parentVersionNo, cards: [] };
     case "notice":
       return { ...s, notices: [...s.notices, data.message] };
+    case "progress":
+      return { ...s, stage: data.message };
     case "done":
       return { ...finish(s, "Not generated because an earlier step failed."), done: data };
     default:

@@ -8,7 +8,7 @@ import { DRAWING_PHRASES, PhaseIcon, download, fmtSeconds, pickFor } from "./sha
 import { DiagramViewer } from "./DiagramViewer";
 import { FeedbackControl } from "./FeedbackControl";
 
-function phaseText(card: CardState & { planned?: "new" | "update" | "reuse" }): string {
+function phaseText(card: CardState & { planned?: "new" | "update" | "reuse" }, designOpen: boolean): string {
   if (card.phase === "waiting") return "Waiting for the design…";
   if (card.phase === "generating") return pickFor(card.id, DRAWING_PHRASES);
   if (card.phase === "repairing") return card.repairReason === "quality" ? "Making the UML police happy…" : "Fixing a syntax slip…";
@@ -17,10 +17,21 @@ function phaseText(card: CardState & { planned?: "new" | "update" | "reuse" }): 
   if (r?.mode === "reused") return "Unchanged";
   const prefix = r?.mode === "updated" ? "Updated" : "";
   if (r?.status === "repaired") return `${prefix ? `${prefix} · r` : "R"}epaired ${r.repairs === 1 ? "once" : `${r.repairs}×`}`;
-  return prefix || "Valid";
+  // "Valid" only when nothing is open; a diagram of a design with open problems merely renders.
+  const clean = !designOpen && !r?.missing.length && !r?.issues.length;
+  return prefix || (clean ? "Valid" : "Renders");
 }
 
-export function DiagramCard({ card, canRate = false }: { card: CardState & { planned?: "new" | "update" | "reuse" }; canRate?: boolean }) {
+export function DiagramCard({
+  card,
+  canRate = false,
+  designOpen = false,
+}: {
+  card: CardState & { planned?: "new" | "update" | "reuse" };
+  canRate?: boolean;
+  /** The design this diagram came from still has open problems. */
+  designOpen?: boolean;
+}) {
   const [showCode, setShowCode] = useState(false);
   const [viewing, setViewing] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -52,7 +63,7 @@ export function DiagramCard({ card, canRate = false }: { card: CardState & { pla
       <header className="flex items-center gap-2 border-b border-zinc-200 py-1.5 pl-4 pr-1.5 dark:border-zinc-800">
         <h3 className="text-sm font-medium">{label}</h3>
         <span className="inline-flex items-center gap-1 text-xs text-zinc-500">
-          <PhaseIcon card={card} /> {phaseText(card)}
+          <PhaseIcon card={card} /> {phaseText(card, designOpen)}
         </span>
         <div className="ml-auto flex items-center">
           {canRate && r && (card.phase === "done" || card.phase === "failed") && (

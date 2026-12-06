@@ -6,6 +6,9 @@ function int(name: string, fallback: number): number {
   return Number.isFinite(n) && n > 0 ? n : fallback;
 }
 
+const CODE_DRAWN_DEFAULT =
+  "component,sequence,usecase,class,state,communication,activity,interaction-overview,package,deployment,composite-structure,timing,profile";
+
 export const config = {
   get llmProvider(): "gemini" | "openai" | "mock" {
     const p = process.env.LLM_PROVIDER;
@@ -35,8 +38,32 @@ export const config = {
   get geminiFallbackModel(): string | undefined {
     return process.env.GEMINI_FALLBACK_MODEL || undefined;
   },
+  /** Timeout for the design-level calls (requirements, design, review, design fix): big JSON answers. */
   get specTimeoutMs(): number {
-    return int("SPEC_TIMEOUT_MS", 45_000);
+    return int("SPEC_TIMEOUT_MS", 60_000);
+  },
+  /** Cap on the optional design-fix call: if it can't answer in time, the design is returned with its open issues. */
+  get fixTimeoutMs(): number {
+    return int("FIX_TIMEOUT_MS", 30_000);
+  },
+  /**
+   * Diagram types drawn from the design by code (consistent by construction). Set to "" to let the model draw them.
+   * Object diagrams stay model-drawn (they need example values); a type whose design section is empty also falls
+   * back to the model.
+   */
+  get codeDrawnTypes(): string[] {
+    const raw = process.env.CODE_DRAWN_TYPES;
+    return (raw === undefined ? CODE_DRAWN_DEFAULT : raw).split(",").map((t) => t.trim()).filter(Boolean);
+  },
+  /**
+   * Optional LLM architect review: review the design, fix what it finds, review again. Off by default (0): research
+   * and our own runs found a separate review pass slow and not reliably better than putting the rules in the design
+   * prompt. Code checks always run, with one fix call when they find problems.
+   */
+  get reviewRounds(): number {
+    const raw = process.env.REVIEW_ROUNDS;
+    const n = raw === undefined ? 0 : Number.parseInt(raw, 10);
+    return Number.isFinite(n) && n >= 0 ? Math.min(n, 2) : 0;
   },
   get plantumlUrl(): string {
     return (process.env.PLANTUML_URL || "http://localhost:8080").replace(/\/+$/, "");

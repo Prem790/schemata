@@ -12,6 +12,87 @@ export const GenerateRequest = z.object({
 export type GenerateRequest = z.infer<typeof GenerateRequest>;
 
 /**
+ * One message in a flow. A synchronous call (async = false) waits for its answer: `reply` is what comes back
+ * ("" when nothing useful does, e.g. a write). The reply is drawn when the callee's own work is finished.
+ */
+export const Step = z.object({
+  from: z.string(),
+  to: z.string(),
+  message: z.string(),
+  async: z.boolean(),
+  reply: z.string().optional(),
+});
+export type Step = z.infer<typeof Step>;
+
+/** A different outcome after step `afterStep` (1-based) of a flow; the main path's remaining steps are the other branch. */
+export const Alternative = z.object({
+  afterStep: z.number().int(),
+  /** Label of the main path from this point (e.g. "request approved"). */
+  mainCondition: z.string(),
+  /** Label of this branch (e.g. "request rejected or no answer in time"). */
+  condition: z.string(),
+  steps: z.array(Step),
+  /** What the person who started the flow ends up with (e.g. "request cancelled, payment refunded"). */
+  outcome: z.string(),
+});
+export type Alternative = z.infer<typeof Alternative>;
+
+/**
+ * The short "what must be true" part of a design, written by the design call itself: what we are building, the
+ * essential parties and parts a system of this kind cannot work without, each measurable promise with the exact
+ * events that start and stop it, and the assumptions made. Older saved designs may carry extra fields.
+ */
+export const Requirements = z.object({
+  domain: z.string().default(""),
+  /** What the system we are designing is, and what stays outside our boundary. */
+  systemRole: z.string().default(""),
+  /** Names of the design elements this kind of system cannot work without (people, outside parties, parts, stores). */
+  essentials: z.array(z.string()).default([]),
+  functional: z
+    .array(
+      z.object({
+        id: z.string(),
+        description: z.string(),
+        source: z.enum(["explicit", "inferred"]).catch("inferred"),
+        priority: z.enum(["must", "should"]).catch("must"),
+      }),
+    )
+    .default([]),
+  constraints: z
+    .array(
+      z.object({
+        id: z.string(),
+        description: z.string(),
+        metric: z.string().default(""),
+        startsAt: z.string(),
+        endsAt: z.string(),
+        budget: z.string(),
+        /** How the budget splits across the phases between startsAt and endsAt. */
+        stages: z.array(z.string()).default([]),
+        onBreach: z.string(),
+        source: z.enum(["explicit", "inferred"]).catch("inferred"),
+      }),
+    )
+    .default([]),
+  invariants: z.array(z.object({ id: z.string(), rule: z.string(), why: z.string() })).default([]),
+  ambiguities: z
+    .array(
+      z.object({
+        question: z.string(),
+        options: z.array(z.string()),
+        choice: z.string(),
+        reason: z.string(),
+        impact: z.enum(["high", "medium", "low"]).catch("medium"),
+      }),
+    )
+    .default([]),
+  assumptions: z.array(z.object({ statement: z.string(), reason: z.string(), impact: z.enum(["high", "medium", "low"]).catch("low") })).default([]),
+  domainRules: z.array(z.string()).default([]),
+  outOfScope: z.array(z.string()).default([]),
+});
+export type Requirements = z.infer<typeof Requirements>;
+
+/**
  * The shared design spec. Every diagram is drawn from this, so names stay consistent across
  * diagrams, and the spec can be checked for completeness before any diagram is generated.
  */
@@ -46,7 +127,16 @@ export const DesignSpec = z.object({
   interactions: z.array(
     z.object({
       name: z.string(),
-      steps: z.array(z.object({ from: z.string(), to: z.string(), message: z.string(), async: z.boolean() })),
+      /** primary: the main success path (one); supporting, scheduled, failure: the others. */
+      kind: z.enum(["primary", "supporting", "scheduled", "failure"]).optional().catch(undefined),
+      /** What starts the flow, and what is true when it ends. */
+      trigger: z.string().optional(),
+      outcome: z.string().optional(),
+      /** Requirement ids (F1, C1, I1…) this flow delivers or enforces. Older designs have none. */
+      satisfies: z.array(z.string()).optional(),
+      steps: z.array(Step),
+      /** Other outcomes at one point of the flow (rejected, failed, timed out). Each one ends the flow. */
+      alternatives: z.array(Alternative).optional(),
     }),
   ),
   stateMachines: z.array(
@@ -58,8 +148,11 @@ export const DesignSpec = z.object({
   ),
   deployment: z.array(z.object({ node: z.string(), kind: z.string(), hosts: z.array(z.string()) })),
   assumptions: z.array(z.string()),
+  /** What the design must satisfy: written by the requirements step and attached by code (not by the design call). */
+  requirements: Requirements.optional(),
 });
 export type DesignSpec = z.infer<typeof DesignSpec>;
+export type Interaction = DesignSpec["interactions"][number];
 
 export const DiagramOutput = z.object({
   plantuml: z.string().min(1),
@@ -78,9 +171,37 @@ const obj = (properties: Record<string, unknown>) => ({
 });
 const arr = (items: unknown) => ({ type: "array", items });
 
+const StepJson = obj({ from: str, to: str, message: str, async: { type: "boolean" }, reply: str });
+
+const impact = { type: "string", enum: ["high", "medium", "low"] };
+/** The compact requirements the design call writes first (see Requirements). */
+export const RequirementsJsonSchema = obj({
+  systemRole: str,
+  essentials: strArr,
+  constraints: arr(obj({ id: str, description: str, startsAt: str, endsAt: str, budget: str, stages: strArr, onBreach: str })),
+  assumptions: arr(obj({ statement: str, reason: str, impact })),
+});
+
+/** The architect review of a design: problems with severity and a concrete fix. */
+export const ReviewOutput = z.object({
+  issues: z.array(
+    z.object({
+      severity: z.enum(["high", "medium", "low"]),
+      problem: z.string(),
+      fix: z.string(),
+    }),
+  ),
+});
+export type ReviewOutput = z.infer<typeof ReviewOutput>;
+export type ReviewIssue = ReviewOutput["issues"][number];
+export const ReviewOutputJsonSchema = obj({
+  issues: arr(obj({ severity: { type: "string", enum: ["high", "medium", "low"] }, problem: str, fix: str })),
+});
+
 export const DesignSpecJsonSchema = obj({
   title: str,
   summary: str,
+  requirements: RequirementsJsonSchema,
   goals: arr(obj({ id: str, description: str, coveredBy: strArr })),
   actors: arr(obj({ name: str, description: str })),
   externalSystems: arr(obj({ name: str, description: str })),
@@ -103,7 +224,17 @@ export const DesignSpecJsonSchema = obj({
       relations: arr(obj({ target: str, kind: { type: "string", enum: ["has-many", "has-one", "belongs-to", "references"] }, label: str })),
     }),
   ),
-  interactions: arr(obj({ name: str, steps: arr(obj({ from: str, to: str, message: str, async: { type: "boolean" } })) })),
+  interactions: arr(
+    obj({
+      name: str,
+      kind: { type: "string", enum: ["primary", "supporting", "scheduled", "failure"] },
+      trigger: str,
+      outcome: str,
+      satisfies: strArr,
+      steps: arr(StepJson),
+      alternatives: arr(obj({ afterStep: { type: "integer" }, mainCondition: str, condition: str, steps: arr(StepJson), outcome: str })),
+    }),
+  ),
   stateMachines: arr(obj({ entity: str, states: strArr, transitions: arr(obj({ from: str, to: str, event: str })) })),
   deployment: arr(obj({ node: str, kind: str, hosts: strArr })),
   assumptions: strArr,
@@ -125,16 +256,28 @@ export const IntentOutputJsonSchema = obj({ kind: { type: "string", enum: ["chan
  */
 const SPEC_SECTIONS = ["goals", "actors", "externalSystems", "components", "dataStores", "dataEntities", "interactions", "stateMachines", "deployment"] as const;
 export type SpecSection = (typeof SPEC_SECTIONS)[number];
-export const SpecPatch = DesignSpec.pick({
-  goals: true, actors: true, externalSystems: true, components: true, dataStores: true,
-  dataEntities: true, interactions: true, stateMachines: true, deployment: true, assumptions: true,
-}).extend({
-  remove: z.array(z.object({ section: z.enum(SPEC_SECTIONS), name: z.string() })),
+const shape = DesignSpec.shape;
+/** Every section is optional (a missing one means "unchanged"), so one omitted section never throws the whole fix away. */
+export const SpecPatch = z.object({
+  goals: shape.goals.default([]),
+  actors: shape.actors.default([]),
+  externalSystems: shape.externalSystems.default([]),
+  components: shape.components.default([]),
+  dataStores: shape.dataStores.default([]),
+  dataEntities: shape.dataEntities.default([]),
+  interactions: shape.interactions.default([]),
+  stateMachines: shape.stateMachines.default([]),
+  deployment: shape.deployment.default([]),
+  assumptions: shape.assumptions.default([]),
+  /** The full new list of essentials, or [] to keep it as it is. */
+  essentials: z.array(z.string()).default([]),
+  remove: z.array(z.object({ section: z.enum(SPEC_SECTIONS), name: z.string() })).default([]),
 });
-export type SpecPatch = z.infer<typeof SpecPatch>;
+export type SpecPatch = z.input<typeof SpecPatch>;
 const specProps = (DesignSpecJsonSchema as { properties: Record<string, unknown> }).properties;
 export const SpecPatchJsonSchema = obj({
   ...Object.fromEntries([...SPEC_SECTIONS, "assumptions"].map((k) => [k, specProps[k]])),
+  essentials: strArr,
   remove: arr(obj({ section: { type: "string", enum: [...SPEC_SECTIONS] }, name: str })),
 });
 

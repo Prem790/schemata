@@ -5,6 +5,8 @@ schemata.co.in {
 	# Long streaming responses (SSE): send events as they come, never buffer.
 	reverse_proxy app:3000 {
 		flush_interval -1
+		# The visitor's IP as Caddy saw it (replaces any X-Real-IP the client sent). The app's rate limits read it.
+		header_up X-Real-IP {remote_host}
 	}
 }
 

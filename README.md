@@ -10,7 +10,7 @@ Schemata designs the system once, draws all 14 UML diagram types from that one d
 ![PlantUML](https://img.shields.io/badge/PlantUML-server-yellowgreen)
 ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
 ![LLM](https://img.shields.io/badge/LLM-OpenAI%20%7C%20Gemini-412991)
-![Tests](https://img.shields.io/badge/tests-103%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-207%20passing-brightgreen)
 
 ---
 
@@ -25,7 +25,7 @@ Schemata designs the system once, draws all 14 UML diagram types from that one d
 - **Follow-ups that edit, not restart.** "Add email alerts" updates the design and redraws only the diagrams whose part changed; the rest are reused. Questions like "explain the timing diagram" get a text answer, with nothing redrawn.
 - **Explained diagrams.** Each diagram comes with a short explanation and a "how to read it" line for people new to UML.
 - **Feedback loop for RL.** 👍/👎 with tags and comments, a reward per diagram, and an export in [OpenPipe ART](https://github.com/OpenPipe/ART)'s trajectory format, plus a trainer script.
-- **Production basics:** sign-in, per-user and app-wide usage limits, model fallback and timeouts, versioned chat history, Docker deployment with automatic HTTPS.
+- **Production basics:** sign-in (email and password with an emailed code, Google, GitHub), per-user and app-wide usage limits, model fallback and timeouts, versioned chat history, Docker deployment with automatic HTTPS.
 
 ---
 
@@ -102,7 +102,7 @@ npm run check-key               # optional: checks your LLM key and model
 npm run dev                     # http://localhost:3000
 ```
 
-Open http://localhost:3000, enter a name and email (no password), and describe a system. The database tables are created automatically on first use.
+Open http://localhost:3000, sign up, and describe a system. In development the sign-up code is printed in the server log (no email setup needed). The database tables are created automatically on first use.
 
 ### Environment variables (`.env`)
 
@@ -117,8 +117,11 @@ Only the first block is needed to start. Never commit `.env`.
 | `GEMINI_MODEL` / `GEMINI_FALLBACK_MODEL` | Optional | Main model and a backup used when the main one is overloaded |
 | `PLANTUML_URL` | Preset | `http://localhost:8080` (the Docker container above) |
 | `DATABASE_URL` | Preset | `postgres://uml:uml@localhost:5433/uml_chat` (the Docker container above). Remove it to run without saving (no sign-in, no history) |
-| `SESSION_SECRET` | Production | Signs the login cookie. Any random string of 16+ characters: `openssl rand -hex 24` |
-| `API_TOKEN` | Optional | Lets scripts (curl, the benchmark) call the API without a browser login: `openssl rand -hex 24` |
+| `SESSION_SECRET` | Production | Signs and encrypts sign-in cookies and state. 32+ random characters: `openssl rand -hex 24` |
+| `APP_URL` | Production | Public address, e.g. `https://schemata.co.in` (sign-in redirects and email links) |
+| `SES_REGION`, `EMAIL_FROM`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Production | Amazon SES for sign-up and password-reset codes. Without them, development prints codes in the server log |
+| `GOOGLE_CLIENT_ID` / `_SECRET`, `GITHUB_CLIENT_ID` / `_SECRET` | Optional | OAuth apps for "Continue with Google / GitHub". Callback: `<APP_URL>/api/auth/callback/google` (or `/github`) |
+| `API_TOKEN` | Optional | Lets scripts (curl, the benchmark) call the API without signing in: `openssl rand -hex 24` |
 | `EXPORT_TOKEN` | Optional | Protects the training-data export: `openssl rand -hex 24` |
 | `REVIEW_ROUNDS` | Optional | Optional LLM architect review rounds (default 0 = off) |
 | `CODE_DRAWN_TYPES` | Optional | Diagram types generated from the design by code (default: every type except `object`; a type whose design section is empty falls back to the model; empty = the model draws them all) |
@@ -156,7 +159,8 @@ curl -N -X POST http://localhost:3000/api/generate \
 - **Response:** a Server-Sent Events stream: `conversation`, `started`, `spec`, `diagram_started`, `diagram_repairing`, `diagram_completed` / `diagram_failed`, `answer` (for questions), `done`. Add `?stream=false` for one JSON response at the end.
 - **Follow-up:** send the same request with `"conversation_id"` from the `conversation` event and a new prompt ("add email alerts…", or "explain the sequence diagram").
 - **Diagram names** are forgiving (`sequential` → `sequence`, `flowchart` → `activity`). Up to 6 types per request.
-- **Other endpoints:** `GET/POST/DELETE /api/session`, `GET /api/conversations`, `GET/DELETE /api/conversations/:id`, `POST/DELETE /api/feedback`, `GET /api/feedback/export` (Bearer `EXPORT_TOKEN`), `GET /api/health`.
+- **Sign-in:** [Better Auth](https://www.better-auth.com) under `/api/auth/*` (sign-up, sign-in, emailed codes, Google and GitHub callbacks, sign-out).
+- **Other endpoints:** `GET /api/session` (who is signed in, which sign-in buttons to show), `GET /api/conversations`, `GET/DELETE /api/conversations/:id`, `POST/DELETE /api/feedback`, `GET /api/feedback/export` (Bearer `EXPORT_TOKEN`), `GET /api/health`.
 
 ---
 
@@ -186,11 +190,14 @@ Nightly database backups: [`deploy/backup.sh`](deploy/backup.sh).
 ## Project structure
 
 ```
-app/api/            generate (SSE), session, conversations, feedback (+ export), health
-components/         Chat UI: sidebar, composer, diagram cards, answers, sign-in
+app/api/            generate (SSE), auth (Better Auth), session, conversations, feedback (+ export), health
+app/login, signup   Sign-in pages; app/privacy, app/terms
+components/         Chat UI: sidebar, composer, diagram cards, answers, sign-in card
 lib/generation/     Orchestrator, design checks and patches, update planning, timing
 lib/llm/            Provider interface, OpenAI, Gemini and mock providers, prompts
 lib/uml/            Diagram types and guides, syntax fixes, coverage and lint checks, renderer client
+lib/auth/           Better Auth setup (server) and client
+lib/email/          Amazon SES sender and email templates
 lib/db/             Postgres pool, migrations, queries, usage limits
 lib/feedback/       Rewards and ART export
 trainer/            ART trainer (Python)

@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { dbEnabled } from "@/lib/db/pool";
 import * as store from "@/lib/db/store";
 import { FeedbackRequest } from "@/lib/schemas";
-import { userIdFromRequest } from "@/lib/session";
+import { currentUserId } from "@/lib/session";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -14,7 +14,7 @@ function fail(status: number, code: string, message: string) {
 /** POST /api/feedback { diagram_id, rating: 1 | -1, tags?, comment? }: rate a diagram in one of your chats. */
 export async function POST(req: Request) {
   if (!dbEnabled()) return fail(400, "history_disabled", "Saving is off on this server.");
-  const userId = userIdFromRequest(req);
+  const userId = await currentUserId(req);
   if (!userId) return fail(401, "not_signed_in", "Sign in to give feedback.");
   const parsed = FeedbackRequest.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return fail(400, "invalid_request", parsed.error.issues[0]?.message ?? "Invalid request.");
@@ -32,7 +32,7 @@ export async function POST(req: Request) {
 /** DELETE /api/feedback?diagram_id=…: remove your rating. */
 export async function DELETE(req: Request) {
   if (!dbEnabled()) return fail(400, "history_disabled", "Saving is off on this server.");
-  const userId = userIdFromRequest(req);
+  const userId = await currentUserId(req);
   if (!userId) return fail(401, "not_signed_in", "Sign in first.");
   const id = new URL(req.url).searchParams.get("diagram_id") ?? "";
   if (!/^[0-9a-f-]{36}$/i.test(id)) return fail(400, "invalid_request", "diagram_id must be a UUID.");

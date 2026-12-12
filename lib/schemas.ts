@@ -292,11 +292,6 @@ export const SpecUpdateOutputJsonSchema = obj({
   spec: DesignSpecJsonSchema,
 });
 
-export const SessionRequest = z.object({
-  email: z.string().trim().email("Enter a valid email."),
-  name: z.string().trim().max(80).optional(),
-});
-
 export const FeedbackRequest = z.object({
   diagram_id: z.string().uuid("diagram_id must be a UUID."),
   rating: z.union([z.literal(1), z.literal(-1)]),

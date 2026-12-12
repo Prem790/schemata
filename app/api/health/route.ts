@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { config } from "@/lib/config";
 import { dbEnabled, dbHealthy } from "@/lib/db/pool";
+import { emailConfigured } from "@/lib/email/send";
 import { plantumlHealthy } from "@/lib/uml/render";
 
 export const dynamic = "force-dynamic";
@@ -30,6 +31,8 @@ export async function GET() {
       historyEnabled,
       db,
       sessionSecret,
+      /** Sign-up and password-reset codes need email (Amazon SES); without it they only reach the server log. */
+      email: emailConfigured(),
     },
     { status: ok ? 200 : 503 },
   );

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { dbEnabled } from "@/lib/db/pool";
 import * as store from "@/lib/db/store";
-import { userIdFromRequest } from "@/lib/session";
+import { currentUserId } from "@/lib/session";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -15,7 +15,7 @@ function fail(status: number, code: string, message: string) {
 
 async function guard(req: Request, ctx: Ctx): Promise<{ userId: string; id: string } | Response> {
   if (!dbEnabled()) return fail(404, "history_disabled", "Saving is off on this server.");
-  const userId = userIdFromRequest(req);
+  const userId = await currentUserId(req);
   if (!userId) return fail(401, "not_signed_in", "Sign in first.");
   const { id } = await ctx.params;
   if (!UUID.test(id)) return fail(404, "conversation_not_found", "No such conversation.");

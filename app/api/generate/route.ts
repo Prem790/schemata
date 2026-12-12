@@ -12,7 +12,7 @@ import { PROMPT_VERSION } from "@/lib/llm/prompts";
 import { getProvider } from "@/lib/llm/provider";
 import { GenerateRequest } from "@/lib/schemas";
 import { finishGeneration, startGeneration } from "@/lib/db/rateLimit";
-import { clientIp, hasApiToken, userIdFromRequest } from "@/lib/session";
+import { clientIp, currentUserId, hasApiToken } from "@/lib/session";
 import { renderPlantUml } from "@/lib/uml/render";
 import {
   DIAGRAM_TYPES,
@@ -78,7 +78,7 @@ async function prepareSave(
   }
 
   // Who is asking: a signed-in browser (cookie), or the owner's scripts (API token + user_email).
-  let userId = userIdFromRequest(req);
+  let userId = await currentUserId(req);
   if (!userId && !(viaApiKey && body.user_email)) {
     return {
       response: error(

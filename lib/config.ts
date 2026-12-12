@@ -90,16 +90,43 @@ export const config = {
   get databaseUrl(): string | undefined {
     return process.env.DATABASE_URL || undefined;
   },
-  /** Signs the session cookie. Required in production; a fixed dev value is used locally. */
+  /**
+   * Public address of the app (e.g. https://schemata.co.in): sign-in redirects, cookies and links in emails use it.
+   * Required in production.
+   */
+  get appUrl(): string {
+    const url = process.env.APP_URL?.replace(/\/+$/, "");
+    if (url) return url;
+    if (process.env.NODE_ENV === "production") throw new Error("APP_URL must be set (e.g. https://schemata.co.in).");
+    return "http://localhost:3000";
+  },
+  /** Sender of sign-in emails, e.g. "Schemata <no-reply@schemata.co.in>". With SES_REGION, emails go out through Amazon SES. */
+  get emailFrom(): string | undefined {
+    return process.env.EMAIL_FROM || undefined;
+  },
+  get sesRegion(): string | undefined {
+    return process.env.SES_REGION || undefined;
+  },
+  /** OAuth apps for "Continue with Google / GitHub". A provider is offered only when both its values are set. */
+  get google(): { clientId: string; clientSecret: string } | undefined {
+    const clientId = process.env.GOOGLE_CLIENT_ID;
+    const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
+    return clientId && clientSecret ? { clientId, clientSecret } : undefined;
+  },
+  get github(): { clientId: string; clientSecret: string } | undefined {
+    const clientId = process.env.GITHUB_CLIENT_ID;
+    const clientSecret = process.env.GITHUB_CLIENT_SECRET;
+    return clientId && clientSecret ? { clientId, clientSecret } : undefined;
+  },
+  /** Signs and encrypts sign-in data (session cookies, OAuth state). Required in production; a fixed dev value is used locally. */
   get sessionSecret(): string {
     const s = process.env.SESSION_SECRET;
-    if (s && s.length >= 16) return s;
-    if (process.env.NODE_ENV === "production") throw new Error("SESSION_SECRET must be set (at least 16 characters).");
+    if (s && s.length >= 32) return s;
+    if (process.env.NODE_ENV === "production") throw new Error("SESSION_SECRET must be set (at least 32 characters, e.g. openssl rand -hex 24).");
     return "dev-only-session-secret-change-me";
   },
   /**
-   * Owner's API token: lets scripts (curl, the benchmark) call /api/generate with "user_email" instead of a login
-   * cookie, and skips the per-user / per-IP limits. When unset, only signed-in browser sessions can generate.
+   * Owner's API token: lets scripts (curl, the benchmark) call /api/generate with "user_email" instead of signing in, and skips the per-user / per-IP limits. When unset, only signed-in browser sessions can generate.
    */
   get apiToken(): string | undefined {
     return process.env.API_TOKEN || undefined;

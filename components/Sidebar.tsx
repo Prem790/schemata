@@ -2,7 +2,7 @@
 
 import { LogOut, MessageSquare, PanelLeftClose, SquarePen, Trash2 } from "lucide-react";
 import type { ConversationSummary } from "@/lib/db/store";
-import type { SessionUser } from "./SignIn";
+import type { SessionUser } from "@/lib/session";
 import { LegalLinks } from "./LegalPage";
 import { Logo, initials } from "./Logo";
 

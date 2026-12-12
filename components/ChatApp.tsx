@@ -2,14 +2,15 @@
 
 import { Loader2, PanelLeft } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { authClient } from "@/lib/auth/client";
 import type { ConversationSummary } from "@/lib/db/store";
+import type { SessionUser } from "@/lib/session";
 import { useChat } from "@/lib/useGenerationStream";
 import type { DiagramType } from "@/lib/uml/types";
 import { AssistantMessage } from "./AssistantMessage";
 import { Composer } from "./Composer";
 import { EmptyState } from "./EmptyState";
 import { Sidebar } from "./Sidebar";
-import { SignIn, type SessionUser } from "./SignIn";
 import { UserMessage } from "./UserMessage";
 
 export type Health = {
@@ -139,10 +140,8 @@ export function ChatApp() {
     }
   };
   const signOut = async () => {
-    await fetch("/api/session", { method: "DELETE" });
-    newChat();
-    setConversations(null);
-    setSession((s) => (s ? { ...s, user: null } : s));
+    await authClient.signOut().catch(() => {});
+    window.location.assign("/login");
   };
 
   const activeTitle = conversations?.find((c) => c.id === conversationId)?.title;
@@ -150,6 +149,18 @@ export function ChatApp() {
   const latestSpecTitle = [...turns].reverse().find((t) => t.stream.spec)?.stream.spec?.title;
   const title = latestSpecTitle ?? activeTitle ?? (turns.length ? "New design" : "New chat");
   const needsSignIn = session?.historyEnabled && !session.user;
+
+  // Chats are saved per account, so a signed-out visitor goes to the sign-in page.
+  useEffect(() => {
+    if (needsSignIn) window.location.replace("/login");
+  }, [needsSignIn]);
+  if (needsSignIn) {
+    return (
+      <div className="flex h-dvh items-center justify-center text-sm text-zinc-500">
+        <Loader2 size={16} className="mr-2 animate-spin" /> Opening sign-in…
+      </div>
+    );
+  }
 
   return (
     <div className="flex h-dvh overflow-hidden">
@@ -210,8 +221,6 @@ export function ChatApp() {
           placeholder={turns.length ? "Describe a change to this design, e.g. “add email alerts for high-impact gaps”…" : undefined}
         />
       </div>
-
-      {needsSignIn && <SignIn onSignedIn={(user) => setSession({ user, historyEnabled: true })} />}
     </div>
   );
 }

@@ -1,9 +1,14 @@
-# SITE_ADDRESS comes from .env.production, e.g. 13-201-45-67.sslip.io (no domain needed).
-# Caddy gets and renews the HTTPS certificate from Let's Encrypt by itself.
-{$SITE_ADDRESS} {
+# Production site. DNS: A records for schemata.co.in and www.schemata.co.in point to the server's static IP.
+# Caddy gets and renews the HTTPS certificates from Let's Encrypt by itself.
+schemata.co.in {
 	encode gzip
 	# Long streaming responses (SSE): send events as they come, never buffer.
 	reverse_proxy app:3000 {
 		flush_interval -1
 	}
+}
+
+# One canonical address: session cookies and sign-in callbacks are tied to one host, so www redirects to it.
+www.schemata.co.in {
+	redir https://schemata.co.in{uri} permanent
 }

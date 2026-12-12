@@ -1,6 +1,7 @@
 "use client";
 
 import { ArrowRight, Loader2 } from "lucide-react";
+import { LegalLinks } from "./LegalPage";
 import { Logo } from "./Logo";
 import { useState } from "react";
 
@@ -66,6 +67,7 @@ export function SignIn({ onSignedIn }: { onSignedIn: (user: SessionUser) => void
         >
           {busy ? <Loader2 size={16} className="animate-spin" /> : <>Continue <ArrowRight size={15} /></>}
         </button>
+        <LegalLinks className="mt-4 text-center" />
       </form>
     </div>
   );

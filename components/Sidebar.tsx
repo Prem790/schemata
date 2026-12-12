@@ -3,6 +3,7 @@
 import { LogOut, MessageSquare, PanelLeftClose, SquarePen, Trash2 } from "lucide-react";
 import type { ConversationSummary } from "@/lib/db/store";
 import type { SessionUser } from "./SignIn";
+import { LegalLinks } from "./LegalPage";
 import { Logo, initials } from "./Logo";
 
 function groupByDate(items: ConversationSummary[]) {
@@ -144,6 +145,7 @@ export function Sidebar({
               </button>
             </div>
           )}
+          <LegalLinks className="px-1 pt-1" />
         </div>
       </aside>
     </>

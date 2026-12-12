@@ -1,0 +1,127 @@
+import type { Metadata } from "next";
+import { ContactLink, LegalPage, List, Section } from "@/components/LegalPage";
+import { LEGAL } from "@/lib/legal";
+
+export const metadata: Metadata = {
+  title: `Privacy Policy · ${LEGAL.product}`,
+  description: `What ${LEGAL.product} collects, why, who processes it, and how to have it deleted.`,
+};
+
+export default function PrivacyPage() {
+  return (
+    <LegalPage
+      title="Privacy Policy"
+      intro={`${LEGAL.product} (${LEGAL.site}) turns a description of a software system into a design and UML diagrams. It is run by ${LEGAL.operator}, an individual developer in India ("we", "us"). This policy explains what we collect when you use ${LEGAL.product}, why, who else processes it, and how you can have it removed.`}
+    >
+      <Section title="What we collect">
+        <List>
+          <li>
+            <strong>Account details:</strong> your name and email address. If you sign in with Google or GitHub, we receive your name, your
+            verified email address and your account ID from that provider; we never see your Google or GitHub password. If you sign up with an
+            email and password, we store only a one-way hash of your password, never the password itself.
+          </li>
+          <li>
+            <strong>What you create:</strong> the prompts and follow-up messages you send, and the designs, diagrams and explanations generated
+            for them, including earlier versions.
+          </li>
+          <li>
+            <strong>Feedback:</strong> thumbs up or down, tags and comments you leave on diagrams.
+          </li>
+          <li>
+            <strong>Usage and security data:</strong> the IP address and time of each generation (to enforce usage limits and prevent abuse),
+            and standard server logs.
+          </li>
+        </List>
+      </Section>
+
+      <Section title="How we use it">
+        <List>
+          <li>To sign you in, keep your chats together and show you your history.</li>
+          <li>To generate designs and diagrams from your prompts.</li>
+          <li>To send you service emails, such as sign-up verification and password-reset codes. We do not send marketing email.</li>
+          <li>To enforce usage limits, keep the service secure and fix problems.</li>
+          <li>
+            To evaluate and improve {LEGAL.product}: diagrams you rate, with their prompts and feedback, may be used to measure quality and to
+            train or tune the models that power {LEGAL.product}.
+          </li>
+        </List>
+        <p>
+          We do not sell your personal data, and we do not use it for advertising.
+        </p>
+      </Section>
+
+      <Section title="Who else processes it">
+        <p>We use a small number of service providers, each only for the purpose listed:</p>
+        <List>
+          <li>
+            <strong>AI model provider (currently OpenAI):</strong> your prompts and the design being worked on are sent to generate the design
+            and diagrams.
+          </li>
+          <li>
+            <strong>Amazon Web Services:</strong> hosting of the app and database (Sydney, Australia) and sending of service emails (Amazon SES).
+          </li>
+          <li>
+            <strong>Google and GitHub:</strong> only if you choose to sign in with them.
+          </li>
+        </List>
+        <p>
+          This means your data is stored and processed outside India, including in Australia and the United States. We may also disclose data
+          if the law requires it.
+        </p>
+      </Section>
+
+      <Section title="Cookies">
+        <p>
+          We use one essential cookie that keeps you signed in. We do not use advertising or tracking cookies. If we add analytics later, we
+          will update this policy first.
+        </p>
+      </Section>
+
+      <Section title="How long we keep it">
+        <List>
+          <li>Account details, chats and designs are kept while your account exists.</li>
+          <li>
+            Deleting a chat removes it from your history. We may keep a copy of deleted chats and their feedback to improve {LEGAL.product},
+            unless you ask us to erase your data (see below).
+          </li>
+          <li>Database backups are kept for up to 14 days and then deleted.</li>
+          <li>Sign-in and password-reset codes expire within minutes and are stored only as hashes.</li>
+        </List>
+      </Section>
+
+      <Section title="Your choices and rights">
+        <p>
+          You can ask us to show you the personal data we hold about you, correct it, or erase your account and everything linked to it,
+          including deleted chats and feedback. You can also withdraw your consent to our use of your data at any time by asking us to erase it.
+          Email <ContactLink /> from the address on your account and we will respond within 30 days. These rights include those under India&apos;s
+          Digital Personal Data Protection Act, 2023.
+        </p>
+      </Section>
+
+      <Section title="Security">
+        <p>
+          Connections to {LEGAL.product} use HTTPS. Passwords and one-time codes are stored only as hashes, the database is not reachable from
+          the internet, and access to it is limited to the operator. No system is perfectly secure, so please do not put passwords, API keys or
+          other secrets in your prompts.
+        </p>
+      </Section>
+
+      <Section title="Children">
+        <p>{LEGAL.product} is meant for people aged 18 and over. We do not knowingly collect data from children.</p>
+      </Section>
+
+      <Section title="Changes to this policy">
+        <p>
+          If we change this policy, we will update the date at the top of this page, and for significant changes we will tell signed-in users
+          before the change takes effect.
+        </p>
+      </Section>
+
+      <Section title="Contact">
+        <p>
+          Questions or requests about your data: <ContactLink />.
+        </p>
+      </Section>
+    </LegalPage>
+  );
+}

@@ -15,7 +15,9 @@ describe.skipIf(!url)("database (integration)", () => {
   beforeAll(async () => {
     // Start from an empty schema so migrations are exercised too.
     const admin = new Pool({ connectionString: url });
-    await admin.query("DROP TABLE IF EXISTS generation_events, feedback, diagrams, versions, conversations, users, schema_migrations CASCADE");
+    await admin.query(
+      "DROP TABLE IF EXISTS auth_verifications, auth_accounts, auth_sessions, generation_events, feedback, diagrams, versions, conversations, users, schema_migrations CASCADE",
+    );
     await admin.end();
     process.env.DATABASE_URL = url;
     pool = await import("@/lib/db/pool");

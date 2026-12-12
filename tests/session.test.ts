@@ -1,23 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { SESSION_COOKIE, signSession, userIdFromRequest, verifySession } from "@/lib/session";
 
-describe("session cookie", () => {
-  const id = "3f1c2a7e-1111-4222-8333-444455556666";
-
-  it("round-trips a signed user id", () => {
-    expect(verifySession(signSession(id))).toBe(id);
-  });
-
-  it("rejects edited or unsigned values", () => {
-    const forged = signSession(id).replace(id, "3f1c2a7e-1111-4222-8333-444455556667");
-    expect(verifySession(forged)).toBeNull();
-    expect(verifySession(id)).toBeNull();
-    expect(verifySession("")).toBeNull();
-  });
-
-  it("reads the cookie from a request", () => {
-    const req = new Request("http://x", { headers: { cookie: `a=1; ${SESSION_COOKIE}=${encodeURIComponent(signSession(id))}` } });
-    expect(userIdFromRequest(req)).toBe(id);
+describe("signed-in user", () => {
+  it("is nobody when there is no database (no accounts), even with an old session cookie", async () => {
+    const { currentUser } = await import("@/lib/session");
+    delete process.env.DATABASE_URL;
+    const req = new Request("http://x", { headers: { cookie: "uml_session=3f1c2a7e-1111-4222-8333-444455556666.sig" } });
+    expect(await currentUser(req)).toBeNull();
   });
 });
 
@@ -38,6 +26,8 @@ describe("API token and client IP", () => {
     const req = (h: Record<string, string>) => new Request("http://x/", { headers: h });
     expect(clientIp(req({ "x-forwarded-for": "6.6.6.6, 203.0.113.9" }))).toBe("203.0.113.9");
     expect(clientIp(req({ "x-real-ip": "198.51.100.1" }))).toBe("198.51.100.1");
+    // The proxy's X-Real-IP wins over a forwarded chain.
+    expect(clientIp(req({ "x-real-ip": "198.51.100.1", "x-forwarded-for": "6.6.6.6, 203.0.113.9" }))).toBe("198.51.100.1");
     expect(clientIp(req({}))).toBe("unknown");
   });
 });

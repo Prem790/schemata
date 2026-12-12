@@ -48,11 +48,6 @@ export async function upsertUser(email: string, name?: string | null): Promise<U
   return rows[0];
 }
 
-export async function getUser(id: string): Promise<User | null> {
-  const { rows } = await (await db()).query<User>("SELECT id, email, name FROM users WHERE id = $1", [id]);
-  return rows[0] ?? null;
-}
-
 // ---- conversations ----
 
 export async function createConversation(userId: string, title: string): Promise<string> {

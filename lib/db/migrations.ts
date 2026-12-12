@@ -148,4 +148,65 @@ export const MIGRATIONS: { id: string; sql: string }[] = [
       ALTER TABLE diagrams ADD COLUMN explanation text;
     `,
   },
+  {
+    id: "008_auth",
+    sql: `
+      -- Sign-in with Better Auth: email and password (verified with an emailed code), Google and GitHub.
+      -- Better Auth uses our users table directly, so user ids (and every chat, rating and limit attached to them)
+      -- stay the same. Its own tables are prefixed auth_.
+      ALTER TABLE users ADD COLUMN email_verified boolean NOT NULL DEFAULT false;
+      ALTER TABLE users ADD COLUMN image text;
+      ALTER TABLE users ADD COLUMN updated_at timestamptz NOT NULL DEFAULT now();
+
+      -- Users from the old email-only sign-in. Better Auth links a Google or GitHub sign-in (with that provider's
+      -- verified email) only to a user whose email is marked verified, so these are marked verified to keep their
+      -- history. Nobody can get into one of these accounts without proving the email: they have no password, old
+      -- sessions are no longer read, and a password can only be set with a code sent to the email.
+      UPDATE users SET email_verified = true;
+      -- Better Auth expects a name.
+      UPDATE users SET name = split_part(email, '@', 1) WHERE name IS NULL OR btrim(name) = '';
+
+      CREATE TABLE auth_sessions (
+        id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        user_id     uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        token       text NOT NULL UNIQUE,
+        expires_at  timestamptz NOT NULL,
+        ip_address  text,
+        user_agent  text,
+        created_at  timestamptz NOT NULL DEFAULT now(),
+        updated_at  timestamptz NOT NULL DEFAULT now()
+      );
+      CREATE INDEX auth_sessions_user ON auth_sessions (user_id);
+
+      -- One row per way a user signs in: provider_id is "credential" (password hash in password), "google" or "github".
+      CREATE TABLE auth_accounts (
+        id                        uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        user_id                   uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        provider_id               text NOT NULL,
+        account_id                text NOT NULL,
+        password                  text,
+        access_token              text,
+        refresh_token             text,
+        id_token                  text,
+        access_token_expires_at   timestamptz,
+        refresh_token_expires_at  timestamptz,
+        scope                     text,
+        created_at                timestamptz NOT NULL DEFAULT now(),
+        updated_at                timestamptz NOT NULL DEFAULT now(),
+        UNIQUE (provider_id, account_id)
+      );
+      CREATE INDEX auth_accounts_user ON auth_accounts (user_id);
+
+      -- Short-lived values: hashed email codes (with their attempt count) and OAuth state.
+      CREATE TABLE auth_verifications (
+        id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        identifier  text NOT NULL,
+        value       text NOT NULL,
+        expires_at  timestamptz NOT NULL,
+        created_at  timestamptz NOT NULL DEFAULT now(),
+        updated_at  timestamptz NOT NULL DEFAULT now()
+      );
+      CREATE INDEX auth_verifications_identifier ON auth_verifications (identifier);
+    `,
+  },
 ];

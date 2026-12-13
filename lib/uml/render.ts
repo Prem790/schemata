@@ -47,6 +47,23 @@ export async function renderPlantUml(code: string): Promise<RenderResult> {
   return { ok: true, svg: body, ms };
 }
 
+/**
+ * Render PlantUML to PNG for exports (images, PDF, previews). Rendered at 150 dpi instead of the default 96 so text
+ * stays sharp when the image is zoomed or printed. Null if the renderer is down or the code doesn't render.
+ */
+export async function renderPng(code: string): Promise<Uint8Array | null> {
+  const sharp = code.replace(/^@startuml[^\n]*\n/, (start) => `${start}skinparam dpi 150\n`);
+  try {
+    const res = await fetch(`${config.plantumlUrl}/png/${plantumlEncoder.encode(sharp)}`, {
+      signal: AbortSignal.timeout(config.renderTimeoutMs * 2),
+    });
+    if (!res.ok || res.headers.get("x-plantuml-diagram-error")) return null;
+    return new Uint8Array(await res.arrayBuffer());
+  } catch {
+    return null;
+  }
+}
+
 export async function plantumlHealthy(): Promise<boolean> {
   const result = await renderPlantUml("@startuml\nA -> B : ping\n@enduml");
   return result.ok;

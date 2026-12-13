@@ -96,7 +96,7 @@ describe.skipIf(!url)("sign-in (integration)", () => {
     await admin.end();
     pg = new Pool({ connectionString: authUrl.toString() });
     await pg.query(
-      "DROP TABLE IF EXISTS auth_verifications, auth_accounts, auth_sessions, generation_events, feedback, diagrams, versions, conversations, users, schema_migrations CASCADE",
+      "DROP TABLE IF EXISTS share_links, auth_verifications, auth_accounts, auth_sessions, generation_events, feedback, diagrams, versions, conversations, users, schema_migrations CASCADE",
     );
     // The database as it was before sign-in: migrations 001-007 and a user from the old email-only sign-in.
     const { MIGRATIONS } = await import("@/lib/db/migrations");

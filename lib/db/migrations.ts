@@ -209,4 +209,21 @@ export const MIGRATIONS: { id: string; sql: string }[] = [
       CREATE INDEX auth_verifications_identifier ON auth_verifications (identifier);
     `,
   },
+  {
+    id: "009_share_links",
+    sql: `
+      -- A read-only public link to one design version (/s/<token>). The token is random and unguessable; turning a
+      -- link off sets revoked_at, and deleting the chat (soft delete) also stops every link to it.
+      CREATE TABLE share_links (
+        id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        token       text NOT NULL UNIQUE,
+        version_id  uuid NOT NULL REFERENCES versions(id) ON DELETE CASCADE,
+        created_by  uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        created_at  timestamptz NOT NULL DEFAULT now(),
+        revoked_at  timestamptz
+      );
+      -- At most one live link per version.
+      CREATE UNIQUE INDEX share_links_active_version ON share_links (version_id) WHERE revoked_at IS NULL;
+    `,
+  },
 ];

@@ -10,7 +10,7 @@ Schemata designs the system once, draws all 14 UML diagram types from that one d
 ![PlantUML](https://img.shields.io/badge/PlantUML-server-yellowgreen)
 ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
 ![LLM](https://img.shields.io/badge/LLM-OpenAI%20%7C%20Gemini-412991)
-![Tests](https://img.shields.io/badge/tests-207%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-231%20passing-brightgreen)
 
 ---
 
@@ -25,6 +25,7 @@ Schemata designs the system once, draws all 14 UML diagram types from that one d
 - **Follow-ups that edit, not restart.** "Add email alerts" updates the design and redraws only the diagrams whose part changed; the rest are reused. Questions like "explain the timing diagram" get a text answer, with nothing redrawn.
 - **Explained diagrams.** Each diagram comes with a short explanation and a "how to read it" line for people new to UML.
 - **Feedback loop for RL.** 👍/👎 with tags and comments, a reward per diagram, and an export in [OpenPipe ART](https://github.com/OpenPipe/ART)'s trajectory format, plus a trainer script.
+- **Exports and share links.** Each diagram as PNG, SVG, PlantUML, Mermaid (sequence, class, state, activity, component, package, deployment) or an editable draw.io file (component, deployment, package, class); each design as a PDF, a Markdown design document or a ZIP of everything. A read-only public link to one design version, which the owner can turn off at any time.
 - **Production basics:** sign-in (email and password with an emailed code, Google, GitHub), per-user and app-wide usage limits, model fallback and timeouts, versioned chat history, Docker deployment with automatic HTTPS.
 
 ---
@@ -160,6 +161,8 @@ curl -N -X POST http://localhost:3000/api/generate \
 - **Follow-up:** send the same request with `"conversation_id"` from the `conversation` event and a new prompt ("add email alerts…", or "explain the sequence diagram").
 - **Diagram names** are forgiving (`sequential` → `sequence`, `flowchart` → `activity`). Up to 6 types per request.
 - **Sign-in:** [Better Auth](https://www.better-auth.com) under `/api/auth/*` (sign-up, sign-in, emailed codes, Google and GitHub callbacks, sign-out).
+- **Exports:** `GET /api/diagrams/:id/export?format=png|svg|puml|mmd|drawio` and `GET /api/versions/:id/export?format=pdf|md|zip` (owner, or `&share=<token>`).
+- **Share links:** `GET/POST/DELETE /api/versions/:id/share` (owner); the public page is `/s/<token>`.
 - **Other endpoints:** `GET /api/session` (who is signed in, which sign-in buttons to show), `GET /api/conversations`, `GET/DELETE /api/conversations/:id`, `POST/DELETE /api/feedback`, `GET /api/feedback/export` (Bearer `EXPORT_TOKEN`), `GET /api/health`.
 
 ---
@@ -191,12 +194,13 @@ Nightly database backups: [`deploy/backup.sh`](deploy/backup.sh).
 
 ```
 app/api/            generate (SSE), auth (Better Auth), session, conversations, feedback (+ export), health
-app/login, signup   Sign-in pages; app/privacy, app/terms
+app/login, signup   Sign-in pages; app/privacy, app/terms; app/s/[token] shared designs
 components/         Chat UI: sidebar, composer, diagram cards, answers, sign-in card
 lib/generation/     Orchestrator, design checks and patches, update planning, timing
 lib/llm/            Provider interface, OpenAI, Gemini and mock providers, prompts
 lib/uml/            Diagram types and guides, syntax fixes, coverage and lint checks, renderer client
 lib/auth/           Better Auth setup (server) and client
+lib/export/         Mermaid, draw.io, Markdown, PDF and ZIP exports (read from the drawn PlantUML)
 lib/email/          Amazon SES sender and email templates
 lib/db/             Postgres pool, migrations, queries, usage limits
 lib/feedback/       Rewards and ART export

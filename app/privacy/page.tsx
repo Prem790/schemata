@@ -70,6 +70,15 @@ export default function PrivacyPage() {
         </p>
       </Section>
 
+      <Section title="Share links">
+        <p>
+          If you create a share link for a design, anyone who has the link can view that design version (its request, summary,
+          requirements and diagrams) and download its files, without signing in, until you turn the link off or delete the chat. A
+          shared page never shows your name, email, other versions or other chats. Shared pages are hidden from search engines, but
+          apps you paste the link into (for example a chat app) may fetch it to show a preview.
+        </p>
+      </Section>
+
       <Section title="Cookies">
         <p>
           We use one essential cookie that keeps you signed in. We do not use advertising or tracking cookies. If we add analytics later, we

@@ -1,10 +1,11 @@
 "use client";
 
-import { AlertTriangle, Check, Code2, Copy, Download, FileCode, Image as ImageIcon, Info, Maximize2 } from "lucide-react";
+import { AlertTriangle, Check, Code2, Copy, Image as ImageIcon, Info, Maximize2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { CardState } from "@/lib/useGenerationStream";
 import { DIAGRAM_LABELS, HOW_TO_READ } from "@/lib/uml/types";
-import { DRAWING_PHRASES, PhaseIcon, download, fmtSeconds, pickFor } from "./shared";
+import { DiagramDownloads } from "./ExportMenus";
+import { DRAWING_PHRASES, PhaseIcon, fmtSeconds, pickFor } from "./shared";
 import { DiagramViewer } from "./DiagramViewer";
 import { FeedbackControl } from "./FeedbackControl";
 
@@ -26,9 +27,13 @@ export function DiagramCard({
   card,
   canRate = false,
   designOpen = false,
+  title = "diagram",
 }: {
   card: CardState & { planned?: "new" | "update" | "reuse" };
+  /** The diagram is saved (it can be rated, and downloaded as PNG). */
   canRate?: boolean;
+  /** The designed system's name, for download file names. */
+  title?: string;
   /** The design this diagram came from still has open problems. */
   designOpen?: boolean;
 }) {
@@ -94,15 +99,8 @@ export function DiagramCard({
               {copied ? <Check size={15} className="text-emerald-600" /> : <Copy size={15} />}
             </button>
           )}
-          {r?.svg && (
-            <button className="icon-btn" onClick={() => download(`${card.type}.svg`, r.svg!, "image/svg+xml")} title="Download SVG" aria-label="Download SVG">
-              <Download size={15} />
-            </button>
-          )}
-          {r?.plantuml && (
-            <button className="icon-btn" onClick={() => download(`${card.type}.puml`, r.plantuml!, "text/plain")} title="Download .puml" aria-label="Download .puml">
-              <FileCode size={15} />
-            </button>
+          {r?.plantuml && (card.phase === "done" || card.phase === "failed") && (
+            <DiagramDownloads type={card.type} plantuml={r.plantuml} svg={r.svg} diagramId={canRate && r.svg ? r.id : undefined} title={title} />
           )}
         </div>
       </header>

@@ -7,6 +7,7 @@ import { DIAGRAM_LABELS } from "@/lib/uml/types";
 import type { Breakdown } from "@/lib/generation/timing";
 import { AnswerText } from "./AnswerText";
 import { DiagramCard } from "./DiagramCard";
+import { VersionActions } from "./ExportMenus";
 import { DESIGN_PHRASES, FOLLOW_UP_OPENER, PhaseIcon, fmtSeconds, useRotatingPhrase } from "./shared";
 
 /** Seconds since `from`, ticking while `active`. */
@@ -74,8 +75,12 @@ export function AssistantMessage({ turn }: { turn: Turn }) {
             card={{ ...c, planned: s.plan.find((p) => p.type === c.type)?.mode }}
             canRate={!!turn.versionNo}
             designOpen={statusOf(s)?.label === "design has open problems"}
+            title={s.spec?.title}
           />
         ))}
+
+      {/* Once a saved design is finished: download it whole, or share a read-only link. */}
+      {!s.running && turn.versionId && s.cards.some((c) => c.phase === "done") && <VersionActions versionId={turn.versionId} />}
 
       {!s.running && s.cards.length > 0 && (
         <TimingLine

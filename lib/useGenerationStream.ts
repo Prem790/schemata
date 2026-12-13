@@ -51,6 +51,8 @@ export type Turn = {
   id: string;
   /** Version number within the saved conversation (1, 2, ...); missing when not saved. */
   versionNo?: number;
+  /** The saved version's id (for exports and share links); missing when not saved. */
+  versionId?: string;
   prompt: string;
   types: DiagramType[];
   startedAt: number;
@@ -195,7 +197,7 @@ export function useChat({ onSaved }: { onSaved?: (conversationId: string) => voi
           const parsed = JSON.parse(data);
           if (event === "conversation") {
             setConversation(parsed.conversationId);
-            updateTurn(id, (t) => ({ ...t, versionNo: parsed.versionNo }));
+            updateTurn(id, (t) => ({ ...t, versionNo: parsed.versionNo, versionId: parsed.versionId }));
             onSavedRef.current?.(parsed.conversationId);
           } else {
             update(id, (s) => reduce(s, event, parsed));
@@ -282,6 +284,7 @@ function versionToTurn(v: StoredVersion): Turn {
   return {
     id: v.id,
     versionNo: v.versionNo,
+    versionId: v.id,
     prompt: v.prompt,
     types: v.diagramTypes,
     startedAt: new Date(v.createdAt).getTime(),

@@ -1,15 +1,38 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
+import { Toaster } from "@/components/ui/sonner";
+import { themeScript } from "@/lib/theme";
 import "./globals.css";
 
+const DESCRIPTION = "Describe a software system in one line and get a checked design with every UML diagram, drawn to match.";
+
 export const metadata: Metadata = {
-  title: "Schemata",
-  description: "Describe a software system and get validated UML diagrams.",
+  // Absolute base for link-preview image URLs. APP_URL is read directly so the build never needs it set.
+  metadataBase: new URL(process.env.APP_URL || "https://schemata.co.in"),
+  title: { default: "Schemata · Text to UML", template: "%s · Schemata" },
+  description: DESCRIPTION,
+  applicationName: "Schemata",
+  openGraph: { type: "website", siteName: "Schemata", title: "Schemata · Text to UML", description: DESCRIPTION },
+  twitter: { card: "summary_large_image", title: "Schemata · Text to UML", description: DESCRIPTION },
+};
+
+export const viewport: Viewport = {
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#ffffff" },
+    { media: "(prefers-color-scheme: dark)", color: "#09090b" },
+  ],
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" suppressHydrationWarning>
-      <body suppressHydrationWarning>{children}</body>
+      <head>
+        {/* Sets the light or dark class before the first paint, so the page never flashes the wrong theme. */}
+        <script dangerouslySetInnerHTML={{ __html: themeScript }} />
+      </head>
+      <body suppressHydrationWarning>
+        {children}
+        <Toaster />
+      </body>
     </html>
   );
 }

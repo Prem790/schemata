@@ -28,12 +28,12 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const v = await load(token);
   // Shared designs are for the people the link was sent to: never in search results.
   const robots = { index: false, follow: false };
-  if (!v) return { title: "Link not available · Schemata", robots };
+  if (!v) return { title: "Link not available", robots };
   // The preview image in chats and social posts: the component diagram, else the first diagram drawn.
   const preview = v.diagrams.find((d) => d.type === "component" && d.plantuml) ?? v.diagrams.find((d) => d.plantuml);
   const image = preview ? `${config.appUrl}/api/diagrams/${preview.id}/export?format=png&inline=1&share=${token}` : undefined;
   return {
-    title: `${v.spec.title} · Schemata`,
+    title: v.spec.title,
     description: v.spec.summary,
     robots,
     openGraph: { title: v.spec.title, description: v.spec.summary, siteName: "Schemata", type: "article", ...(image ? { images: [image] } : {}) },

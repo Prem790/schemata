@@ -10,7 +10,7 @@ Schemata designs the system once, draws all 14 UML diagram types from that one d
 ![PlantUML](https://img.shields.io/badge/PlantUML-server-yellowgreen)
 ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
 ![LLM](https://img.shields.io/badge/LLM-OpenAI%20%7C%20Gemini-412991)
-![Tests](https://img.shields.io/badge/tests-231%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-254%20passing-brightgreen)
 
 ---
 
@@ -163,6 +163,7 @@ curl -N -X POST http://localhost:3000/api/generate \
 - **Sign-in:** [Better Auth](https://www.better-auth.com) under `/api/auth/*` (sign-up, sign-in, emailed codes, Google and GitHub callbacks, sign-out).
 - **Exports:** `GET /api/diagrams/:id/export?format=png|svg|puml|mmd|drawio` and `GET /api/versions/:id/export?format=pdf|md|zip` (owner, or `&share=<token>`).
 - **Share links:** `GET/POST/DELETE /api/versions/:id/share` (owner); the public page is `/s/<token>`.
+- **Guest mode:** without an account, `POST /api/generate` needs a Cloudflare Turnstile token (`turnstile_token`), allows 4 diagram types and 3 designs per browser (10 per network) a day, saves nothing, and returns the chat as a signed token (`guest_state`) to send back with a follow-up. `GET /api/guest/usage` says how many are left; after sign-in, `POST /api/guest/import` saves the guest chat to the account. Code in `lib/guest`.
 - **Other endpoints:** `GET /api/session` (who is signed in, which sign-in buttons to show), `GET /api/conversations`, `GET/DELETE /api/conversations/:id`, `POST/DELETE /api/feedback`, `GET /api/feedback/export` (Bearer `EXPORT_TOKEN`), `GET /api/health`.
 
 ---

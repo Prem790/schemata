@@ -3,7 +3,7 @@ import { ContactLink, LegalPage, List, Section } from "@/components/LegalPage";
 import { LEGAL } from "@/lib/legal";
 
 export const metadata: Metadata = {
-  title: `Privacy Policy · ${LEGAL.product}`,
+  title: "Privacy Policy",
   description: `What ${LEGAL.product} collects, why, who processes it, and how to have it deleted.`,
 };
 
@@ -30,6 +30,11 @@ export default function PrivacyPage() {
           <li>
             <strong>Usage and security data:</strong> the IP address and time of each generation (to enforce usage limits and prevent abuse),
             and standard server logs.
+          </li>
+          <li>
+            <strong>If you use {LEGAL.product} without an account (guest mode):</strong> we do not store your prompts or diagrams. Your chat
+            stays in your browser tab and is gone when you close it, unless you sign in and choose to save it. To count your free designs we
+            record a random guest ID (kept in a cookie), your IP address and the time of each generation.
           </li>
         </List>
       </Section>
@@ -63,6 +68,11 @@ export default function PrivacyPage() {
           <li>
             <strong>Google and GitHub:</strong> only if you choose to sign in with them.
           </li>
+          <li>
+            <strong>Cloudflare Turnstile:</strong> when you generate without an account, Cloudflare checks that the request comes from a
+            real browser and not an automated script. It sees technical details of your browser and your IP address for this check only,
+            and does not use them for advertising.
+          </li>
         </List>
         <p>
           This means your data is stored and processed outside India, including in Australia and the United States. We may also disclose data
@@ -81,8 +91,9 @@ export default function PrivacyPage() {
 
       <Section title="Cookies">
         <p>
-          We use one essential cookie that keeps you signed in. We do not use advertising or tracking cookies. If we add analytics later, we
-          will update this policy first.
+          We use two essential cookies: one keeps you signed in, and one holds a random guest ID so free designs without an account can be
+          counted (it lasts 30 days and contains nothing about you). We do not use advertising or tracking cookies. If we add analytics
+          later, we will update this policy first.
         </p>
       </Section>
 

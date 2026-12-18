@@ -4,7 +4,7 @@ import { ContactLink, LegalPage, List, Section } from "@/components/LegalPage";
 import { LEGAL } from "@/lib/legal";
 
 export const metadata: Metadata = {
-  title: `Terms of Service · ${LEGAL.product}`,
+  title: "Terms of Service",
   description: `The terms for using ${LEGAL.product}.`,
 };
 

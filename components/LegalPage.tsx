@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { LEGAL } from "@/lib/legal";
 import { Logo } from "./Logo";
+import { cn } from "@/lib/utils";
 
 /** Shared layout for the Privacy Policy and Terms pages: readable width, plain typography, links back. */
 export function LegalPage({ title, intro, children }: { title: string; intro: string; children: React.ReactNode }) {
@@ -56,7 +57,7 @@ export function ContactLink() {
 /** Small "Privacy · Terms" links for the sign-in card and the sidebar. */
 export function LegalLinks({ className = "" }: { className?: string }) {
   return (
-    <p className={`text-[11px] text-zinc-500 ${className}`}>
+    <p className={cn("text-[11px] text-zinc-500", className)}>
       <Link href="/privacy" className="hover:text-zinc-900 hover:underline dark:hover:text-zinc-100">Privacy</Link>
       <span aria-hidden> · </span>
       <Link href="/terms" className="hover:text-zinc-900 hover:underline dark:hover:text-zinc-100">Terms</Link>

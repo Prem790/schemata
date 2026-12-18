@@ -25,3 +25,5 @@ __pycache__/
 
 # benchmark output
 bench-results/
+
+Claude outputs/

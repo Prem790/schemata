@@ -1,28 +1,27 @@
 "use client";
 
-import { ArrowLeft, Eye, EyeOff, Loader2 } from "lucide-react";
+import { AlertCircle, ArrowLeft, Eye, EyeOff, Info, Loader2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { authClient, authErrorMessage } from "@/lib/auth/client";
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from "@/lib/auth/rules";
+import { safeNext } from "@/lib/nextPath";
+import { cn } from "@/lib/utils";
 import { BrandLoader } from "./BrandLoader";
 import { LegalLinks } from "./LegalPage";
 import { Logo } from "./Logo";
+import { Button } from "./ui/button";
+import { Input } from "./ui/input";
 
 type Step = "login" | "signup" | "verify" | "forgot" | "reset";
 type Provider = "google" | "github";
 type Result = { error: { code?: string; message?: string; status: number } | null };
 
 const RESEND_SECONDS = 60;
-const input =
-  "w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-2 text-sm outline-none focus:border-zinc-400 dark:border-zinc-700 dark:focus:border-zinc-500";
-const primary =
-  "inline-flex w-full items-center justify-center gap-2 rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-40 dark:bg-zinc-100 dark:text-zinc-900";
-const textLink = "font-medium text-zinc-900 underline-offset-2 hover:underline dark:text-zinc-100";
-
+const textLink = "font-medium text-foreground underline-offset-2 hover:underline";
 
 /**
- * The sign-in page: log in or sign up with email and password (verified with an emailed 6-digit code), or continue
- * with Google or GitHub; plus "forgot password" with a code. `initial` picks the tab (/login or /signup).
+ * The sign-in page: continue with Google or GitHub, or log in / sign up with email and password (verified with an
+ * emailed 6-digit code); plus "forgot password" with a code. `initial` picks the tab (/login or /signup).
  * `embedded` renders just the form, for the sign-in dialog inside the app (no page frame, the address stays put).
  */
 export function AuthCard({ initial, embedded = false }: { initial: "login" | "signup"; embedded?: boolean }) {
@@ -37,13 +36,22 @@ export function AuthCard({ initial, embedded = false }: { initial: "login" | "si
   const [info, setInfo] = useState<string | null>(null);
   const [resendIn, setResendIn] = useState(0);
   const [providers, setProviders] = useState<Provider[] | null>(null);
+  /** Development without email set up: codes are printed in the server terminal instead of emailed. */
+  const [codesInLog, setCodesInLog] = useState(false);
   /** Set while we leave for the app or for Google/GitHub: shows the full-screen loader with this text. */
   const [leaving, setLeaving] = useState<string | null>(null);
 
-  /** Leaves the sign-in page for the app with a full load, so the app starts with the new session. */
+  /**
+   * Where to go once signed in: in the sign-in window, back to the page it was opened on (the chat); on /login and
+   * /signup, the page in ?next= (the home page sends ?next=/), else the chats.
+   */
+  const nextUrl = () =>
+    embedded ? window.location.pathname + window.location.search : safeNext(new URLSearchParams(window.location.search).get("next"));
+
+  /** Leaves for the next page with a full load, so it starts with the new session. */
   const enterApp = () => {
     setLeaving("Signing you in…");
-    window.location.assign("/");
+    window.location.assign(nextUrl());
   };
 
   // Already signed in: go to the app. Otherwise learn which buttons to show, and show an OAuth error if we came back
@@ -51,10 +59,15 @@ export function AuthCard({ initial, embedded = false }: { initial: "login" | "si
   useEffect(() => {
     fetch("/api/session")
       .then((r) => r.json())
-      .then((s) => (s.user ? enterApp() : setProviders(s.providers ?? [])))
+      .then((s) => {
+        if (s.user) return enterApp();
+        setProviders(s.providers ?? []);
+        setCodesInLog(!!s.emailCodesInLog);
+      })
       .catch(() => setProviders([]));
     const oauthError = new URL(window.location.href).searchParams.get("error");
     if (oauthError) setError(authErrorMessage(oauthError));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -63,12 +76,20 @@ export function AuthCard({ initial, embedded = false }: { initial: "login" | "si
     return () => clearTimeout(t);
   }, [resendIn]);
 
+  /** What to tell people after a code is sent: where to find it. */
+  const sentTo = (address: string, ifAccount = false) =>
+    codesInLog
+      ? `Email isn't set up on this server, so the 6-digit code${ifAccount ? " (if an account uses this address)" : ""} is printed in the server terminal.`
+      : ifAccount
+        ? `If an account uses ${address}, we sent it a 6-digit code. It expires in 10 minutes.`
+        : `We sent a 6-digit code to ${address}. It expires in 10 minutes.`;
+
   const go = (next: Step, message: string | null = null) => {
     setStep(next);
     setError(null);
     setInfo(message);
     setCode("");
-    if (!embedded && (next === "login" || next === "signup")) window.history.replaceState(null, "", `/${next}`);
+    if (!embedded && (next === "login" || next === "signup")) window.history.replaceState(null, "", `/${next}${window.location.search}`);
   };
 
   /** Runs one auth call with a busy state; returns true on success, otherwise shows the error (or handles it). */
@@ -94,8 +115,8 @@ export function AuthCard({ initial, embedded = false }: { initial: "login" | "si
       () => authClient.signIn.email({ email, password }),
       (c) => {
         if (c !== "EMAIL_NOT_VERIFIED") return false;
-        // Not verified yet: a fresh code was just emailed, so go straight to entering it.
-        go("verify", `Confirm your email first: we sent a 6-digit code to ${email}.`);
+        // Not verified yet: a fresh code was just sent, so go straight to entering it.
+        go("verify", `Confirm your email first. ${sentTo(email)}`);
         setResendIn(RESEND_SECONDS);
         return true;
       },
@@ -104,9 +125,19 @@ export function AuthCard({ initial, embedded = false }: { initial: "login" | "si
   };
 
   const signUp = async () => {
-    const ok = await run("signup", () => authClient.signUp.email({ name: name.trim() || email.split("@")[0], email, password }));
+    const ok = await run(
+      "signup",
+      () => authClient.signUp.email({ name: name.trim() || email.split("@")[0], email, password }),
+      (c) => {
+        if (c !== "EMAIL_NOT_SENT") return false;
+        // The account exists but the code email failed: go to the code step, where "Send a new code" can retry.
+        go("verify");
+        setError(authErrorMessage(c));
+        return true;
+      },
+    );
     if (ok) {
-      go("verify", `We sent a 6-digit code to ${email}. It expires in 10 minutes.`);
+      go("verify", sentTo(email));
       setResendIn(RESEND_SECONDS);
     }
   };
@@ -118,14 +149,14 @@ export function AuthCard({ initial, embedded = false }: { initial: "login" | "si
 
   const resendVerification = async () => {
     if (await run("resend", () => authClient.emailOtp.sendVerificationOtp({ email, type: "email-verification" }))) {
-      setInfo(`We sent a new code to ${email}.`);
+      setInfo(sentTo(email));
       setResendIn(RESEND_SECONDS);
     }
   };
 
   const requestReset = async () => {
     if (await run("forgot", () => authClient.emailOtp.requestPasswordReset({ email }))) {
-      go("reset", `If an account uses ${email}, we sent it a 6-digit code. It expires in 10 minutes.`);
+      go("reset", sentTo(email, true));
       setPassword("");
       setResendIn(RESEND_SECONDS);
     }
@@ -133,7 +164,7 @@ export function AuthCard({ initial, embedded = false }: { initial: "login" | "si
 
   const resendReset = async () => {
     if (await run("resend", () => authClient.emailOtp.requestPasswordReset({ email }))) {
-      setInfo(`We sent a new code to ${email}.`);
+      setInfo(sentTo(email, true));
       setResendIn(RESEND_SECONDS);
     }
   };
@@ -145,7 +176,10 @@ export function AuthCard({ initial, embedded = false }: { initial: "login" | "si
   };
 
   const social = async (provider: Provider) => {
-    const ok = await run(provider, () => authClient.signIn.social({ provider, callbackURL: "/", errorCallbackURL: "/login" }));
+    const next = nextUrl();
+    const ok = await run(provider, () =>
+      authClient.signIn.social({ provider, callbackURL: next, errorCallbackURL: `/login?next=${encodeURIComponent(next)}` }),
+    );
     if (ok) setLeaving(`Taking you to ${provider === "google" ? "Google" : "GitHub"}…`);
   };
 
@@ -154,46 +188,57 @@ export function AuthCard({ initial, embedded = false }: { initial: "login" | "si
     ({ login: logIn, signup: signUp, verify, forgot: requestReset, reset: resetPassword })[step]();
   };
 
-  const emailField = (
-    <input
-      className={input}
-      placeholder="Email"
+  const field = (label: string, input: React.ReactNode, aside?: React.ReactNode) => (
+    <label className="block space-y-1.5">
+      <span className="flex items-center justify-between text-xs font-medium text-foreground">
+        {label}
+        {aside}
+      </span>
+      {input}
+    </label>
+  );
+  const emailField = field(
+    "Email",
+    <Input
       type="email"
       required
       value={email}
       onChange={(e) => setEmail(e.target.value.trim())}
       autoComplete="email"
-      aria-label="Email"
-      autoFocus
-    />
+      placeholder="you@example.com"
+      autoFocus={!embedded}
+    />,
   );
-  const passwordField = (autoComplete: "current-password" | "new-password", placeholder = "Password") => (
-    <div className="relative">
-      <input
-        className={`${input} pr-9`}
-        placeholder={placeholder}
-        type={showPassword ? "text" : "password"}
-        required
-        minLength={autoComplete === "new-password" ? MIN_PASSWORD_LENGTH : undefined}
-        maxLength={MAX_PASSWORD_LENGTH}
-        value={password}
-        onChange={(e) => setPassword(e.target.value)}
-        autoComplete={autoComplete}
-        aria-label={placeholder}
-      />
-      <button
-        type="button"
-        onClick={() => setShowPassword((s) => !s)}
-        className="absolute inset-y-0 right-0 flex w-9 items-center justify-center text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
-        aria-label={showPassword ? "Hide password" : "Show password"}
-      >
-        {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
-      </button>
-    </div>
-  );
-  const codeField = (
-    <input
-      className={`${input} text-center font-mono text-lg tracking-[0.5em]`}
+  const passwordField = (autoComplete: "current-password" | "new-password", label = "Password", aside?: React.ReactNode) =>
+    field(
+      label,
+      <div className="relative">
+        <Input
+          className="pr-10"
+          type={showPassword ? "text" : "password"}
+          required
+          minLength={autoComplete === "new-password" ? MIN_PASSWORD_LENGTH : undefined}
+          maxLength={MAX_PASSWORD_LENGTH}
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          autoComplete={autoComplete}
+          placeholder={autoComplete === "new-password" ? `At least ${MIN_PASSWORD_LENGTH} characters` : undefined}
+        />
+        <button
+          type="button"
+          onClick={() => setShowPassword((s) => !s)}
+          className="absolute inset-y-0 right-0 flex w-10 items-center justify-center rounded-r-md text-muted-foreground hover:text-foreground"
+          aria-label={showPassword ? "Hide password" : "Show password"}
+        >
+          {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+        </button>
+      </div>,
+      aside,
+    );
+  const codeField = field(
+    "6-digit code",
+    <Input
+      className="h-12 text-center font-mono text-xl tracking-[0.5em] md:text-xl"
       placeholder="000000"
       inputMode="numeric"
       autoComplete="one-time-code"
@@ -202,23 +247,12 @@ export function AuthCard({ initial, embedded = false }: { initial: "login" | "si
       required
       value={code}
       onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
-      aria-label="6-digit code"
       autoFocus
-    />
-  );
-  const submitButton = (label: string) => (
-    <button type="submit" disabled={busy !== null} className={primary}>
-      {busy === step ? <Loader2 size={16} className="animate-spin" /> : label}
-    </button>
+    />,
   );
   const resendButton = (onClick: () => void) => (
     <button type="button" onClick={onClick} disabled={busy !== null || resendIn > 0} className={`${textLink} disabled:cursor-not-allowed disabled:opacity-50`}>
       {resendIn > 0 ? `Send a new code in ${resendIn}s` : "Send a new code"}
-    </button>
-  );
-  const backToLogin = (
-    <button type="button" onClick={() => go("login")} className="inline-flex items-center gap-1 text-xs text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100">
-      <ArrowLeft size={13} /> Back to log in
     </button>
   );
 
@@ -230,133 +264,173 @@ export function AuthCard({ initial, embedded = false }: { initial: "login" | "si
     reset: ["Set a new password", "Enter the code from your email and choose a new password."],
   };
   const tabs = step === "login" || step === "signup";
-  const Shell = embedded ? "div" : "main";
+
   if (leaving) return <BrandLoader variant="overlay" label={leaving} />;
 
-  return (
-    <Shell className={embedded ? undefined : "flex min-h-dvh items-center justify-center p-4"}>
-      <div className="w-full max-w-sm">
-        <div className={embedded ? "hidden" : "mb-6 flex items-center justify-center gap-2.5"}>
-          <Logo size={30} />
-          <span className="text-lg font-semibold tracking-tight">Schemata</span>
+  const card = (
+    <>
+      {tabs && (
+        <div className="mb-6 grid grid-cols-2 rounded-lg bg-muted p-1 text-sm" role="tablist" aria-label="Log in or sign up">
+          {(["login", "signup"] as const).map((t) => (
+            <button
+              key={t}
+              type="button"
+              role="tab"
+              aria-selected={step === t}
+              onClick={() => go(t)}
+              className={cn(
+                "rounded-md py-1.5 font-medium transition-colors",
+                step === t ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {t === "login" ? "Log in" : "Sign up"}
+            </button>
+          ))}
         </div>
-        <div className={embedded ? undefined : "rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-900"}>
-          {tabs && (
-            <div className="mb-5 grid grid-cols-2 rounded-lg bg-zinc-100 p-1 text-sm dark:bg-zinc-800" role="tablist">
-              {(["login", "signup"] as const).map((t) => (
-                <button
-                  key={t}
-                  type="button"
-                  role="tab"
-                  aria-selected={step === t}
-                  onClick={() => go(t)}
-                  className={`rounded-md py-1.5 font-medium transition-colors ${step === t ? "bg-white shadow-sm dark:bg-zinc-900" : "text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100"}`}
-                >
-                  {t === "login" ? "Log in" : "Sign up"}
-                </button>
+      )}
+
+      {/* Each step slides in, so moving from "log in" to "enter the code" reads as one flow. */}
+      <div key={step} className="animate-in fade-in-0 slide-in-from-bottom-1 duration-200">
+        {/* In the dialog, its own title already says why; the form's heading is only needed for the later steps. */}
+        {!(embedded && tabs) && (
+          <>
+            <h1 className="text-xl font-semibold tracking-tight">{titles[step][0]}</h1>
+            <p className="mt-1 text-sm text-muted-foreground">{titles[step][1]}</p>
+          </>
+        )}
+
+        {/* Google and GitHub first: the quickest way in. */}
+        {tabs && providers && providers.length > 0 && (
+          <>
+            <div className={cn("grid gap-2", !embedded && "mt-6")}>
+              {providers.map((p) => (
+                <Button key={p} type="button" variant="outline" size="lg" className="w-full" onClick={() => social(p)} disabled={busy !== null}>
+                  {busy === p ? <Loader2 className="animate-spin" /> : p === "google" ? <GoogleMark /> : <GitHubMark />}
+                  {p === "google" ? "Continue with Google" : "Continue with GitHub"}
+                </Button>
               ))}
             </div>
-          )}
+            <div className="my-6 flex items-center gap-3 text-xs text-muted-foreground">
+              <span className="h-px flex-1 bg-border" />
+              or with email
+              <span className="h-px flex-1 bg-border" />
+            </div>
+          </>
+        )}
 
-          <h1 className="text-lg font-semibold tracking-tight">{titles[step][0]}</h1>
-          <p className="mt-1 text-sm text-zinc-500">{titles[step][1]}</p>
-
-          <form onSubmit={submit} className="mt-5 space-y-3">
-            {step === "signup" && (
-              <input className={input} placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" aria-label="Name" maxLength={80} />
+        <form onSubmit={submit} className={cn("space-y-4", !(tabs && providers?.length) && "mt-6")}>
+          {step === "signup" &&
+            field("Name", <Input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={80} placeholder="Your name" />)}
+          {(step === "login" || step === "signup" || step === "forgot") && emailField}
+          {step === "login" &&
+            passwordField(
+              "current-password",
+              "Password",
+              <button type="button" onClick={() => go("forgot")} className="text-xs font-normal text-muted-foreground hover:text-foreground hover:underline">
+                Forgot password?
+              </button>,
             )}
-            {(step === "login" || step === "signup" || step === "forgot") && emailField}
-            {step === "login" && passwordField("current-password")}
-            {step === "signup" && passwordField("new-password", `Password (at least ${MIN_PASSWORD_LENGTH} characters)`)}
-            {(step === "verify" || step === "reset") && codeField}
-            {step === "reset" && passwordField("new-password", `New password (at least ${MIN_PASSWORD_LENGTH} characters)`)}
+          {step === "signup" && passwordField("new-password")}
+          {(step === "verify" || step === "reset") && codeField}
+          {step === "reset" && passwordField("new-password", "New password")}
 
-            {step === "login" && (
-              <div className="flex justify-end">
-                <button type="button" onClick={() => go("forgot")} className="text-xs text-zinc-500 hover:text-zinc-900 hover:underline dark:hover:text-zinc-100">
-                  Forgot password?
-                </button>
-              </div>
-            )}
-
-            {info && <p className="text-xs text-zinc-600 dark:text-zinc-400">{info}</p>}
-            {error && (
-              <p className="text-xs text-red-600" role="alert">
-                {error}
-              </p>
-            )}
-
-            {submitButton({ login: "Log in", signup: "Create account", verify: "Verify email", forgot: "Send code", reset: "Set password and log in" }[step])}
-          </form>
-
-          {step === "verify" && <p className="mt-4 text-center text-xs text-zinc-500">Didn&apos;t get it? Check spam, or {resendButton(resendVerification)}</p>}
-          {step === "reset" && <p className="mt-4 text-center text-xs text-zinc-500">Didn&apos;t get it? {resendButton(resendReset)}</p>}
-          {!tabs && <div className="mt-4 flex justify-center">{backToLogin}</div>}
-
-          {tabs && providers && providers.length > 0 && (
-            <>
-              <div className="my-5 flex items-center gap-3 text-xs text-zinc-400">
-                <span className="h-px flex-1 bg-zinc-200 dark:bg-zinc-800" />
-                or continue with
-                <span className="h-px flex-1 bg-zinc-200 dark:bg-zinc-800" />
-              </div>
-              <div className="grid gap-2">
-                {providers.map((p) => (
-                  <button
-                    key={p}
-                    type="button"
-                    onClick={() => social(p)}
-                    disabled={busy !== null}
-                    className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-zinc-200 px-4 py-2 text-sm font-medium transition-colors hover:bg-zinc-50 disabled:opacity-40 dark:border-zinc-700 dark:hover:bg-zinc-800"
-                  >
-                    {busy === p ? <Loader2 size={16} className="animate-spin" /> : p === "google" ? <GoogleMark /> : <GitHubMark />}
-                    {p === "google" ? "Continue with Google" : "Continue with GitHub"}
-                  </button>
-                ))}
-              </div>
-            </>
-          )}
-
-          {step === "login" && (
-            <p className="mt-5 text-center text-xs text-zinc-500">
-              Don&apos;t have an account?{" "}
-              <button type="button" onClick={() => go("signup")} className={textLink}>
-                Create one
-              </button>
+          {info && (
+            <p className="flex gap-2 rounded-lg bg-muted px-3 py-2 text-xs leading-5 text-muted-foreground" role="status">
+              <Info size={14} className="mt-0.5 shrink-0" />
+              <span>{info}</span>
             </p>
           )}
-          {step === "signup" && (
-            <p className="mt-5 text-center text-xs text-zinc-500">
-              Already have an account?{" "}
-              <button type="button" onClick={() => go("login")} className={textLink}>
-                Log in
-              </button>
+          {error && (
+            <p className="flex gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs leading-5 text-destructive" role="alert">
+              <AlertCircle size={14} className="mt-0.5 shrink-0" />
+              <span>{error}</span>
             </p>
           )}
-        </div>
+
+          <Button type="submit" size="lg" className="w-full" disabled={busy !== null}>
+            {busy === step ? (
+              <Loader2 className="animate-spin" />
+            ) : (
+              { login: "Log in", signup: "Create account", verify: "Verify email", forgot: "Send code", reset: "Set password and log in" }[step]
+            )}
+          </Button>
+        </form>
+
+        {step === "verify" && <p className="mt-4 text-center text-xs text-muted-foreground">Didn&apos;t get it? Check spam, or {resendButton(resendVerification)}</p>}
+        {step === "reset" && <p className="mt-4 text-center text-xs text-muted-foreground">Didn&apos;t get it? {resendButton(resendReset)}</p>}
+        {!tabs && (
+          <div className="mt-4 flex justify-center">
+            <button type="button" onClick={() => go("login")} className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
+              <ArrowLeft size={13} /> Back to log in
+            </button>
+          </div>
+        )}
 
         {step === "login" && (
-          <p className="mt-4 text-center text-xs leading-5 text-zinc-500">
-            Used Schemata before with just your email? Continue with Google or GitHub on that email, or choose “Forgot password?” to set a
-            password. Your chats are still there.
+          <p className="mt-6 text-center text-xs text-muted-foreground">
+            Don&apos;t have an account?{" "}
+            <button type="button" onClick={() => go("signup")} className={textLink}>
+              Create one
+            </button>
           </p>
         )}
         {step === "signup" && (
-          <p className="mt-4 text-center text-xs leading-5 text-zinc-500">
-            By creating an account you agree to the{" "}
-            <a href="/terms" className="underline-offset-2 hover:underline">
-              Terms
-            </a>{" "}
-            and{" "}
-            <a href="/privacy" className="underline-offset-2 hover:underline">
-              Privacy Policy
-            </a>
-            .
+          <p className="mt-6 text-center text-xs text-muted-foreground">
+            Already have an account?{" "}
+            <button type="button" onClick={() => go("login")} className={textLink}>
+              Log in
+            </button>
           </p>
         )}
-        {!embedded && <LegalLinks className="mt-4 text-center" />}
       </div>
-    </Shell>
+    </>
+  );
+
+  const footnotes = (
+    <>
+      {step === "login" && (
+        <p className="mt-4 text-center text-xs leading-5 text-muted-foreground">
+          Used Schemata before with just your email? Continue with Google or GitHub on that email, or choose “Forgot password?” to set a
+          password. Your chats are still there.
+        </p>
+      )}
+      {step === "signup" && (
+        <p className="mt-4 text-center text-xs leading-5 text-muted-foreground">
+          By creating an account you agree to the{" "}
+          <a href="/terms" className="underline underline-offset-2 hover:text-foreground">
+            Terms
+          </a>{" "}
+          and{" "}
+          <a href="/privacy" className="underline underline-offset-2 hover:text-foreground">
+            Privacy Policy
+          </a>
+          .
+        </p>
+      )}
+    </>
+  );
+
+  if (embedded) {
+    return (
+      <div>
+        {card}
+        {footnotes}
+      </div>
+    );
+  }
+
+  return (
+    <main className="canvas-grid flex min-h-dvh items-center justify-center px-4 py-10">
+      <div className="w-full max-w-sm">
+        <a href="/" className="mx-auto mb-6 flex w-fit items-center gap-2.5 rounded-md" aria-label="Schemata home">
+          <Logo size={30} />
+          <span className="text-lg font-semibold tracking-tight">Schemata</span>
+        </a>
+        <div className="rounded-2xl border border-border bg-card p-6 shadow-sm sm:p-8">{card}</div>
+        {footnotes}
+        <LegalLinks className="mt-4 text-center text-muted-foreground" />
+      </div>
+    </main>
   );
 }
 

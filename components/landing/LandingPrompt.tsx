@@ -6,14 +6,11 @@ import { EXAMPLES } from "@/lib/examples";
 import { savePendingPrompt } from "@/lib/pendingPrompt";
 import { normalizeDiagramTypes, type DiagramType } from "@/lib/uml/types";
 
-/** Diagram types a visitor can pick on the landing page (the guest limit). */
-const MAX_TYPES = 4;
-
 /**
- * The working prompt box on the landing page. Sending opens the app in guest mode (no account needed),
- * which runs the prompt straight away.
+ * The working prompt box on the landing page. Sending opens the app (/chat), which runs the prompt straight away:
+ * in a new saved chat when signed in, otherwise in guest mode. `maxTypes`: 4 for guests, more when signed in.
  */
-export function LandingPrompt() {
+export function LandingPrompt({ maxTypes }: { maxTypes: number }) {
   const [prompt, setPrompt] = useState("");
   const [types, setTypes] = useState<DiagramType[]>(["component", "sequence"]);
 
@@ -25,7 +22,7 @@ export function LandingPrompt() {
   const pick = (p: string, t: string[]) => {
     const n = normalizeDiagramTypes(t);
     setPrompt(p);
-    if (n.ok) setTypes(n.types.slice(0, MAX_TYPES));
+    if (n.ok) setTypes(n.types.slice(0, maxTypes));
   };
 
   return (
@@ -35,7 +32,7 @@ export function LandingPrompt() {
         setPrompt={setPrompt}
         types={types}
         setTypes={setTypes}
-        max={MAX_TYPES}
+        max={maxTypes}
         running={false}
         onSend={send}
         onStop={() => {}}

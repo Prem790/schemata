@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { LegalLinks } from "@/components/LegalPage";
-import { Logo, LogoMark } from "@/components/Logo";
+import { Logo, LogoMark, initials } from "@/components/Logo";
 import { ThemeToggle } from "@/components/theme";
 import { Button } from "@/components/ui/button";
 import { LEGAL } from "@/lib/legal";
+import type { SessionUser } from "@/lib/session";
 import { DIAGRAM_GROUPS, DIAGRAM_LABELS } from "@/lib/uml/types";
 import { DemoLazy } from "./DemoLazy";
 import { DiagramThumb } from "./DiagramThumb";
@@ -59,7 +60,10 @@ const FAQ = [
   },
 ];
 
-export function Landing() {
+/** The home page for everyone. `account`: who is signed in (or null). `accounts`: false when the server has no
+ * database (no accounts at all). `maxTypes`: diagram types a signed-in person may pick (guests get 4). */
+export function Landing({ account, accounts, maxTypes }: { account: SessionUser | null; accounts: boolean; maxTypes: number }) {
+  const signedIn = account !== null;
   return (
     <div className="min-h-dvh bg-background text-foreground">
       <script dangerouslySetInnerHTML={{ __html: INTRO_SCRIPT }} />
@@ -69,13 +73,40 @@ export function Landing() {
           <Logo size={26} />
           <span>Schemata</span>
         </Link>
-        <nav className="flex items-center gap-1.5" aria-label="Account">
-          <Button asChild variant="ghost" size="sm">
-            <Link href="/login">Log in</Link>
-          </Button>
-          <Button asChild size="sm">
-            <Link href="/signup">Sign up</Link>
-          </Button>
+        <nav className="flex items-center gap-2" aria-label="Account">
+          {signedIn ? (
+            <>
+              <span
+                className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-full bg-gradient-to-br from-indigo-500 to-violet-500 text-[11px] font-semibold text-white"
+                title={account.email}
+                aria-label={`Signed in as ${account.name || account.email}`}
+              >
+                {account.image ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={account.image} alt="" className="h-full w-full object-cover" referrerPolicy="no-referrer" />
+                ) : (
+                  initials(account.name || account.email)
+                )}
+              </span>
+              <Button asChild size="sm">
+                <Link href="/chat">Go to chats</Link>
+              </Button>
+            </>
+          ) : accounts ? (
+            <>
+              {/* Signing in from here comes back here (?next=/). */}
+              <Button asChild variant="ghost" size="sm">
+                <Link href="/login?next=/">Log in</Link>
+              </Button>
+              <Button asChild size="sm">
+                <Link href="/signup?next=/">Sign up</Link>
+              </Button>
+            </>
+          ) : (
+            <Button asChild size="sm">
+              <Link href="/chat">Open app</Link>
+            </Button>
+          )}
         </nav>
       </header>
 
@@ -91,10 +122,14 @@ export function Landing() {
               Schemata writes a checked software design and draws the UML diagrams you pick, all consistent with each other.
             </p>
             <div className="intro-rise intro-delay-2 mt-9 w-full">
-              <LandingPrompt />
-              <p className="mt-3 text-xs text-muted-foreground">
-                Try it without an account: 3 free designs a day. Sign up free to save your chats.
-              </p>
+              <LandingPrompt maxTypes={signedIn ? maxTypes : 4} />
+              {accounts && (
+                <p className="mt-3 text-xs text-muted-foreground">
+                  {signedIn
+                    ? "Your designs are saved to your account."
+                    : "Try it without an account: 3 free designs a day. Sign up free to save your chats."}
+                </p>
+              )}
             </div>
           </div>
         </section>
@@ -190,12 +225,20 @@ export function Landing() {
             <h2 className="text-2xl font-semibold tracking-tight text-balance sm:text-3xl">Draw your next system</h2>
             <p className="mt-2 text-muted-foreground">Free to start. Your designs stay in your account.</p>
             <div className="mt-6 flex gap-2">
-              <Button asChild size="lg">
-                <Link href="/signup">Create an account</Link>
-              </Button>
-              <Button asChild size="lg" variant="outline">
-                <Link href="/login">Log in</Link>
-              </Button>
+              {signedIn || !accounts ? (
+                <Button asChild size="lg">
+                  <Link href="/chat">{signedIn ? "Go to chats" : "Open app"}</Link>
+                </Button>
+              ) : (
+                <>
+                  <Button asChild size="lg">
+                    <Link href="/signup?next=/">Create an account</Link>
+                  </Button>
+                  <Button asChild size="lg" variant="outline">
+                    <Link href="/login?next=/">Log in</Link>
+                  </Button>
+                </>
+              )}
             </div>
           </div>
         </section>

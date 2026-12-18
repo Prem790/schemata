@@ -1,18 +1,69 @@
-/** Schemata mark: three linked boxes, like a tiny diagram. */
-export function Logo({ size = 24 }: { size?: number }) {
+import { useId } from "react";
+import { BRAND_FROM, BRAND_TO, MARK } from "@/lib/brand";
+
+type LogoProps = {
+  size?: number;
+  /** Draw the route on and pop the nodes in (about 1.5 s). Skipped when the visitor prefers reduced motion. */
+  animated?: boolean;
+  className?: string;
+};
+
+function Gradient({ id }: { id: string }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden className="shrink-0">
-      <defs>
-        <linearGradient id="schemata-logo" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#6366f1" />
-          <stop offset="1" stopColor="#8b5cf6" />
-        </linearGradient>
-      </defs>
-      <rect width="32" height="32" rx="8" fill="url(#schemata-logo)" />
-      <path d="M11 11.5h10M11 11.5v9M11 20.5h10" stroke="white" strokeOpacity="0.75" strokeWidth="1.6" fill="none" />
-      <rect x="6.5" y="8" width="9" height="7" rx="2" fill="white" />
-      <rect x="18" y="8.5" width="7.5" height="6" rx="1.8" fill="white" fillOpacity="0.85" />
-      <rect x="18" y="17.5" width="7.5" height="6" rx="1.8" fill="white" fillOpacity="0.85" />
+    <defs>
+      <linearGradient id={id} x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+        <stop offset="0" stopColor={BRAND_FROM} />
+        <stop offset="1" stopColor={BRAND_TO} />
+      </linearGradient>
+    </defs>
+  );
+}
+
+/** The route and its three nodes. `hollow` fills the middle node so it reads as a ring. */
+function Mark({ stroke, hollow }: { stroke: string; hollow: string }) {
+  const [a, b, c] = MARK.nodes;
+  return (
+    <>
+      <path
+        className="logo-route"
+        d={MARK.route}
+        pathLength={1}
+        fill="none"
+        stroke={stroke}
+        strokeWidth={MARK.routeWidth}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <circle className="logo-node logo-node-1" cx={a.cx} cy={a.cy} r={a.r} fill={stroke} />
+      <circle className="logo-node logo-node-2" cx={b.cx} cy={b.cy} r={b.r} style={{ fill: hollow }} stroke={stroke} strokeWidth={b.ring} />
+      <circle className="logo-node logo-node-3" cx={c.cx} cy={c.cy} r={c.r} fill={stroke} />
+    </>
+  );
+}
+
+function classes(animated: boolean, className?: string) {
+  return ["shrink-0", animated ? "logo-anim" : "", className ?? ""].filter(Boolean).join(" ");
+}
+
+/** App icon: white mark on the brand gradient. */
+export function Logo({ size = 24, animated = false, className }: LogoProps) {
+  const id = `schemata-logo-${useId().replace(/:/g, "")}`;
+  return (
+    <svg width={size} height={size} viewBox={MARK.viewBox} aria-hidden className={classes(animated, className)}>
+      <Gradient id={id} />
+      <rect width="64" height="64" rx={MARK.tileRadius} fill={`url(#${id})`} />
+      <Mark stroke="#fff" hollow={`url(#${id})`} />
+    </svg>
+  );
+}
+
+/** The mark alone in the brand gradient, for placing straight on the page background (light or dark). */
+export function LogoMark({ size = 24, animated = false, className }: LogoProps) {
+  const id = `schemata-mark-${useId().replace(/:/g, "")}`;
+  return (
+    <svg width={size} height={size} viewBox={MARK.viewBox} aria-hidden className={classes(animated, className)}>
+      <Gradient id={id} />
+      <Mark stroke={`url(#${id})`} hollow="var(--background)" />
     </svg>
   );
 }

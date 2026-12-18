@@ -6,7 +6,8 @@ describe("signed-in user", () => {
     delete process.env.DATABASE_URL;
     const req = new Request("http://x", { headers: { cookie: "uml_session=3f1c2a7e-1111-4222-8333-444455556666.sig" } });
     expect(await currentUser(req)).toBeNull();
-  });
+    // The first import loads the sign-in library, which can take several seconds on a cold start (seen on Windows).
+  }, 30_000);
 });
 
 describe("API token and client IP", () => {

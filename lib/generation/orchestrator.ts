@@ -121,6 +121,8 @@ export type GenerationEvent =
   /** Sent by the API route, not the orchestrator: where this generation is saved (or why it isn't). */
   | { event: "conversation"; data: { conversationId: string; versionId: string; versionNo: number } }
   | { event: "notice"; data: { message: string } }
+  /** Sent by the API route to guests: their chat so far as a signed token, and free designs left today. */
+  | { event: "guest_state"; data: { token: string; remaining: number | null } }
   /** Where the design step is (requirements, design, review round…), shown while the user waits. */
   | { event: "progress"; data: { message: string } }
   | {

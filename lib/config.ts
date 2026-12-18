@@ -131,6 +131,18 @@ export const config = {
   get apiToken(): string | undefined {
     return process.env.API_TOKEN || undefined;
   },
+  /** Cloudflare Turnstile secret: checks that a guest generation comes from a real browser. */
+  get turnstileSecret(): string | undefined {
+    return process.env.TURNSTILE_SECRET_KEY || undefined;
+  },
+  /**
+   * Cloudflare Turnstile site key, shown in the page. Read at run time (the name is held in a variable so the build
+   * doesn't inline it), so changing it needs a restart, not a rebuild.
+   */
+  get turnstileSiteKey(): string | undefined {
+    const name = "NEXT_PUBLIC_TURNSTILE_SITE_KEY";
+    return process.env[name] || undefined;
+  },
   /** Generation limits (rolling windows; 0 = unlimited). */
   get rateLimits() {
     const n = (name: string, fallback: number) => {
@@ -144,6 +156,9 @@ export const config = {
       userPerDay: n("RATE_USER_PER_DAY", 30),
       ipPerDay: n("RATE_IP_PER_DAY", 50),
       globalPerDay: n("RATE_GLOBAL_PER_DAY", 300),
+      /** Guests (no account): designs per browser, and per network, in 24 hours. */
+      guestPerDay: n("RATE_GUEST_PER_DAY", 3),
+      guestIpPerDay: n("RATE_GUEST_IP_PER_DAY", 10),
     };
   },
   /** With a fallback model, give up on a slow main model after this long instead of the full timeout. */

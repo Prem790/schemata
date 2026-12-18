@@ -226,4 +226,12 @@ export const MIGRATIONS: { id: string; sql: string }[] = [
       CREATE UNIQUE INDEX share_links_active_version ON share_links (version_id) WHERE revoked_at IS NULL;
     `,
   },
+  {
+    id: "010_guest_events",
+    sql: `
+      -- Guest mode: generations by visitors without an account, counted by an anonymous signed browser id.
+      ALTER TABLE generation_events ADD COLUMN guest_id uuid;
+      CREATE INDEX generation_events_guest ON generation_events (guest_id, started_at DESC) WHERE guest_id IS NOT NULL;
+    `,
+  },
 ];

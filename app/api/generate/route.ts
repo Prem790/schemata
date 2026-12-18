@@ -8,10 +8,27 @@ import {
 } from "@/lib/generation/orchestrator";
 import { createRecorder } from "@/lib/generation/recorder";
 import { type ParentContext, appendChange } from "@/lib/generation/update";
+import { guestCookieHeader, guestIdentity } from "@/lib/guest/cookie";
+import {
+  GUEST_MAX_DIAGRAMS,
+  type GuestState,
+  createGuestCollector,
+  decodeGuestState,
+  encodeGuestState,
+  guestDesignLines,
+  lastGuestPrompt,
+} from "@/lib/guest/state";
+import { verifyTurnstile } from "@/lib/guest/turnstile";
 import { PROMPT_VERSION } from "@/lib/llm/prompts";
 import { getProvider } from "@/lib/llm/provider";
 import { GenerateRequest } from "@/lib/schemas";
-import { finishGeneration, startGeneration } from "@/lib/db/rateLimit";
+import {
+  type LimitResult,
+  finishGeneration,
+  guestUsage,
+  startGeneration,
+  startGuestGeneration,
+} from "@/lib/db/rateLimit";
 import { clientIp, currentUserId, hasApiToken } from "@/lib/session";
 import { renderPlantUml } from "@/lib/uml/render";
 import {
@@ -28,13 +45,28 @@ function error(status: number, code: string, message: string) {
   return NextResponse.json({ error: { code, message } }, { status });
 }
 
+function limitError(limit: Exclude<LimitResult, { ok: true }>) {
+  const res = error(429, limit.code, limit.message);
+  res.headers.set("Retry-After", String(limit.retryAfterSec));
+  return res;
+}
+
 type SaveTarget = {
   conversationId: string;
   versionId: string;
   versionNo: number;
 };
+/** A guest generation: nothing is saved; the chat so far comes from (and goes back to) the browser as a signed token. */
+type GuestRun = {
+  id: string;
+  /** Set when this request created the guest id, so the response must set the cookie. */
+  newCookie: boolean;
+  state: GuestState;
+  collector: ReturnType<typeof createGuestCollector>;
+};
 type Prepared = {
   target?: SaveTarget;
+  guest?: GuestRun;
   lines?: ParentContext[];
   generationPrompt?: string;
   feedbackHints?: Partial<Record<DiagramType, string[]>>;
@@ -44,15 +76,26 @@ type Prepared = {
   eventId?: string;
 };
 
+/** Learning in context from feedback: mistakes users flagged on earlier diagrams of these types. */
+async function hintsFor(userId: string | null, types: DiagramType[]) {
+  const feedbackHints: Partial<Record<DiagramType, string[]>> = {};
+  for (const type of types) {
+    const hints = await store.getFeedbackHints(userId, type).catch(() => []);
+    if (hints.length) feedbackHints[type] = hints;
+  }
+  return feedbackHints;
+}
+
 /**
- * Decides where this generation is saved. Returns a target, nothing (saving is off or there is no user),
- * or an error response for a bad conversation_id. Database failures don't block generation; they come
- * back as a notice and the diagrams are still produced.
+ * Decides where this generation is saved. Returns a target, nothing (saving is off), or an error response for a bad
+ * conversation_id. Database failures don't block generation; they come back as a notice and the diagrams are still
+ * produced. `userId` is the signed-in user, if any; without one, the owner's API token with user_email is required.
  */
 async function prepareSave(
   req: Request,
   body: GenerateRequest,
   types: DiagramType[],
+  signedInUserId: string | null,
 ): Promise<Prepared> {
   const viaApiKey = hasApiToken(req);
   if (!dbEnabled()) {
@@ -78,7 +121,7 @@ async function prepareSave(
   }
 
   // Who is asking: a signed-in browser (cookie), or the owner's scripts (API token + user_email).
-  let userId = await currentUserId(req);
+  let userId = signedInUserId;
   if (!userId && !(viaApiKey && body.user_email)) {
     return {
       response: error(
@@ -124,11 +167,7 @@ async function prepareSave(
         ),
       };
     }
-    if (!limit.ok) {
-      const res = error(429, limit.code, limit.message);
-      res.headers.set("Retry-After", String(limit.retryAfterSec));
-      return { response: res };
-    }
+    if (!limit.ok) return { response: limitError(limit) };
     eventId = limit.eventId;
 
     // A follow-up in an existing chat updates one of its designs (case 2) instead of starting over.
@@ -154,12 +193,6 @@ async function prepareSave(
       PROMPT_VERSION,
       generationPrompt,
     );
-    // Learning in context from feedback: mistakes users flagged on earlier diagrams of these types.
-    const feedbackHints: Partial<Record<DiagramType, string[]>> = {};
-    for (const type of types) {
-      const hints = await store.getFeedbackHints(userId, type).catch(() => []);
-      if (hints.length) feedbackHints[type] = hints;
-    }
     return {
       target: {
         conversationId,
@@ -168,7 +201,7 @@ async function prepareSave(
       },
       lines,
       generationPrompt,
-      feedbackHints,
+      feedbackHints: await hintsFor(userId, types),
       eventId,
     };
   } catch (err) {
@@ -193,6 +226,83 @@ async function prepareSave(
   }
 }
 
+/**
+ * Guest mode: a visitor without an account. Checks, in order: no saved chat, at most 4 diagram types, a valid chat
+ * token for follow-ups, the bot check (Cloudflare Turnstile), then the guest limits. Nothing is saved; the chat so far
+ * comes back to the browser as a signed token at the end.
+ */
+async function prepareGuest(
+  req: Request,
+  body: GenerateRequest,
+  types: DiagramType[],
+  guest: { id: string; isNew: boolean },
+): Promise<Prepared> {
+  if (body.conversation_id) {
+    return { response: error(401, "not_signed_in", "Sign in to continue a saved chat.") };
+  }
+  if (types.length > GUEST_MAX_DIAGRAMS) {
+    return {
+      response: error(
+        400,
+        "too_many_diagrams",
+        `Without an account you can pick up to ${GUEST_MAX_DIAGRAMS} diagram types. Sign in for up to ${config.maxDiagrams}.`,
+      ),
+    };
+  }
+
+  let state: GuestState = { v: 1, guestId: guest.id, issuedAt: Date.now(), versions: [] };
+  if (body.guest_state) {
+    const decoded = guest.isNew ? null : decodeGuestState(body.guest_state, guest.id);
+    if (!decoded) {
+      return {
+        response: error(400, "invalid_guest_state", "This chat has expired. Start a new chat to continue."),
+      };
+    }
+    state = decoded;
+  }
+
+  const ip = clientIp(req);
+  const bot = await verifyTurnstile(body.turnstile_token, ip);
+  if (!bot.ok) {
+    return { response: error(bot.code === "bot_check_failed" ? 403 : 503, bot.code, bot.message) };
+  }
+
+  let limit;
+  try {
+    limit = await startGuestGeneration(guest.id, ip);
+  } catch (err) {
+    console.error("[generate] could not check guest limits:", (err as Error).message);
+    return { response: error(503, "limits_unavailable", "Can't check usage limits right now. Try again in a minute.") };
+  }
+  if (!limit.ok) return { response: limitError(limit) };
+
+  // A follow-up builds on the designs in the guest's chat, exactly like a saved chat.
+  const lines = guestDesignLines(state);
+  let generationPrompt = body.prompt;
+  if (!lines.length) {
+    const previous = lastGuestPrompt(state);
+    if (previous) generationPrompt = appendChange(previous, body.prompt);
+  }
+  return {
+    guest: {
+      id: guest.id,
+      newCookie: guest.isNew,
+      state,
+      collector: createGuestCollector({
+        id: crypto.randomUUID(),
+        versionNo: state.versions.length + 1,
+        prompt: body.prompt,
+        types,
+        effectivePrompt: generationPrompt,
+      }),
+    },
+    lines,
+    generationPrompt,
+    feedbackHints: await hintsFor(null, types),
+    eventId: limit.eventId,
+  };
+}
+
 /** Marks the rate-limit event finished (best effort: a stuck event stops counting as "in progress" after 10 minutes). */
 async function finish(eventId?: string) {
   if (eventId)
@@ -201,11 +311,26 @@ async function finish(eventId?: string) {
     );
 }
 
+/** The guest's chat including this message, as a signed token, and how many free designs are left today. */
+async function guestResult(req: Request, guest: GuestRun) {
+  const state: GuestState = {
+    ...guest.state,
+    issuedAt: Date.now(),
+    versions: [...guest.state.versions, guest.collector.version()],
+  };
+  const remaining = await guestUsage(guest.id, clientIp(req))
+    .then((u) => u.remaining)
+    .catch(() => null);
+  return { token: encodeGuestState(state), remaining };
+}
+
 /**
  * POST /api/generate
- * Body: { "prompt": string, "diagram_types": string[], "conversation_id"?: uuid, "user_email"?: string }
+ * Body: { "prompt": string, "diagram_types": string[], "conversation_id"?: uuid, "user_email"?: string,
+ *         "guest_state"?: string, "turnstile_token"?: string }
  * Streams Server-Sent Events by default; add ?stream=false to get one JSON response at the end.
- * Requires a signed-in session cookie, or "Authorization: Bearer <API_TOKEN>" together with "user_email".
+ * Signed in (session cookie), the owner's API token with "user_email", or a guest: guests need a Turnstile token, get
+ * a few designs a day, and receive a "guest_state" event with their chat as a signed token to send back next time.
  * Usage limits apply (see lib/db/rateLimit.ts); over a limit the answer is 429 with a Retry-After header.
  */
 export async function POST(req: Request) {
@@ -254,9 +379,22 @@ export async function POST(req: Request) {
     return error(500, "llm_not_configured", (err as Error).message);
   }
 
-  const save = await prepareSave(req, body, normalized.types);
-  if (save.response) return save.response;
+  // Signed in, the owner's API token, or a guest (only where there is a database to count guest designs).
+  const userId = dbEnabled() ? await currentUserId(req) : null;
+  const isGuest = dbEnabled() && !userId && !(hasApiToken(req) && body.user_email);
+  const guestId = isGuest ? guestIdentity(req) : null;
+  // A new guest gets their cookie on every response, errors included, so the next request is counted against it.
+  const withGuestCookie = <R extends Response>(res: R): R => {
+    if (guestId?.isNew) res.headers.append("Set-Cookie", guestCookieHeader(guestId.id));
+    return res;
+  };
+
+  const save = guestId
+    ? await prepareGuest(req, body, normalized.types, guestId)
+    : await prepareSave(req, body, normalized.types, userId);
+  if (save.response) return withGuestCookie(save.response);
   const recorder = save.target ? createRecorder(save.target, llm.model) : null;
+  const guest = save.guest;
   const prompt = save.generationPrompt ?? body.prompt;
   const lines = save.lines ?? [];
 
@@ -275,6 +413,7 @@ export async function POST(req: Request) {
           emit: (e) => {
             events.push(e);
             recorder?.record(e);
+            guest?.collector.record(e);
           },
         },
         lines,
@@ -284,37 +423,42 @@ export async function POST(req: Request) {
       await finish(save.eventId);
     }
     await recorder?.flush();
+    const guestOut = guest ? await guestResult(req, guest) : null;
     const done = events.find((e) => e.event === "done");
-    return NextResponse.json({
-      status: result.status,
-      conversation_id: save.target?.conversationId ?? null,
-      version_id: save.target?.versionId ?? null,
-      version_no: save.target?.versionNo ?? null,
-      notice: save.notice ?? null,
-      updated_from_version: (() => {
-        const spec = events.find((e) => e.event === "spec");
-        return spec?.event === "spec" && spec.data.relation === "update"
-          ? spec.data.parentVersionNo
-          : null;
-      })(),
-      changes: result.changes,
-      design_issues: (() => {
-        const spec = events.find((e) => e.event === "spec");
-        return spec?.event === "spec" ? spec.data.issues : [];
-      })(),
-      design_status: (() => {
-        const spec = events.find((e) => e.event === "spec");
-        return spec?.event === "spec" ? spec.data.designStatus : null;
-      })(),
-      review: (() => {
-        const spec = events.find((e) => e.event === "spec");
-        return spec?.event === "spec" ? (spec.data.review ?? null) : null;
-      })(),
-      answer: result.answer ?? null,
-      spec: result.spec,
-      diagrams: result.diagrams.map(({ attempts, ...d }) => d),
-      timings: done?.event === "done" ? done.data : null,
-    });
+    return withGuestCookie(
+      NextResponse.json({
+        status: result.status,
+        conversation_id: save.target?.conversationId ?? null,
+        version_id: save.target?.versionId ?? null,
+        version_no: save.target?.versionNo ?? null,
+        notice: save.notice ?? null,
+        updated_from_version: (() => {
+          const spec = events.find((e) => e.event === "spec");
+          return spec?.event === "spec" && spec.data.relation === "update"
+            ? spec.data.parentVersionNo
+            : null;
+        })(),
+        changes: result.changes,
+        design_issues: (() => {
+          const spec = events.find((e) => e.event === "spec");
+          return spec?.event === "spec" ? spec.data.issues : [];
+        })(),
+        design_status: (() => {
+          const spec = events.find((e) => e.event === "spec");
+          return spec?.event === "spec" ? spec.data.designStatus : null;
+        })(),
+        review: (() => {
+          const spec = events.find((e) => e.event === "spec");
+          return spec?.event === "spec" ? (spec.data.review ?? null) : null;
+        })(),
+        answer: result.answer ?? null,
+        spec: result.spec,
+        diagrams: result.diagrams.map(({ attempts, ...d }) => d),
+        timings: done?.event === "done" ? done.data : null,
+        guest_state: guestOut?.token ?? null,
+        guest_remaining: guestOut?.remaining ?? null,
+      }),
+    );
   }
 
   const encoder = new TextEncoder();
@@ -335,6 +479,7 @@ export async function POST(req: Request) {
       };
       const emit = (e: GenerationEvent) => {
         recorder?.record(e);
+        guest?.collector.record(e);
         // Hold "done" until everything is saved, so a reload right after shows the full chat.
         if (e.event !== "done") send(e);
       };
@@ -369,18 +514,21 @@ export async function POST(req: Request) {
             data: { message: "Some of this chat couldn't be saved." },
           });
         }
+        if (guest) send({ event: "guest_state", data: await guestResult(req, guest) });
         if (doneEvent) send(doneEvent);
         if (!closed) controller.close();
       }
     },
   });
 
-  return new Response(body$, {
-    headers: {
-      "Content-Type": "text/event-stream; charset=utf-8",
-      "Cache-Control": "no-cache, no-transform",
-      Connection: "keep-alive",
-      "X-Accel-Buffering": "no",
-    },
-  });
+  return withGuestCookie(
+    new Response(body$, {
+      headers: {
+        "Content-Type": "text/event-stream; charset=utf-8",
+        "Cache-Control": "no-cache, no-transform",
+        Connection: "keep-alive",
+        "X-Accel-Buffering": "no",
+      },
+    }),
+  );
 }

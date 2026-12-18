@@ -8,6 +8,10 @@ export const GenerateRequest = z.object({
   conversation_id: z.string().uuid("conversation_id must be a UUID.").optional(),
   /** For API clients without the browser session: identifies (and creates) the user. */
   user_email: z.string().trim().email("user_email must be a valid email.").optional(),
+  /** Guests: the chat so far, as the signed token the server returned last time (lets a follow-up update the design). */
+  guest_state: z.string().max(3_000_000, "guest_state is too large.").optional(),
+  /** Guests: the one-time Cloudflare Turnstile token from the page. */
+  turnstile_token: z.string().max(4096).optional(),
 });
 export type GenerateRequest = z.infer<typeof GenerateRequest>;
 

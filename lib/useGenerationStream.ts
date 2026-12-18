@@ -141,8 +141,26 @@ function finish(s: StreamState, reason: string): StreamState {
   };
 }
 
+/** Codes that mean a guest has to sign in to go on (free designs used up). */
+const GUEST_SIGN_IN_CODES = new Set(["guest_daily", "guest_ip_daily", "not_signed_in"]);
+
+type ChatOptions = {
+  onSaved?: (conversationId: string) => void;
+  /**
+   * Guest mode (no account): each request carries a bot-check token and the chat so far (the signed token the server
+   * returned last time), and nothing is saved on the server.
+   */
+  guest?: boolean;
+  /** Guests: a fresh Cloudflare Turnstile token for each request. */
+  getBotToken?: () => Promise<string | undefined>;
+  /** Guests: the server returned the updated chat token and how many free designs are left. */
+  onGuestState?: (s: { token: string; remaining: number | null }) => void;
+  /** Guests: the free designs are used up; this prompt should run after signing in. */
+  onSignInNeeded?: (p: { prompt: string; types: DiagramType[] }) => void;
+};
+
 /** A chat: a list of turns, each streamed from POST /api/generate, optionally saved as a conversation. */
-export function useChat({ onSaved }: { onSaved?: (conversationId: string) => void } = {}) {
+export function useChat({ onSaved, guest = false, getBotToken, onGuestState, onSignInNeeded }: ChatOptions = {}) {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -151,6 +169,10 @@ export function useChat({ onSaved }: { onSaved?: (conversationId: string) => voi
   const conversationRef = useRef<string | null>(null);
   const onSavedRef = useRef(onSaved);
   onSavedRef.current = onSaved;
+  const guestRef = useRef({ guest, getBotToken, onGuestState, onSignInNeeded });
+  guestRef.current = { guest, getBotToken, onGuestState, onSignInNeeded };
+  /** Guests: the signed chat token from the last answer (sent back with a follow-up). */
+  const guestTokenRef = useRef<string | null>(null);
 
   const setConversation = (id: string | null) => {
     conversationRef.current = id;
@@ -166,18 +188,39 @@ export function useChat({ onSaved }: { onSaved?: (conversationId: string) => voi
     abortRef.current = controller;
     streamingRef.current = true;
     const id = crypto.randomUUID();
-    setTurns((ts) => [...ts, { id, prompt, types, startedAt: Date.now(), stream: emptyStream() }]);
+    const g = guestRef.current;
+    setTurns((ts) => [
+      ...ts,
+      { id, prompt, types, startedAt: Date.now(), stream: { ...emptyStream(), stage: g.guest ? "Checking you're not a bot…" : undefined } },
+    ]);
 
     try {
-      const res = await fetch("/api/generate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt, diagram_types: types, ...(conversationRef.current ? { conversation_id: conversationRef.current } : {}) }),
-        signal: controller.signal,
-      });
+      const request = async () => {
+        const guestFields = g.guest
+          ? { turnstile_token: await g.getBotToken?.(), ...(guestTokenRef.current ? { guest_state: guestTokenRef.current } : {}) }
+          : {};
+        return fetch("/api/generate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            prompt,
+            diagram_types: types,
+            ...(conversationRef.current ? { conversation_id: conversationRef.current } : {}),
+            ...guestFields,
+          }),
+          signal: controller.signal,
+        });
+      };
+      let res = await request();
+      // Guests: if the bot check failed (e.g. a token that went stale), try once more with a fresh one.
+      if (g.guest && res.status === 403) {
+        const err = await res.clone().json().catch(() => null);
+        if (err?.error?.code === "bot_check_failed") res = await request();
+      }
       if (!res.ok || !res.body) {
         const err = await res.json().catch(() => null);
-        update(id, (s) => ({ ...finish(s, "Request failed."), error: err?.error?.message ?? `Request failed (${res.status})`, limited: res.status === 429 || res.status === 401 }));
+        update(id, (s) => ({ ...finish(s, "Request failed."), stage: undefined, error: err?.error?.message ?? `Request failed (${res.status})`, limited: res.status === 429 || res.status === 401 }));
+        if (g.guest && GUEST_SIGN_IN_CODES.has(err?.error?.code)) g.onSignInNeeded?.({ prompt, types });
         return;
       }
       const reader = res.body.getReader();
@@ -195,7 +238,10 @@ export function useChat({ onSaved }: { onSaved?: (conversationId: string) => voi
           const data = /^data: (.*)$/m.exec(chunk)?.[1];
           if (!event || !data) continue;
           const parsed = JSON.parse(data);
-          if (event === "conversation") {
+          if (event === "guest_state") {
+            guestTokenRef.current = parsed.token;
+            guestRef.current.onGuestState?.(parsed);
+          } else if (event === "conversation") {
             setConversation(parsed.conversationId);
             updateTurn(id, (t) => ({ ...t, versionNo: parsed.versionNo, versionId: parsed.versionId }));
             onSavedRef.current?.(parsed.conversationId);
@@ -228,7 +274,21 @@ export function useChat({ onSaved }: { onSaved?: (conversationId: string) => voi
     abortRef.current?.abort();
     setTurns([]);
     setConversation(null);
+    guestTokenRef.current = null;
   }, []);
+
+  /** Guests: puts back a chat kept in this tab (after a reload). Anything that was mid-generation is marked stopped. */
+  const restore = useCallback((saved: Turn[], token: string | null) => {
+    setTurns(
+      saved.map((t) =>
+        t.stream.running
+          ? { ...t, stream: { ...finish(t.stream, "Stopped when the page was reloaded."), stage: undefined, error: t.stream.error ?? "This design stopped when the page was reloaded." } }
+          : t,
+      ),
+    );
+    guestTokenRef.current = token;
+  }, []);
+  const guestToken = useCallback(() => guestTokenRef.current, []);
 
   /** Opens a saved conversation. Returns its turns, or null if it couldn't be loaded. */
   const load = useCallback(async (conversationId: string): Promise<Turn[] | null> => {
@@ -272,7 +332,7 @@ export function useChat({ onSaved }: { onSaved?: (conversationId: string) => voi
   }, [waitingOnServer, conversationId]);
 
   const running = turns.some((t) => t.stream.running);
-  return { turns, running, loading, conversationId, send, stop, reset, load };
+  return { turns, running, loading, conversationId, send, stop, reset, load, restore, guestToken };
 }
 
 /** Rebuilds a finished turn from a saved version, so old chats look exactly as they did. */

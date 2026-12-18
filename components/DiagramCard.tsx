@@ -1,7 +1,7 @@
 "use client";
 
 import { AlertTriangle, Check, Code2, Copy, Image as ImageIcon, Info, Maximize2 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import type { CardState } from "@/lib/useGenerationStream";
 import { DIAGRAM_LABELS, HOW_TO_READ } from "@/lib/uml/types";
 import { DiagramDownloads } from "./ExportMenus";
@@ -44,13 +44,19 @@ export function DiagramCard({
   const label = DIAGRAM_LABELS[card.type];
 
   // Show the SVG through an <img> so any markup inside it can never run scripts in the page.
-  const svgUrl = useMemo(() => (r?.svg ? URL.createObjectURL(new Blob([r.svg], { type: "image/svg+xml" })) : null), [r?.svg]);
-  useEffect(
-    () => () => {
-      if (svgUrl) URL.revokeObjectURL(svgUrl);
-    },
-    [svgUrl],
-  );
+  // The blob URL is made and freed in the same effect: a card that mounts with its SVG already there (a reopened
+  // chat) then never shows a URL that React's development double-mount has already freed.
+  const svg = r?.svg ?? null;
+  const [svgUrl, setSvgUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (!svg) {
+      setSvgUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
+    setSvgUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [svg]);
 
   const copy = async () => {
     if (!r?.plantuml) return;
@@ -61,7 +67,7 @@ export function DiagramCard({
     } catch {}
   };
 
-  const codeVisible = showCode || (!svgUrl && !!r?.plantuml);
+  const codeVisible = showCode || (!svg && !!r?.plantuml);
 
   return (
     <article className="overflow-hidden rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">

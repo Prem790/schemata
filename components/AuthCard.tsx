@@ -4,6 +4,7 @@ import { ArrowLeft, Eye, EyeOff, Loader2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { authClient, authErrorMessage } from "@/lib/auth/client";
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from "@/lib/auth/rules";
+import { BrandLoader } from "./BrandLoader";
 import { LegalLinks } from "./LegalPage";
 import { Logo } from "./Logo";
 
@@ -18,14 +19,13 @@ const primary =
   "inline-flex w-full items-center justify-center gap-2 rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-40 dark:bg-zinc-100 dark:text-zinc-900";
 const textLink = "font-medium text-zinc-900 underline-offset-2 hover:underline dark:text-zinc-100";
 
-/** Leaves the sign-in page for the app with a full load, so the app starts with the new session. */
-const enterApp = () => window.location.assign("/");
 
 /**
  * The sign-in page: log in or sign up with email and password (verified with an emailed 6-digit code), or continue
  * with Google or GitHub; plus "forgot password" with a code. `initial` picks the tab (/login or /signup).
+ * `embedded` renders just the form, for the sign-in dialog inside the app (no page frame, the address stays put).
  */
-export function AuthCard({ initial }: { initial: "login" | "signup" }) {
+export function AuthCard({ initial, embedded = false }: { initial: "login" | "signup"; embedded?: boolean }) {
   const [step, setStep] = useState<Step>(initial);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -37,6 +37,14 @@ export function AuthCard({ initial }: { initial: "login" | "signup" }) {
   const [info, setInfo] = useState<string | null>(null);
   const [resendIn, setResendIn] = useState(0);
   const [providers, setProviders] = useState<Provider[] | null>(null);
+  /** Set while we leave for the app or for Google/GitHub: shows the full-screen loader with this text. */
+  const [leaving, setLeaving] = useState<string | null>(null);
+
+  /** Leaves the sign-in page for the app with a full load, so the app starts with the new session. */
+  const enterApp = () => {
+    setLeaving("Signing you in…");
+    window.location.assign("/");
+  };
 
   // Already signed in: go to the app. Otherwise learn which buttons to show, and show an OAuth error if we came back
   // from Google or GitHub with one.
@@ -60,7 +68,7 @@ export function AuthCard({ initial }: { initial: "login" | "signup" }) {
     setError(null);
     setInfo(message);
     setCode("");
-    if (next === "login" || next === "signup") window.history.replaceState(null, "", `/${next}`);
+    if (!embedded && (next === "login" || next === "signup")) window.history.replaceState(null, "", `/${next}`);
   };
 
   /** Runs one auth call with a busy state; returns true on success, otherwise shows the error (or handles it). */
@@ -136,8 +144,10 @@ export function AuthCard({ initial }: { initial: "login" | "signup" }) {
     if (await run("reset", () => authClient.signIn.email({ email, password }))) enterApp();
   };
 
-  const social = (provider: Provider) =>
-    run(provider, () => authClient.signIn.social({ provider, callbackURL: "/", errorCallbackURL: "/login" }));
+  const social = async (provider: Provider) => {
+    const ok = await run(provider, () => authClient.signIn.social({ provider, callbackURL: "/", errorCallbackURL: "/login" }));
+    if (ok) setLeaving(`Taking you to ${provider === "google" ? "Google" : "GitHub"}…`);
+  };
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -220,15 +230,17 @@ export function AuthCard({ initial }: { initial: "login" | "signup" }) {
     reset: ["Set a new password", "Enter the code from your email and choose a new password."],
   };
   const tabs = step === "login" || step === "signup";
+  const Shell = embedded ? "div" : "main";
+  if (leaving) return <BrandLoader variant="overlay" label={leaving} />;
 
   return (
-    <main className="flex min-h-dvh items-center justify-center p-4">
+    <Shell className={embedded ? undefined : "flex min-h-dvh items-center justify-center p-4"}>
       <div className="w-full max-w-sm">
-        <div className="mb-6 flex items-center justify-center gap-2.5">
+        <div className={embedded ? "hidden" : "mb-6 flex items-center justify-center gap-2.5"}>
           <Logo size={30} />
           <span className="text-lg font-semibold tracking-tight">Schemata</span>
         </div>
-        <div className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+        <div className={embedded ? undefined : "rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-900"}>
           {tabs && (
             <div className="mb-5 grid grid-cols-2 rounded-lg bg-zinc-100 p-1 text-sm dark:bg-zinc-800" role="tablist">
               {(["login", "signup"] as const).map((t) => (
@@ -342,9 +354,9 @@ export function AuthCard({ initial }: { initial: "login" | "signup" }) {
             .
           </p>
         )}
-        <LegalLinks className="mt-4 text-center" />
+        {!embedded && <LegalLinks className="mt-4 text-center" />}
       </div>
-    </main>
+    </Shell>
   );
 }
 

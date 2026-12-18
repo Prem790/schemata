@@ -5,6 +5,7 @@ import type { ConversationSummary } from "@/lib/db/store";
 import type { SessionUser } from "@/lib/session";
 import { LegalLinks } from "./LegalPage";
 import { Logo, initials } from "./Logo";
+import { ThemeToggle } from "./theme";
 
 function groupByDate(items: ConversationSummary[]) {
   const startOfToday = new Date();
@@ -35,6 +36,8 @@ export function Sidebar({
   onSelect,
   onDelete,
   onSignOut,
+  guest = false,
+  onSignIn,
 }: {
   open: boolean;
   onClose: () => void;
@@ -47,6 +50,9 @@ export function Sidebar({
   onSelect: (id: string) => void;
   onDelete: (id: string) => void;
   onSignOut: () => void;
+  /** A visitor without an account: no history, and a way to sign in. */
+  guest?: boolean;
+  onSignIn?: () => void;
 }) {
 
   const closeOnMobile = () => {
@@ -62,10 +68,12 @@ export function Sidebar({
         }`}
       >
         <div className="flex h-12 items-center justify-between px-3">
-          <span className="flex items-center gap-2">
+          {/* Home: the landing page for guests; for signed-in people, the app with a new chat. A full page load, so the
+              open chat is closed and the address matches what's shown. */}
+          <a href="/" className="flex items-center gap-2 rounded-md px-1 py-0.5 hover:opacity-80" aria-label="Schemata home">
             <Logo size={22} />
             <span className="text-sm font-semibold tracking-tight">Schemata</span>
-          </span>
+          </a>
           <button onClick={onClose} className="icon-btn" title="Close sidebar" aria-label="Close sidebar">
             <PanelLeftClose size={18} />
           </button>
@@ -84,7 +92,12 @@ export function Sidebar({
         </div>
 
         <nav className="mt-4 flex-1 overflow-y-auto px-2" aria-label="Chat history">
-          {historyEnabled === false ? (
+          {guest && (
+            <p className="mb-3 px-2 text-xs leading-5 text-zinc-500">
+              Guest chats stay in this tab only and are gone when you close it. Sign in to keep them.
+            </p>
+          )}
+          {guest && conversations?.length === 0 ? null : historyEnabled === false ? (
             <p className="px-2 text-xs text-zinc-500">History is off on this server. Set DATABASE_URL to save chats.</p>
           ) : historyEnabled === null || conversations === null ? (
             <div className="space-y-2 px-2">
@@ -131,6 +144,15 @@ export function Sidebar({
         </nav>
 
         <div className="border-t border-zinc-200/70 px-3 py-2 dark:border-zinc-800">
+          {guest && onSignIn && (
+            <button
+              type="button"
+              onClick={onSignIn}
+              className="mb-1 w-full rounded-lg bg-primary px-3 py-2 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90"
+            >
+              Sign in or sign up
+            </button>
+          )}
           {user && (
             <div className="flex items-center gap-2 py-1">
               <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-indigo-500 to-violet-500 text-[11px] font-semibold tracking-wide text-white ring-2 ring-white/10">
@@ -145,7 +167,10 @@ export function Sidebar({
               </button>
             </div>
           )}
-          <LegalLinks className="px-1 pt-1" />
+          <div className="flex items-center justify-between gap-2 pt-1">
+            <LegalLinks className="px-1" />
+            <ThemeToggle />
+          </div>
         </div>
       </aside>
     </>

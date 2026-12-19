@@ -10,7 +10,7 @@ Schemata designs the system once, draws all 14 UML diagram types from that one d
 ![PlantUML](https://img.shields.io/badge/PlantUML-server-yellowgreen)
 ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
 ![LLM](https://img.shields.io/badge/LLM-OpenAI%20%7C%20Gemini-412991)
-![Tests](https://img.shields.io/badge/tests-254%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-267%20passing-brightgreen)
 
 ---
 

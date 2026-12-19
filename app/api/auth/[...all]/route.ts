@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getAuth } from "@/lib/auth/server";
 import { dbEnabled } from "@/lib/db/pool";
+import { trackEmailFailures } from "@/lib/email/failures";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -11,7 +12,16 @@ async function handler(req: Request): Promise<Response> {
     return NextResponse.json({ error: { code: "history_disabled", message: "Sign-in is off on this server (no database)." } }, { status: 404 });
   }
   try {
-    return await (await getAuth()).handler(req);
+    const auth = await getAuth();
+    const { result, emailFailed } = await trackEmailFailures(() => auth.handler(req));
+    // A code email that didn't go out: say so, instead of letting the page claim it was sent.
+    if (emailFailed) {
+      return NextResponse.json(
+        { code: "EMAIL_NOT_SENT", message: "We couldn't send the email. Try again in a minute." },
+        { status: 503 },
+      );
+    }
+    return result;
   } catch (err) {
     console.error("[auth]", (err as Error).message);
     return NextResponse.json({ error: { code: "auth_unavailable", message: "Sign-in is unavailable right now. Try again shortly." } }, { status: 503 });

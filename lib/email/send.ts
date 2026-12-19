@@ -1,5 +1,6 @@
 import { SESv2Client, SendEmailCommand } from "@aws-sdk/client-sesv2";
 import { config } from "@/lib/config";
+import { noteEmailFailure } from "./failures";
 
 export type Email = { to: string; subject: string; text: string; html: string };
 
@@ -17,6 +18,15 @@ export function emailConfigured(): boolean {
  * nowhere would lock people out.
  */
 export async function sendEmail(email: Email): Promise<void> {
+  try {
+    await deliver(email);
+  } catch (err) {
+    noteEmailFailure(); // so the sign-in page can say the email didn't go out
+    throw err;
+  }
+}
+
+async function deliver(email: Email): Promise<void> {
   if (!emailConfigured()) {
     if (process.env.NODE_ENV === "production") throw new Error("Email is not configured: set SES_REGION and EMAIL_FROM.");
     console.info(`[email] (not sent: SES not configured) to=${email.to} subject="${email.subject}"\n${email.text}`);

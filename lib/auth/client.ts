@@ -35,6 +35,8 @@ export function authErrorMessage(code: string | undefined, status?: number): str
       return "Your account there doesn't share an email address with us. Add a verified email to it, or sign up with email.";
     case "access_denied":
       return "Sign-in was cancelled.";
+    case "email_not_sent":
+      return "We couldn't send the email with your code. Try again in a minute.";
     default:
       return "Something went wrong. Please try again.";
   }

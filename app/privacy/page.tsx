@@ -104,6 +104,11 @@ export default function PrivacyPage() {
             Deleting a chat removes it from your history. We may keep a copy of deleted chats and their feedback to improve {LEGAL.product},
             unless you ask us to erase your data (see below).
           </li>
+          <li>
+            Deleting your account (Settings, then Delete account) erases it at once with all its chats, including deleted ones, designs,
+            feedback, share links and sign-in methods. Records of when designs were made and from which network address stay, without your
+            account, for rate limits.
+          </li>
           <li>Database backups are kept for up to 14 days and then deleted.</li>
           <li>Sign-in and password-reset codes expire within minutes and are stored only as hashes.</li>
         </List>
@@ -112,7 +117,7 @@ export default function PrivacyPage() {
       <Section title="Your choices and rights">
         <p>
           You can ask us to show you the personal data we hold about you, correct it, or erase your account and everything linked to it,
-          including deleted chats and feedback. You can also withdraw your consent to our use of your data at any time by asking us to erase it.
+          including deleted chats and feedback; you can erase your account yourself under Settings. You can also withdraw your consent to our use of your data at any time by asking us to erase it.
           Email <ContactLink /> from the address on your account and we will respond within 30 days. These rights include those under India&apos;s
           Digital Personal Data Protection Act, 2023.
         </p>

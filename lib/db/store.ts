@@ -67,17 +67,34 @@ export async function ownsConversation(userId: string, conversationId: string): 
   return rowCount === 1;
 }
 
-export async function listConversations(userId: string, limit = 50): Promise<ConversationSummary[]> {
+/**
+ * The user's chats, most recent first. `query` keeps only chats whose title, or any prompt sent in them, contains
+ * that text (case-insensitive).
+ */
+export async function listConversations(userId: string, limit = 50, query?: string): Promise<ConversationSummary[]> {
+  const q = query?.trim();
+  const params: unknown[] = [userId, limit];
+  let match = "";
+  if (q) {
+    params.push(`%${q.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`);
+    match = `AND (c.title ILIKE $3 OR EXISTS (SELECT 1 FROM versions p WHERE p.conversation_id = c.id AND p.prompt ILIKE $3))`;
+  }
   const { rows } = await (await db()).query<ConversationSummary>(
     `SELECT c.id, c.title, c.updated_at AS "updatedAt", count(v.id)::int AS versions
        FROM conversations c LEFT JOIN versions v ON v.conversation_id = c.id
-      WHERE c.user_id = $1 AND c.deleted_at IS NULL
+      WHERE c.user_id = $1 AND c.deleted_at IS NULL ${match}
       GROUP BY c.id
       ORDER BY c.updated_at DESC
       LIMIT $2`,
-    [userId, limit],
+    params,
   );
   return rows;
+}
+
+/** Deletes the user and everything that belongs to them (chats, versions, diagrams, share links, sign-ins). */
+export async function deleteUser(userId: string): Promise<boolean> {
+  const { rowCount } = await (await db()).query("DELETE FROM users WHERE id = $1", [userId]);
+  return rowCount === 1;
 }
 
 export async function deleteConversation(userId: string, conversationId: string): Promise<boolean> {

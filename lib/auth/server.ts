@@ -38,6 +38,12 @@ const DISABLED_PATHS = [
  * Tests may pass `overrides`: a stub `socialProviders`, and `rateLimit` to turn the limits on outside production.
  * The app never does.
  */
+/**
+ * Who just linked Google or GitHub in the current sign-in request, keyed by Better Auth's per-request context. Read
+ * by the user-update hook below, which runs later in the same request.
+ */
+const linkedInRequest = new WeakMap<object, string>();
+
 export function createAuth(pool: Pool, overrides?: { socialProviders?: BetterAuthOptions["socialProviders"]; rateLimit?: boolean }) {
   const appUrl = config.appUrl;
   return betterAuth({
@@ -81,7 +87,9 @@ export function createAuth(pool: Pool, overrides?: { socialProviders?: BetterAut
         updatedAt: "updated_at",
       },
       // Link only when the provider says the email is verified (no provider is trusted blindly).
-      accountLinking: { enabled: true },
+      // On linking, Better Auth copies the provider's name and picture onto the user; the hook below keeps the user's
+      // own name and keeps their picture if they already have one, so only a missing picture is filled in.
+      accountLinking: { enabled: true, updateUserInfoOnLink: true },
       // Google/GitHub access and refresh tokens are stored encrypted with SESSION_SECRET (nothing uses them yet).
       encryptOAuthTokens: true,
     },
@@ -89,8 +97,26 @@ export function createAuth(pool: Pool, overrides?: { socialProviders?: BetterAut
       // Google's id_token (a signed copy of the user's name and email) isn't covered by encryptOAuthTokens, and
       // nothing reads it after sign-in, so it isn't stored at all.
       account: {
-        create: { before: async (account) => ({ data: { ...account, idToken: null } }) },
+        create: {
+          before: async (account) => ({ data: { ...account, idToken: null } }),
+          after: async (account, ctx) => {
+            if (ctx && account.providerId !== "credential") linkedInRequest.set(ctx, account.userId);
+          },
+        },
         update: { before: async (account) => ("idToken" in account ? { data: { ...account, idToken: null } } : undefined) },
+      },
+      // A Google or GitHub account was just linked to an existing user: never change their name, and use the
+      // provider's picture only when they have none.
+      user: {
+        update: {
+          before: async (data, ctx) => {
+            const userId = ctx ? linkedInRequest.get(ctx) : undefined;
+            if (!userId) return;
+            const { rows } = await pool.query<{ name: string; image: string | null }>("SELECT name, image FROM users WHERE id = $1", [userId]);
+            if (!rows[0]) return;
+            return { data: { ...data, name: rows[0].name, image: rows[0].image ?? data.image ?? null } };
+          },
+        },
       },
     },
     verification: {

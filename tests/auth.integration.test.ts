@@ -46,7 +46,7 @@ vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
 });
 
 /** Google profiles the stub provider returns, by the id token the test "receives" from Google. */
-const googleProfiles: Record<string, { id: string; email: string; emailVerified: boolean; name: string }> = {};
+const googleProfiles: Record<string, { id: string; email: string; emailVerified: boolean; name: string; image?: string }> = {};
 
 /** The error code Better Auth gives for a failed call (thrown as an APIError). */
 async function errorCode(p: Promise<unknown>): Promise<string> {
@@ -123,8 +123,8 @@ describe.skipIf(!url)("sign-in (integration)", () => {
             const p = googleProfiles[tokens.idToken ?? ""];
             if (!p) return null;
             // Better Auth keys the Google account on the profile's "sub".
-            const data = { sub: p.id, email: p.email, email_verified: p.emailVerified, name: p.name } as unknown as GoogleProfile;
-            return { user: { email: p.email, emailVerified: p.emailVerified, name: p.name }, data };
+            const data = { sub: p.id, email: p.email, email_verified: p.emailVerified, name: p.name, picture: p.image } as unknown as GoogleProfile;
+            return { user: { email: p.email, emailVerified: p.emailVerified, name: p.name, image: p.image }, data };
           },
         },
       },
@@ -197,13 +197,26 @@ describe.skipIf(!url)("sign-in (integration)", () => {
   });
 
   it("links Google to an existing user with the same verified email, keeping their chats", async () => {
-    googleProfiles["g-old"] = { id: "google-old", email: "old@example.com", emailVerified: true, name: "Old User" };
+    googleProfiles["g-old"] = { id: "google-old", email: "old@example.com", emailVerified: true, name: "Old User", image: "https://img.test/old.png" };
     const res = await google("g-old");
     expect(await userIdOf(cookieOf(res.headers))).toBe(legacyId);
     expect(await accounts(legacyId)).toEqual(["google"]);
     expect((await store.listConversations(legacyId)).map((c) => c.id)).toEqual([legacyChat]);
+    // The user had no picture, so Google's is used; their name (set by the migration) is left alone.
+    expect((await pg.query("SELECT name, image FROM users WHERE id = $1", [legacyId])).rows[0]).toEqual({ name: "old", image: "https://img.test/old.png" });
     // The next Google sign-in reuses the link.
     expect(await googleUser("g-old")).toBe(legacyId);
+  });
+
+  it("keeps a user's own name and picture when Google is linked", async () => {
+    const id = (
+      await pg.query<{ id: string }>(
+        "INSERT INTO users (email, name, image, email_verified) VALUES ('pic@example.com', 'My Name', 'https://img.test/mine.png', true) RETURNING id",
+      )
+    ).rows[0].id;
+    googleProfiles["g-pic"] = { id: "google-pic", email: "pic@example.com", emailVerified: true, name: "Google Name", image: "https://img.test/google.png" };
+    expect(await googleUser("g-pic")).toBe(id);
+    expect((await pg.query("SELECT name, image FROM users WHERE id = $1", [id])).rows[0]).toEqual({ name: "My Name", image: "https://img.test/mine.png" });
   });
 
   it("stores Google tokens encrypted, and doesn't keep the id token", async () => {

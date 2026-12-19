@@ -170,6 +170,38 @@ describe.skipIf(!url)("database (integration)", () => {
     expect((await store.listConversations(owner.id)).map((c) => c.id)).not.toContain(id);
   });
 
+  it("searches a user's chats by title or by any prompt in them, case-insensitive", async () => {
+    const u = await store.upsertUser("searcher@example.com");
+    const other = await store.upsertUser("nosy@example.com");
+    const cab = await store.createConversation(u.id, "Cab booking");
+    const pay = await store.createConversation(u.id, "Payments");
+    await store.createVersion(pay, "Add UPI refunds to the flow", ["sequence"], "v3");
+    await store.createConversation(u.id, "100% uptime plan");
+    await store.createConversation(other.id, "Cab dispatch");
+    const ids = async (q: string) => (await store.listConversations(u.id, 50, q)).map((c) => c.id);
+    expect(await ids("CAB")).toEqual([cab]);
+    expect(await ids("upi refund")).toEqual([pay]);
+    expect(await ids("nothing like this")).toEqual([]);
+    // % and _ are matched literally.
+    expect(await ids("%")).toHaveLength(1);
+    expect(await ids("   ")).toHaveLength(3);
+  });
+
+  it("deletes a user with everything that belongs to them, and nobody else's", async () => {
+    const gone = await store.upsertUser("leaving@example.com");
+    const stays = await store.upsertUser("staying@example.com");
+    const chat = await store.createConversation(gone.id, "mine");
+    await store.createVersion(chat, "a prompt", ["component"], "v3");
+    const kept = await store.createConversation(stays.id, "theirs");
+    expect(await store.deleteUser(gone.id)).toBe(true);
+    const db = await pool.db();
+    expect((await db.query("SELECT 1 FROM users WHERE id = $1", [gone.id])).rowCount).toBe(0);
+    expect((await db.query("SELECT 1 FROM conversations WHERE user_id = $1", [gone.id])).rowCount).toBe(0);
+    expect((await db.query("SELECT 1 FROM versions WHERE conversation_id = $1", [chat])).rowCount).toBe(0);
+    expect((await store.listConversations(stays.id)).map((c) => c.id)).toEqual([kept]);
+    expect(await store.deleteUser(gone.id)).toBe(false);
+  });
+
   describe("usage limits", () => {
     const env = { ...process.env };
     const setLimits = (l: Record<string, string>) => Object.assign(process.env, l);
@@ -180,6 +212,17 @@ describe.skipIf(!url)("database (integration)", () => {
       }
     });
     const clear = async () => (await pool.db()).query("DELETE FROM generation_events");
+
+    it("reports how many designs a user has left today", async () => {
+      await clear();
+      setLimits({ RATE_USER_CONCURRENT: "3", RATE_USER_PER_10_MIN: "10", RATE_USER_PER_DAY: "30" });
+      const rl = await import("@/lib/db/rateLimit");
+      const u = await store.upsertUser("usage@example.com");
+      expect(await rl.userUsage(u.id)).toEqual({ limit: 30, used: 0, remaining: 30 });
+      await rl.startGeneration(u.id, "3.3.3.3", false);
+      await rl.startGeneration(u.id, "3.3.3.3", true); // the owner's API token doesn't count
+      expect(await rl.userUsage(u.id)).toEqual({ limit: 30, used: 1, remaining: 29 });
+    });
 
     it("allows one generation at a time per user", async () => {
       await clear();

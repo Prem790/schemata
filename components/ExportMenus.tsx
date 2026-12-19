@@ -2,6 +2,7 @@
 
 import { Check, ChevronDown, Copy, Download, Link2, Loader2, Share2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
 import { toDrawio } from "@/lib/export/drawio";
 import { toMermaid } from "@/lib/export/mermaid";
 import { slug } from "@/lib/export/slug";
@@ -180,6 +181,7 @@ function ShareDialog({ versionId, onClose }: { versionId: string; onClose: () =>
     if (!link) return;
     try {
       await navigator.clipboard.writeText(link);
+      toast.success("Link copied");
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
     } catch {}

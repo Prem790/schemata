@@ -62,7 +62,7 @@ export function Composer({
   const hint = types.length === 0 ? "Pick at least one diagram." : prompt.trim() && tooShort ? "Describe the system in a little more detail." : null;
 
   return (
-    <div className="shrink-0 px-4 pb-4 pt-2">
+    <div className="shrink-0 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 sm:px-4 sm:pb-4">
       <form
         className="mx-auto w-full max-w-4xl"
         onSubmit={(e) => {
@@ -81,9 +81,10 @@ export function Composer({
                 if (canSend) onSend();
               }
             }}
+            id="prompt"
             rows={1}
             placeholder={placeholder}
-            className="block w-full resize-none bg-transparent px-4 pt-3.5 text-sm leading-relaxed outline-none placeholder:text-zinc-400"
+            className="block w-full resize-none bg-transparent px-4 pt-3.5 text-base leading-relaxed sm:text-sm outline-none placeholder:text-zinc-400"
             aria-label="System description"
           />
 

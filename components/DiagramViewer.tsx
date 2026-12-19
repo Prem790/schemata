@@ -4,12 +4,21 @@ import { Download, ExternalLink, Maximize, Minus, Plus, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { download } from "./shared";
 
-/** Full-screen viewer: fit, zoom, 100%, drag or scroll to pan. Esc closes; + / - / 0 zoom. */
+/**
+ * Full-screen viewer: fit, zoom, 100%, drag or scroll to pan. Esc closes; + / - / 0 zoom. On touch screens, pinch to
+ * zoom and drag to pan; a trackpad pinch (Ctrl + wheel) zooms too. Double-click or double-tap switches between fit
+ * and 100%.
+ */
 export function DiagramViewer({ src, svg, name, title, onClose }: { src: string; svg: string; name: string; title: string; onClose: () => void }) {
   const [zoom, setZoom] = useState<number | "fit">("fit");
   const [natural, setNatural] = useState<{ w: number; h: number } | null>(null);
   const areaRef = useRef<HTMLDivElement>(null);
   const drag = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
+  // Fingers on the screen, for pinch zoom: where each is, and the spread and zoom when the pinch began.
+  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  const pinch = useRef<{ dist: number; zoom: number } | null>(null);
+  const lastTap = useRef({ at: 0, touch: false });
+  const toggleFit = () => setZoom((z) => (z === "fit" ? 1 : "fit"));
 
   const fitScale = () => {
     const area = areaRef.current;
@@ -17,7 +26,12 @@ export function DiagramViewer({ src, svg, name, title, onClose }: { src: string;
     return Math.min((area.clientWidth - 48) / natural.w, (area.clientHeight - 48) / natural.h, 1);
   };
   const current = zoom === "fit" ? fitScale() : zoom;
-  const step = (factor: number) => setZoom(Math.min(4, Math.max(0.1, current * factor)));
+  const clamp = (z: number) => Math.min(4, Math.max(0.1, z));
+  const step = (factor: number) => setZoom(clamp(current * factor));
+  const spread = () => {
+    const [a, b] = [...pointers.current.values()];
+    return Math.hypot(a.x - b.x, a.y - b.y) || 1;
+  };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -38,16 +52,48 @@ export function DiagramViewer({ src, svg, name, title, onClose }: { src: string;
   const onPointerDown = (e: React.PointerEvent) => {
     const el = areaRef.current;
     if (!el || e.button !== 0) return;
-    drag.current = { x: e.clientX, y: e.clientY, left: el.scrollLeft, top: el.scrollTop };
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     el.setPointerCapture(e.pointerId);
+    // Double-tap (touch): handled here, as touch screens don't reliably send dblclick.
+    const touch = e.pointerType === "touch";
+    if (touch && pointers.current.size === 1 && e.timeStamp - lastTap.current.at < 300) toggleFit();
+    lastTap.current = { at: e.timeStamp, touch };
+    if (pointers.current.size === 2) {
+      // Second finger down: pinch instead of pan.
+      drag.current = null;
+      pinch.current = { dist: spread(), zoom: current };
+    } else if (pointers.current.size === 1) {
+      drag.current = { x: e.clientX, y: e.clientY, left: el.scrollLeft, top: el.scrollTop };
+    }
   };
   const onPointerMove = (e: React.PointerEvent) => {
     const el = areaRef.current;
-    if (!el || !drag.current) return;
-    el.scrollLeft = drag.current.left - (e.clientX - drag.current.x);
-    el.scrollTop = drag.current.top - (e.clientY - drag.current.y);
+    if (!el || !pointers.current.has(e.pointerId)) return;
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pinch.current && pointers.current.size === 2) {
+      setZoom(clamp(pinch.current.zoom * (spread() / pinch.current.dist)));
+    } else if (drag.current) {
+      el.scrollLeft = drag.current.left - (e.clientX - drag.current.x);
+      el.scrollTop = drag.current.top - (e.clientY - drag.current.y);
+    }
   };
-  const onPointerUp = () => (drag.current = null);
+  const onPointerUp = (e: React.PointerEvent) => {
+    pointers.current.delete(e.pointerId);
+    if (pointers.current.size < 2) pinch.current = null;
+    drag.current = null;
+  };
+  // Trackpad pinch arrives as a wheel event with Ctrl held; plain scrolling still pans.
+  useEffect(() => {
+    const el = areaRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey) return;
+      e.preventDefault();
+      setZoom((z) => clamp((z === "fit" ? fitScale() : z) * Math.exp(-e.deltaY / 200)));
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  });
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-black/60 p-2 sm:p-4" role="dialog" aria-modal="true" aria-label={title} onClick={onClose}>
@@ -79,7 +125,8 @@ export function DiagramViewer({ src, svg, name, title, onClose }: { src: string;
         </header>
         <div
           ref={areaRef}
-          className="flex-1 cursor-grab overflow-auto bg-white p-6 active:cursor-grabbing"
+          className="flex-1 cursor-grab touch-none overflow-auto overscroll-contain bg-white p-3 active:cursor-grabbing sm:p-6"
+          onDoubleClick={() => !lastTap.current.touch && toggleFit()}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}

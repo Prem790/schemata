@@ -3,7 +3,6 @@
 import { PanelLeft } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { authClient } from "@/lib/auth/client";
 import type { ConversationSummary } from "@/lib/db/store";
 import { type GuestChatEntry, clearGuestChats, guestChatTitle, loadGuestChats, saveGuestChats } from "@/lib/guestChat";
 import { savePendingPrompt, takePendingPrompt } from "@/lib/pendingPrompt";
@@ -16,6 +15,8 @@ import { Composer } from "./Composer";
 import { EmptyState } from "./EmptyState";
 import { Sidebar } from "./Sidebar";
 import { SignInDialog } from "./SignInDialog";
+import { Button } from "./ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "./ui/dialog";
 import { useTurnstile } from "./Turnstile";
 import { UserMessage } from "./UserMessage";
 
@@ -120,8 +121,13 @@ export function ChatApp() {
   const refreshList = useCallback(async () => {
     try {
       const res = await fetch("/api/conversations");
-      if (res.ok) setConversations((await res.json()).conversations);
-    } catch {}
+      if (!res.ok) throw new Error(String(res.status));
+      setConversations((await res.json()).conversations);
+    } catch {
+      // Show an empty list rather than loading forever; the next save or reload tries again.
+      setConversations((c) => c ?? []);
+      toast.error("Couldn't load your chats. Reload the page to try again.", { id: "chats-load" });
+    }
   }, []);
 
   const { turns, running, loading, conversationId, send, stop, reset, load, restore, guestToken } = useChat({
@@ -139,6 +145,9 @@ export function ChatApp() {
   const [prompt, setPrompt] = useState("");
   const [types, setTypes] = useState<DiagramType[]>(["component", "sequence"]);
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  // Phones and small tablets: the sidebar is a drawer, closed until asked for.
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [toDelete, setToDelete] = useState<ConversationSummary | null>(null);
   const [health, setHealth] = useState<Health | null>(null);
   const threadRef = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
@@ -251,6 +260,14 @@ export function ChatApp() {
       } catch {}
       return !o;
     });
+  const showSidebar = () => (window.innerWidth < 768 ? setDrawerOpen(true) : toggleSidebar());
+  // The drawer is for small screens only: close it if the window grows past that.
+  useEffect(() => {
+    const wide = window.matchMedia("(min-width: 768px)");
+    const onChange = () => wide.matches && setDrawerOpen(false);
+    wide.addEventListener("change", onChange);
+    return () => wide.removeEventListener("change", onChange);
+  }, []);
 
   // Follow new content while generating, unless the user has scrolled up to read.
   useEffect(() => {
@@ -307,24 +324,38 @@ export function ChatApp() {
     setNotFound(false);
     stickToBottom.current = true;
   };
+  /** Deletes a chat once confirmed in the dialog. */
   const remove = async (id: string) => {
-    if (!window.confirm("Delete this chat?")) return;
     if (guest) {
       setGuestChats((prev) => prev.filter((c) => c.id !== id));
       if (id === guestActiveRef.current) newChat();
+      toast.success("Chat deleted");
       return;
     }
-    const res = await fetch(`/api/conversations/${id}`, { method: "DELETE" });
-    if (res.ok) {
-      if (id === conversationId) newChat();
-      refreshList();
-    }
+    const res = await fetch(`/api/conversations/${id}`, { method: "DELETE" }).catch(() => null);
+    if (!res?.ok) return void toast.error("Couldn't delete the chat. Try again.");
+    if (id === conversationId) newChat();
+    refreshList();
+    toast.success("Chat deleted");
   };
-  const signOut = async () => {
-    setBusy("Signing you out…");
-    await authClient.signOut().catch(() => {});
-    window.location.assign("/");
-  };
+  // The account menu signs out and goes home; meanwhile the page shows why it's waiting.
+  const signOut = () => setBusy("Signing you out…");
+
+  // Ctrl+K (Cmd+K on a Mac): new chat, from anywhere in the app.
+  const newChatRef = useRef(newChat);
+  newChatRef.current = newChat;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        newChatRef.current();
+        setDrawerOpen(false);
+        document.querySelector<HTMLTextAreaElement>("#prompt")?.focus();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   const activeTitle = guest ? undefined : conversations?.find((c) => c.id === conversationId)?.title;
   // Guests' chats, shaped like saved ones for the sidebar.
@@ -347,13 +378,15 @@ export function ChatApp() {
       <Sidebar
         open={sidebarOpen}
         onClose={toggleSidebar}
+        drawerOpen={drawerOpen}
+        onDrawerChange={setDrawerOpen}
         onNewChat={newChat}
         user={session?.user ?? null}
         historyEnabled={session ? session.historyEnabled : null}
         conversations={guest ? guestList : conversations}
         activeId={guest ? guestActive : conversationId}
         onSelect={guest ? openGuestChat : open}
-        onDelete={remove}
+        onDelete={setToDelete}
         onSignOut={signOut}
         guest={guest}
         onSignIn={() => setSignIn("save")}
@@ -361,11 +394,9 @@ export function ChatApp() {
 
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex h-12 shrink-0 items-center gap-2 border-b border-zinc-200/70 px-3 dark:border-zinc-800">
-          {!sidebarOpen && (
-            <button onClick={toggleSidebar} className="icon-btn" title="Open sidebar" aria-label="Open sidebar">
-              <PanelLeft size={18} />
-            </button>
-          )}
+          <button onClick={showSidebar} className={`icon-btn ${sidebarOpen ? "md:hidden" : ""}`} title="Open sidebar" aria-label="Open sidebar">
+            <PanelLeft size={18} />
+          </button>
           <h1 className="truncate text-sm font-medium">{title}</h1>
         </header>
 
@@ -416,6 +447,32 @@ export function ChatApp() {
           placeholder={turns.length ? "Describe a change to this design, e.g. “add email alerts for high-impact gaps”…" : undefined}
         />
       </div>
+
+      <Dialog open={toDelete !== null} onOpenChange={(o) => !o && setToDelete(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete this chat?</DialogTitle>
+            <DialogDescription>
+              “{toDelete?.title}” and its diagrams will be deleted{guest ? "" : ", and any share links to it will stop working"}. This can't be undone.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setToDelete(null)}>
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              autoFocus
+              onClick={() => {
+                if (toDelete) remove(toDelete.id);
+                setToDelete(null);
+              }}
+            >
+              Delete
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <SignInDialog
         reason={signIn}

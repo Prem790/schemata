@@ -1,6 +1,7 @@
 "use client";
 
 import { AlertTriangle, Check, Code2, Copy, Image as ImageIcon, Info, Maximize2 } from "lucide-react";
+import { toast } from "sonner";
 import { useEffect, useState } from "react";
 import type { CardState } from "@/lib/useGenerationStream";
 import { DIAGRAM_LABELS, HOW_TO_READ } from "@/lib/uml/types";
@@ -62,6 +63,7 @@ export function DiagramCard({
     if (!r?.plantuml) return;
     try {
       await navigator.clipboard.writeText(r.plantuml);
+      toast.success("PlantUML copied");
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
     } catch {}
@@ -115,7 +117,7 @@ export function DiagramCard({
       <div className="bg-white">
         {svgUrl && !showCode && (
           <button type="button" onClick={() => setViewing(true)} className="flex w-full cursor-zoom-in justify-center overflow-hidden p-4" title="Click to open full size">
-            <img src={svgUrl} alt={`${label} diagram`} className="max-h-[560px] max-w-full object-contain" />
+            <img src={svgUrl} alt={`${label} diagram`} className="max-h-[560px] max-w-full object-contain animate-in fade-in-0 duration-300" />
           </button>
         )}
         {codeVisible && r?.plantuml && <pre className="max-h-[560px] overflow-auto p-4 font-mono text-xs leading-relaxed text-zinc-800">{r.plantuml}</pre>}

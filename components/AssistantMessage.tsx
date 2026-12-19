@@ -1,12 +1,15 @@
 "use client";
 
-import { Check, ChevronRight, CircleX, Clock, Loader2, MessageCircle, Sparkles } from "lucide-react";
+import { Check, ChevronRight, CircleX, Clock, MessageCircle, Sparkles } from "lucide-react";
+import * as m from "motion/react-m";
 import { useEffect, useState } from "react";
 import type { CardState, Turn } from "@/lib/useGenerationStream";
+import { progressStep } from "@/lib/progress";
 import { DIAGRAM_LABELS } from "@/lib/uml/types";
 import type { Breakdown } from "@/lib/generation/timing";
 import { AnswerText } from "./AnswerText";
 import { DiagramCard } from "./DiagramCard";
+import { ProgressSteps } from "./ProgressSteps";
 import { VersionActions } from "./ExportMenus";
 import { DESIGN_PHRASES, FOLLOW_UP_OPENER, PhaseIcon, fmtSeconds, useRotatingPhrase } from "./shared";
 
@@ -65,18 +68,22 @@ export function AssistantMessage({ turn }: { turn: Turn }) {
         </p>
       ))}
 
-      {s.cards.length > 0 && <StatusLine cards={s.cards} running={s.running} updating={s.relation === "update"} />}
+      {s.running && s.spec && s.cards.length > 0 && <ProgressSteps step={progressStep(s)} />}
+
+      {/* While the design is being made the steps above show progress; the per-diagram line starts with drawing. */}
+      {s.cards.length > 0 && (s.spec || !s.running) && <StatusLine cards={s.cards} running={s.running} updating={s.relation === "update"} />}
 
       {s.cards
         .filter((c) => c.phase !== "waiting" || s.spec)
         .map((c) => (
-          <DiagramCard
-            key={c.id}
-            card={{ ...c, planned: s.plan.find((p) => p.type === c.type)?.mode }}
-            canRate={!!turn.versionNo}
-            designOpen={statusOf(s)?.label === "design has open problems"}
-            title={s.spec?.title}
-          />
+          <m.div key={c.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25, ease: "easeOut" }}>
+            <DiagramCard
+              card={{ ...c, planned: s.plan.find((p) => p.type === c.type)?.mode }}
+              canRate={!!turn.versionNo}
+              designOpen={statusOf(s)?.label === "design has open problems"}
+              title={s.spec?.title}
+            />
+          </m.div>
         ))}
 
       {/* Once a saved design is finished: download it whole, or share a read-only link. */}
@@ -103,11 +110,7 @@ function SpecBlock({ turn, elapsed }: { turn: Turn; elapsed: number }) {
   if (!s.spec) {
     if (!s.running) return null;
     return (
-      <div className="flex items-center gap-2 text-sm text-zinc-500">
-        <Loader2 size={15} className="animate-spin" />
-        <span>{s.stage ?? phrase}</span>
-        <span className="tabular-nums text-zinc-400">{fmtSeconds(elapsed)}</span>
-      </div>
+      <ProgressSteps step={progressStep(s)} detail={s.stage ?? phrase} elapsed={fmtSeconds(elapsed)} />
     );
   }
 

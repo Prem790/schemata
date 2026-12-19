@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { LegalLinks } from "@/components/LegalPage";
-import { Logo, LogoMark, initials } from "@/components/Logo";
+import { Logo, LogoMark } from "@/components/Logo";
 import { ThemeToggle } from "@/components/theme";
 import { Button } from "@/components/ui/button";
 import { LEGAL } from "@/lib/legal";
@@ -8,6 +8,7 @@ import type { SessionUser } from "@/lib/session";
 import { DIAGRAM_GROUPS, DIAGRAM_LABELS } from "@/lib/uml/types";
 import { DemoLazy } from "./DemoLazy";
 import { DiagramThumb } from "./DiagramThumb";
+import { HeaderAccount } from "./HeaderAccount";
 import { LandingPrompt } from "./LandingPrompt";
 
 /*
@@ -76,18 +77,7 @@ export function Landing({ account, accounts, maxTypes }: { account: SessionUser 
         <nav className="flex items-center gap-2" aria-label="Account">
           {signedIn ? (
             <>
-              <span
-                className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-full bg-gradient-to-br from-indigo-500 to-violet-500 text-[11px] font-semibold text-white"
-                title={account.email}
-                aria-label={`Signed in as ${account.name || account.email}`}
-              >
-                {account.image ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={account.image} alt="" className="h-full w-full object-cover" referrerPolicy="no-referrer" />
-                ) : (
-                  initials(account.name || account.email)
-                )}
-              </span>
+              <HeaderAccount user={account} />
               <Button asChild size="sm">
                 <Link href="/chat">Go to chats</Link>
               </Button>
@@ -161,7 +151,7 @@ export function Landing({ account, accounts, maxTypes }: { account: SessionUser 
                   </span>
                   {/* Connector to the next step, like an edge between two nodes. */}
                   {i < STEPS.length - 1 && (
-                    <span aria-hidden className="absolute top-[18px] left-12 hidden h-0.5 w-[calc(100%-1rem)] bg-primary/30 md:block" />
+                    <span aria-hidden className="absolute top-4.5 left-12 hidden h-0.5 w-[calc(100%-1rem)] bg-primary/30 md:block" />
                   )}
                   <h3 className="mt-4 font-semibold">{s.title}</h3>
                   <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{s.body}</p>

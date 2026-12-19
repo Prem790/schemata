@@ -189,6 +189,19 @@ export async function guestUsage(guestId: string | null, ip: string): Promise<Gu
   }
 }
 
+export type UserUsage = { limit: number; used: number; remaining: number };
+
+/** Designs a signed-in user has started in the last 24 hours, against their daily limit (0: no limit). */
+export async function userUsage(userId: string): Promise<UserUsage> {
+  const limit = config.rateLimits.userPerDay;
+  const { rows } = await (await db()).query<{ n: number }>(
+    "SELECT count(*)::int AS n FROM generation_events WHERE user_id = $1 AND NOT via_api_key AND started_at > now() - interval '24 hours'",
+    [userId],
+  );
+  const used = rows[0].n;
+  return { limit, used, remaining: limit > 0 ? Math.max(0, limit - used) : 0 };
+}
+
 export async function finishGeneration(eventId: string): Promise<void> {
   await (await db()).query("UPDATE generation_events SET finished_at = now() WHERE id = $1", [eventId]);
 }

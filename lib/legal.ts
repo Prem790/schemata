@@ -8,5 +8,5 @@ export const LEGAL = {
   operator: "Prem Jadwani",
   /** An inbox that is actually read: questions, data requests and deletion requests go here. */
   contactEmail: "jadwaniprem12@gmail.com",
-  updated: "19 December 2026",
+  updated: "20 December 2026",
 } as const;

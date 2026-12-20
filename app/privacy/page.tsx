@@ -32,6 +32,15 @@ export default function PrivacyPage() {
             and standard server logs.
           </li>
           <li>
+            <strong>Error reports:</strong> when something breaks in the app or on our server, a technical report of the error (what failed,
+            the page, and your browser and device type). We turn off the collection of IP addresses and cookies for these reports.
+          </li>
+          <li>
+            <strong>Product analytics:</strong> which pages are visited and which features are used (for example that a design was made, an
+            export downloaded or a share link created), with your browser type and rough location. It is linked to your account ID when you
+            are signed in, never to your email, and never includes your prompts or diagrams.
+          </li>
+          <li>
             <strong>If you use {LEGAL.product} without an account (guest mode):</strong> we do not store your prompts or diagrams. Your chat
             stays in your browser tab and is gone when you close it, unless you sign in and choose to save it. To count your free designs we
             record a random guest ID (kept in a cookie), your IP address and the time of each generation.
@@ -45,6 +54,7 @@ export default function PrivacyPage() {
           <li>To generate designs and diagrams from your prompts.</li>
           <li>To send you service emails, such as sign-up verification and password-reset codes. We do not send marketing email.</li>
           <li>To enforce usage limits, keep the service secure and fix problems.</li>
+          <li>To understand which features are used and where people get stuck, so we can improve {LEGAL.product}.</li>
           <li>
             To evaluate and improve {LEGAL.product}: diagrams you rate, with their prompts and feedback, may be used to measure quality and to
             train or tune the models that power {LEGAL.product}.
@@ -73,9 +83,16 @@ export default function PrivacyPage() {
             real browser and not an automated script. It sees technical details of your browser and your IP address for this check only,
             and does not use them for advertising.
           </li>
+          <li>
+            <strong>Sentry (EU region):</strong> receives the error reports described above, to help us find and fix problems.
+          </li>
+          <li>
+            <strong>PostHog (US region):</strong> receives the product analytics described above. It does not set cookies or store anything
+            in your browser for us.
+          </li>
         </List>
         <p>
-          This means your data is stored and processed outside India, including in Australia and the United States. We may also disclose data
+          This means your data is stored and processed outside India, including in Australia, the European Union and the United States. We may also disclose data
           if the law requires it.
         </p>
       </Section>
@@ -92,8 +109,8 @@ export default function PrivacyPage() {
       <Section title="Cookies">
         <p>
           We use two essential cookies: one keeps you signed in, and one holds a random guest ID so free designs without an account can be
-          counted (it lasts 30 days and contains nothing about you). We do not use advertising or tracking cookies. If we add analytics
-          later, we will update this policy first.
+          counted (it lasts 30 days and contains nothing about you). We do not use advertising or tracking cookies. Our analytics
+          (PostHog) runs without cookies and stores nothing in your browser.
         </p>
       </Section>
 

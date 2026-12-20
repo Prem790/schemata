@@ -10,7 +10,7 @@ Schemata designs the system once, draws all 14 UML diagram types from that one d
 ![PlantUML](https://img.shields.io/badge/PlantUML-server-yellowgreen)
 ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
 ![LLM](https://img.shields.io/badge/LLM-OpenAI%20%7C%20Gemini-412991)
-![Tests](https://img.shields.io/badge/tests-267%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-279%20passing-brightgreen)
 
 ---
 
@@ -116,6 +116,10 @@ Only the first block is needed to start. Never commit `.env`.
 | `OPENAI_MODEL` | Optional | Default `gpt-5.4-mini` |
 | `GEMINI_API_KEY` | If `gemini` | Create one at [aistudio.google.com/apikey](https://aistudio.google.com/apikey) |
 | `GEMINI_MODEL` / `GEMINI_FALLBACK_MODEL` | Optional | Main model and a backup used when the main one is overloaded |
+| `LLM_PRICES` | Recommended | Model prices for cost tracking, USD per million input/output tokens, e.g. `gpt-5.4-mini=0.25/2.00`. Each generation's model calls, tokens, time and cost are stored in `llm_calls` and `generation_events` |
+| `SENTRY_DSN`, `SENTRY_ORG`, `SENTRY_PROJECT`, `SENTRY_AUTH_TOKEN` | Optional | Error tracking (Sentry). The DSN turns it on; the other three upload source maps at build time. Rebuild after changing |
+| `POSTHOG_KEY`, `POSTHOG_HOST` | Optional | Product analytics (PostHog, cookieless). Rebuild after changing |
+| `ADMIN_EMAILS`, `ADMIN_TIME_ZONE` | Optional | Who can open `/admin` (usage, errors and model spend per day), and the time zone its days use (default `Asia/Kolkata`) |
 | `PLANTUML_URL` | Preset | `http://localhost:8080` (the Docker container above) |
 | `DATABASE_URL` | Preset | `postgres://uml:uml@localhost:5433/uml_chat` (the Docker container above). Remove it to run without saving (no sign-in, no history) |
 | `SESSION_SECRET` | Production | Signs and encrypts sign-in cookies and state. 32+ random characters: `openssl rand -hex 24` |

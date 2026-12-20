@@ -1,6 +1,7 @@
 import { betterAuth, type BetterAuthOptions } from "better-auth";
 import { emailOTP, haveIBeenPwned } from "better-auth/plugins";
 import type { Pool } from "pg";
+import { captureServer } from "@/lib/analytics/server";
 import { config } from "@/lib/config";
 import { db, dbEnabled } from "@/lib/db/pool";
 import { sendEmail } from "@/lib/email/send";
@@ -108,6 +109,14 @@ export function createAuth(pool: Pool, overrides?: { socialProviders?: BetterAut
       // A Google or GitHub account was just linked to an existing user: never change their name, and use the
       // provider's picture only when they have none.
       user: {
+        // Product analytics: a new account, and how it was made (email, google or github).
+        create: {
+          after: async (user, ctx) => {
+            const path = ctx?.path ?? "";
+            const provider = (ctx?.params as { id?: string } | undefined)?.id;
+            captureServer("user_signed_up", user.id, { method: path.includes("callback") ? (provider ?? "social") : "email" });
+          },
+        },
         update: {
           before: async (data, ctx) => {
             const userId = ctx ? linkedInRequest.get(ctx) : undefined;

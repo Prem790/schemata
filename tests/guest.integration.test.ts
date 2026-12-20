@@ -46,7 +46,7 @@ describe.skipIf(!url)("guest mode (integration)", () => {
     await admin.end();
     const reset = new Pool({ connectionString: guestUrl.toString() });
     await reset.query(
-      "DROP TABLE IF EXISTS share_links, auth_verifications, auth_accounts, auth_sessions, generation_events, feedback, diagrams, versions, conversations, users, schema_migrations CASCADE",
+      "DROP TABLE IF EXISTS llm_calls, share_links, auth_verifications, auth_accounts, auth_sessions, generation_events, feedback, diagrams, versions, conversations, users, schema_migrations CASCADE",
     );
     await reset.end();
     process.env.DATABASE_URL = guestUrl.toString();
@@ -54,6 +54,7 @@ describe.skipIf(!url)("guest mode (integration)", () => {
     process.env.TURNSTILE_SECRET_KEY = "1x0000000000000000000000000000000AA";
     process.env.RATE_GUEST_PER_DAY = "3";
     process.env.RATE_GUEST_IP_PER_DAY = "10";
+    process.env.LLM_PRICES = "mock-model=1/2";
     vi.stubGlobal("fetch", async (input: string | URL | Request) => {
       if (String(input).includes("challenges.cloudflare.com")) {
         turnstileCalls++;
@@ -92,6 +93,17 @@ describe.skipIf(!url)("guest mode (integration)", () => {
     // Nothing about the chat is saved for a guest.
     const { rows } = await (await pool.db()).query("SELECT count(*)::int AS n FROM conversations");
     expect(rows[0].n).toBe(0);
+    // Its cost is still tracked: the run, and each model call, against the guest.
+    const run = await (await pool.db()).query(
+      `SELECT e.status, e.llm_calls, e.cost_usd, e.total_ms, (SELECT count(*)::int FROM llm_calls c WHERE c.event_id = e.id) AS rows
+         FROM generation_events e WHERE e.guest_id IS NOT NULL AND e.ip = '203.0.113.1'`,
+    );
+    expect(run.rows).toHaveLength(1);
+    expect(run.rows[0]).toMatchObject({ status: "completed" });
+    expect(run.rows[0].llm_calls).toBeGreaterThan(0);
+    expect(run.rows[0].rows).toBe(run.rows[0].llm_calls);
+    expect(run.rows[0].cost_usd).not.toBeNull();
+    expect(run.rows[0].total_ms).toBeGreaterThanOrEqual(0);
   }, 30_000);
 
   it("streams the chat token to a guest just before the final event", async () => {

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { captureServer } from "@/lib/analytics/server";
 import { dbEnabled } from "@/lib/db/pool";
 import * as store from "@/lib/db/store";
 import { currentUser } from "@/lib/session";
@@ -36,6 +37,7 @@ export async function DELETE(req: Request) {
     return NextResponse.json({ error: { code: "db_unavailable", message: "Couldn't delete the account. Try again in a minute." } }, { status: 503 });
   }
 
+  captureServer("account_deleted", user.id);
   const res = NextResponse.json({ deleted: true });
   for (const name of COOKIES) {
     res.cookies.set(name, "", { path: "/", maxAge: 0 });

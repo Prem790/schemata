@@ -7,6 +7,7 @@ import { toDrawio } from "@/lib/export/drawio";
 import { toMermaid } from "@/lib/export/mermaid";
 import { slug } from "@/lib/export/slug";
 import type { DiagramType } from "@/lib/uml/types";
+import { track } from "@/lib/analytics/client";
 import { download } from "./shared";
 
 type Item = { label: string; hint: string; href?: string; onSelect?: () => void };
@@ -63,7 +64,16 @@ function Menu({ items, label, title, compact = false }: { items: Item[]; label: 
         <div role="menu" style={at} className="fixed z-40 min-w-56 rounded-lg border border-zinc-200 bg-white p-1 shadow-lg dark:border-zinc-700 dark:bg-zinc-900">
           {items.map((it) =>
             it.href ? (
-              <a key={it.label} role="menuitem" href={it.href} className={row} onClick={() => setOpen(false)}>
+              <a
+                key={it.label}
+                role="menuitem"
+                href={it.href}
+                className={row}
+                onClick={() => {
+                  track("export_downloaded", { format: it.hint });
+                  setOpen(false);
+                }}
+              >
                 <span>{it.label}</span>
                 <span className="text-xs text-zinc-400">{it.hint}</span>
               </a>
@@ -74,6 +84,7 @@ function Menu({ items, label, title, compact = false }: { items: Item[]; label: 
                 className={row}
                 onClick={() => {
                   it.onSelect?.();
+                  track("export_downloaded", { format: it.hint });
                   setOpen(false);
                 }}
               >

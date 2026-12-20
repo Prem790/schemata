@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { dbEnabled } from "@/lib/db/pool";
+import { captureServer } from "@/lib/analytics/server";
 import { importGuestChat } from "@/lib/db/guestImport";
 import { readGuestId } from "@/lib/guest/cookie";
 import { MAX_STATE_CHARS, decodeGuestState } from "@/lib/guest/state";
@@ -40,6 +41,7 @@ export async function POST(req: Request) {
   try {
     const conversationId = await importGuestChat(userId, state);
     if (!conversationId) return error(400, "empty_guest_state", "There is nothing in this chat to save.");
+    captureServer("guest_chat_saved", userId, { versions: state.versions.length });
     return NextResponse.json({ conversation_id: conversationId });
   } catch (err) {
     console.error("[guest] import failed:", (err as Error).message);

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { config } from "@/lib/config";
 import { dbEnabled } from "@/lib/db/pool";
+import { captureServer } from "@/lib/analytics/server";
 import { createShareLink, getShareLink, revokeShareLink } from "@/lib/db/exports";
 import { fail } from "@/lib/export/http";
 import { currentUserId } from "@/lib/session";
@@ -34,6 +35,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   if (o instanceof Response) return o;
   const link = await createShareLink(o.userId, o.id);
   if (!link) return fail(404, "not_found", "Design not found.");
+  captureServer("share_link_created", o.userId);
   return NextResponse.json({ link: { url: url(link.token), createdAt: link.createdAt } });
 }
 

@@ -1,4 +1,6 @@
+import * as Sentry from "@sentry/nextjs";
 import { NextResponse } from "next/server";
+import { captureServer } from "@/lib/analytics/server";
 import { config } from "@/lib/config";
 import { dbEnabled } from "@/lib/db/pool";
 import * as store from "@/lib/db/store";
@@ -7,6 +9,7 @@ import {
   runGeneration,
 } from "@/lib/generation/orchestrator";
 import { createRecorder } from "@/lib/generation/recorder";
+import { type RunStatus, recordRun } from "@/lib/db/usageLog";
 import { type ParentContext, appendChange } from "@/lib/generation/update";
 import { guestCookieHeader, guestIdentity } from "@/lib/guest/cookie";
 import {
@@ -24,13 +27,13 @@ import { getProvider } from "@/lib/llm/provider";
 import { GenerateRequest } from "@/lib/schemas";
 import {
   type LimitResult,
-  finishGeneration,
   guestUsage,
   startGeneration,
   startGuestGeneration,
 } from "@/lib/db/rateLimit";
 import { clientIp, currentUserId, hasApiToken } from "@/lib/session";
 import { renderPlantUml } from "@/lib/uml/render";
+import { type LlmCall, recordCalls, summarize } from "@/lib/usage/cost";
 import {
   DIAGRAM_TYPES,
   type DiagramType,
@@ -303,13 +306,27 @@ async function prepareGuest(
   };
 }
 
-/** Marks the rate-limit event finished (best effort: a stuck event stops counting as "in progress" after 10 minutes). */
-async function finish(eventId?: string) {
-  if (eventId)
-    await finishGeneration(eventId).catch((e) =>
-      console.error("[generate] could not close event:", (e as Error).message),
-    );
+/**
+ * Closes the rate-limit event with how the run ended, its time and its model calls and cost (best effort: a stuck
+ * event stops counting as "in progress" after 10 minutes).
+ */
+async function finish(eventId: string | undefined, status: RunStatus, startedAt: number, calls: LlmCall[], who: Who) {
+  const totalMs = Date.now() - startedAt;
+  if (eventId) await recordRun(eventId, { status, totalMs, calls });
+  const usage = summarize(calls);
+  captureServer("design_generated", who.distinctId, {
+    status,
+    kind: who.kind,
+    diagram_types: who.diagramTypes,
+    follow_up: who.followUp,
+    seconds: Math.round(totalMs / 100) / 10,
+    llm_calls: usage.llmCalls,
+    cost_usd: usage.costUsd,
+  });
 }
+
+/** Who a generation was for, for product analytics (an account id or a random guest id, never an email). */
+type Who = { distinctId: string; kind: "user" | "guest" | "api"; diagramTypes: number; followUp: boolean };
 
 /** The guest's chat including this message, as a signed token, and how many free designs are left today. */
 async function guestResult(req: Request, guest: GuestRun) {
@@ -389,6 +406,16 @@ export async function POST(req: Request) {
     return res;
   };
 
+  // Every model call of this request is recorded and priced, for cost tracking (lib/db/usageLog.ts).
+  const usage = recordCalls(llm, config.llmPrices);
+  const startedAt = Date.now();
+  const who: Who = {
+    distinctId: guestId ? `guest:${guestId.id}` : (userId ?? "api"),
+    kind: guestId ? "guest" : userId ? "user" : "api",
+    diagramTypes: normalized.types.length,
+    followUp: !!(body.conversation_id || body.guest_state),
+  };
+
   const save = guestId
     ? await prepareGuest(req, body, normalized.types, guestId)
     : await prepareSave(req, body, normalized.types, userId);
@@ -408,7 +435,7 @@ export async function POST(req: Request) {
         prompt,
         normalized.types,
         {
-          llm,
+          llm: usage.llm,
           render: renderPlantUml,
           emit: (e) => {
             events.push(e);
@@ -420,7 +447,7 @@ export async function POST(req: Request) {
         { feedbackHints: save.feedbackHints },
       );
     } finally {
-      await finish(save.eventId);
+      await finish(save.eventId, result?.status ?? "failed", startedAt, usage.calls, who);
     }
     await recorder?.flush();
     const guestOut = guest ? await guestResult(req, guest) : null;
@@ -494,7 +521,7 @@ export async function POST(req: Request) {
           prompt,
           normalized.types,
           {
-            llm,
+            llm: usage.llm,
             render: renderPlantUml,
             emit: (e) => {
               if (e.event === "done") doneEvent = e;
@@ -505,9 +532,11 @@ export async function POST(req: Request) {
           { feedbackHints: save.feedbackHints },
         );
       } catch (err) {
+        Sentry.captureException(err);
         emit({ event: "error", data: { message: (err as Error).message } });
       } finally {
-        await finish(save.eventId);
+        const ended = doneEvent as GenerationEvent | null;
+        await finish(save.eventId, ended?.event === "done" ? ended.data.status : "failed", startedAt, usage.calls, who);
         if (recorder && !(await recorder.flush())) {
           send({
             event: "notice",

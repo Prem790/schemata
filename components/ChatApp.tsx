@@ -3,6 +3,7 @@
 import { PanelLeft } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { identify } from "@/lib/analytics/client";
 import type { ConversationSummary } from "@/lib/db/store";
 import { type GuestChatEntry, clearGuestChats, guestChatTitle, loadGuestChats, saveGuestChats } from "@/lib/guestChat";
 import { savePendingPrompt, takePendingPrompt } from "@/lib/pendingPrompt";
@@ -166,6 +167,7 @@ export function ChatApp() {
 
   useEffect(() => {
     if (!session?.user) return;
+    identify(session.user.id);
     refreshList();
     let cancelled = false;
     (async () => {

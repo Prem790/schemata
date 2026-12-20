@@ -3,6 +3,7 @@
 import { ChevronsUpDown, Gauge, LogOut, MessageSquare, Monitor, Moon, Settings, Sun } from "lucide-react";
 import { useState } from "react";
 import type { SessionUser } from "@/lib/session";
+import { resetAnalytics } from "@/lib/analytics/client";
 import { THEME_PREFERENCES, type ThemePreference } from "@/lib/theme";
 import { Avatar } from "./Avatar";
 import { useTheme } from "./theme";
@@ -58,6 +59,7 @@ export function AccountMenu({
     // Loaded on click, so the sign-in library isn't part of the home page's first download.
     const { authClient } = await import("@/lib/auth/client");
     await authClient.signOut().catch(() => {});
+    resetAnalytics();
     window.location.assign("/");
   };
 

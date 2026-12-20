@@ -6,6 +6,9 @@ RUN npm ci
 
 FROM node:22-alpine AS build
 WORKDIR /app
+# Build-time settings for error tracking and analytics (passed by docker-compose.prod.yml from .env.production).
+# They exist only in this build stage: the final image below doesn't contain them.
+ARG SENTRY_DSN="" SENTRY_ORG="" SENTRY_PROJECT="" SENTRY_AUTH_TOKEN="" POSTHOG_KEY="" POSTHOG_HOST=""
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 RUN npm run build

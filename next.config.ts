@@ -1,8 +1,16 @@
+import { withSentryConfig } from "@sentry/nextjs/config";
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   // Standalone output keeps the Docker image small.
   output: "standalone",
+  // Browser-side keys, read at build time: the Sentry DSN and the PostHog project key are public by design.
+  // Empty means that feature is off in the browser.
+  env: {
+    NEXT_PUBLIC_SENTRY_DSN: process.env.SENTRY_DSN ?? "",
+    NEXT_PUBLIC_POSTHOG_KEY: process.env.POSTHOG_KEY ?? "",
+    NEXT_PUBLIC_POSTHOG_HOST: process.env.POSTHOG_HOST ?? "",
+  },
   // Put page titles and descriptions in <head> for every visitor (not streamed in later), so link previews and
   // search engines always see them. Our metadata is static, so this costs nothing.
   htmlLimitedBots: /.*/,
@@ -12,4 +20,22 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default nextConfig;
+// Sentry: with SENTRY_AUTH_TOKEN (and SENTRY_ORG / SENTRY_PROJECT) set at build time, source maps are uploaded so error
+// stack traces show the original code, then deleted from the build so they are never served. Without the token the
+// build is unchanged and nothing is uploaded.
+export default withSentryConfig(nextConfig, {
+  org: process.env.SENTRY_ORG,
+  project: process.env.SENTRY_PROJECT,
+  authToken: process.env.SENTRY_AUTH_TOKEN,
+  silent: !process.env.CI,
+  telemetry: false,
+  widenClientFileUpload: true,
+  sourcemaps: { disable: !process.env.SENTRY_AUTH_TOKEN },
+  bundleSizeOptimizations: {
+    excludeDebugStatements: true,
+    excludeTracing: true,
+    excludeReplayIframe: true,
+    excludeReplayShadowDom: true,
+    excludeReplayWorker: true,
+  },
+});

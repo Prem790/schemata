@@ -16,7 +16,17 @@ services:
       - app
 
   app:
-    build: .
+    build:
+      context: .
+      # Error tracking (Sentry) and analytics (PostHog) for the browser are set at build time; the auth token lets
+      # the build upload source maps to Sentry. Values come from .env.production (--env-file).
+      args:
+        SENTRY_DSN: ${SENTRY_DSN:-}
+        SENTRY_ORG: ${SENTRY_ORG:-}
+        SENTRY_PROJECT: ${SENTRY_PROJECT:-}
+        SENTRY_AUTH_TOKEN: ${SENTRY_AUTH_TOKEN:-}
+        POSTHOG_KEY: ${POSTHOG_KEY:-}
+        POSTHOG_HOST: ${POSTHOG_HOST:-}
     restart: unless-stopped
     env_file: .env.production
     environment:

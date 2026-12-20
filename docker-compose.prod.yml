@@ -1,5 +1,9 @@
 # Production stack for one small server: app + PlantUML + Postgres behind Caddy (automatic HTTPS).
-# Run from the repo folder:   docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build
+# The app image is built by GitHub Actions and pulled from GitHub Container Registry; the server never builds.
+# Deploy (from the repo folder):
+#   docker compose -f docker-compose.prod.yml --env-file .env.production pull
+#   docker compose -f docker-compose.prod.yml --env-file .env.production up -d
+# Roll back: set IMAGE_TAG=sha-<short commit id> in .env.production, then run the same two commands.
 # Only Caddy is reachable from the internet (ports 80/443). Everything else talks on the private network.
 services:
   caddy:
@@ -16,17 +20,7 @@ services:
       - app
 
   app:
-    build:
-      context: .
-      # Error tracking (Sentry) and analytics (PostHog) for the browser are set at build time; the auth token lets
-      # the build upload source maps to Sentry. Values come from .env.production (--env-file).
-      args:
-        SENTRY_DSN: ${SENTRY_DSN:-}
-        SENTRY_ORG: ${SENTRY_ORG:-}
-        SENTRY_PROJECT: ${SENTRY_PROJECT:-}
-        SENTRY_AUTH_TOKEN: ${SENTRY_AUTH_TOKEN:-}
-        POSTHOG_KEY: ${POSTHOG_KEY:-}
-        POSTHOG_HOST: ${POSTHOG_HOST:-}
+    image: ghcr.io/prem790/schemata:${IMAGE_TAG:-latest}
     restart: unless-stopped
     env_file: .env.production
     environment:

@@ -8,3 +8,9 @@ bench-results
 trainer
 tests
 coverage
+# Local notes and files that never belong in an image
+aws.md
+aws.txt
+HANDOFF.md
+FeatureRoadmap.md
+Claude outputs

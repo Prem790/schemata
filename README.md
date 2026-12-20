@@ -186,10 +186,19 @@ curl -N -X POST http://localhost:3000/api/generate \
 
 One small server (AWS Lightsail, 2 GB) runs everything with Docker Compose: the app, PlantUML (locked down so diagram code can't read files or URLs), Postgres and Caddy (automatic HTTPS).
 
+The server never builds. Every push to `main` runs the tests on GitHub Actions ([`.github/workflows/deploy.yml`](.github/workflows/deploy.yml)), builds the image and publishes it to GitHub Container Registry as `ghcr.io/prem790/schemata:latest` and `:sha-<short commit id>`. Build-time values (Sentry and PostHog keys, the source-map upload token) are repository secrets.
+
 ```bash
+# once: copy the env file and log in to the registry with a token that can only read packages
 cp deploy/production.env.example .env.production   # fill in keys and secrets
-docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build
+echo <token> | docker login ghcr.io -u <github user> --password-stdin
+
+# each deploy
+docker compose -f docker-compose.prod.yml --env-file .env.production pull
+docker compose -f docker-compose.prod.yml --env-file .env.production up -d
 ```
+
+Roll back by setting `IMAGE_TAG=sha-<short commit id>` in `.env.production` and running the same two commands.
 
 Nightly database backups: [`deploy/backup.sh`](deploy/backup.sh).
 

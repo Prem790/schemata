@@ -1,5 +1,7 @@
 // Central place for environment-driven settings. Read lazily so tests can override process.env.
 
+import { type Price, parsePrices } from "@/lib/usage/cost";
+
 function int(name: string, fallback: number): number {
   const raw = process.env[name];
   const n = raw ? Number.parseInt(raw, 10) : Number.NaN;
@@ -82,6 +84,17 @@ export const config = {
     const raw = process.env.MAX_QUALITY_REPAIRS;
     const n = raw === undefined ? 1 : Number.parseInt(raw, 10);
     return Number.isFinite(n) && n >= 0 ? n : 1;
+  },
+  /** Model prices for cost tracking, from LLM_PRICES ("model=input/output" in USD per million tokens). */
+  get llmPrices(): Record<string, Price> {
+    return parsePrices(process.env.LLM_PRICES);
+  },
+  /** Accounts allowed to open /admin (ADMIN_EMAILS, comma-separated, lowercased). */
+  get adminEmails(): string[] {
+    return (process.env.ADMIN_EMAILS ?? "")
+      .split(",")
+      .map((e) => e.trim().toLowerCase())
+      .filter(Boolean);
   },
   get llmTimeoutMs(): number {
     return int("LLM_TIMEOUT_MS", 45_000);

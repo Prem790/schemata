@@ -146,7 +146,8 @@ export class GeminiProvider implements LlmProvider {
       data,
       model,
       tokensIn: res.usageMetadata?.promptTokenCount ?? 0,
-      tokensOut: res.usageMetadata?.candidatesTokenCount ?? 0,
+      // Google bills thinking tokens as output, so they are counted with the answer.
+      tokensOut: (res.usageMetadata?.candidatesTokenCount ?? 0) + (res.usageMetadata?.thoughtsTokenCount ?? 0),
       ms: Date.now() - started,
     };
   }

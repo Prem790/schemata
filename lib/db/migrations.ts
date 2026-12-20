@@ -234,4 +234,33 @@ export const MIGRATIONS: { id: string; sql: string }[] = [
       CREATE INDEX generation_events_guest ON generation_events (guest_id, started_at DESC) WHERE guest_id IS NOT NULL;
     `,
   },
+  {
+    id: "011_llm_calls",
+    sql: `
+      -- Cost tracking: how each generation ended, how long it took and what it cost, plus one row per model call.
+      -- Cost is in USD from LLM_PRICES at the time of the call (NULL when the model had no price set).
+      ALTER TABLE generation_events
+        ADD COLUMN status     text,
+        ADD COLUMN total_ms   int,
+        ADD COLUMN llm_calls  int,
+        ADD COLUMN tokens_in  int,
+        ADD COLUMN tokens_out int,
+        ADD COLUMN cost_usd   numeric(12, 6);
+      CREATE TABLE llm_calls (
+        id            bigserial PRIMARY KEY,
+        event_id      uuid NOT NULL REFERENCES generation_events(id) ON DELETE CASCADE,
+        purpose       text NOT NULL,
+        diagram_type  text,
+        model         text NOT NULL,
+        tokens_in     int NOT NULL,
+        tokens_out    int NOT NULL,
+        ms            int NOT NULL,
+        ok            boolean NOT NULL,
+        cost_usd      numeric(12, 6),
+        created_at    timestamptz NOT NULL DEFAULT now()
+      );
+      CREATE INDEX llm_calls_event ON llm_calls (event_id);
+      CREATE INDEX llm_calls_time ON llm_calls (created_at DESC);
+    `,
+  },
 ];

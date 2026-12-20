@@ -16,7 +16,7 @@ describe.skipIf(!url)("database (integration)", () => {
     // Start from an empty schema so migrations are exercised too.
     const admin = new Pool({ connectionString: url });
     await admin.query(
-      "DROP TABLE IF EXISTS share_links, auth_verifications, auth_accounts, auth_sessions, generation_events, feedback, diagrams, versions, conversations, users, schema_migrations CASCADE",
+      "DROP TABLE IF EXISTS llm_calls, share_links, auth_verifications, auth_accounts, auth_sessions, generation_events, feedback, diagrams, versions, conversations, users, schema_migrations CASCADE",
     );
     await admin.end();
     process.env.DATABASE_URL = url;
@@ -222,6 +222,66 @@ describe.skipIf(!url)("database (integration)", () => {
       await rl.startGeneration(u.id, "3.3.3.3", false);
       await rl.startGeneration(u.id, "3.3.3.3", true); // the owner's API token doesn't count
       expect(await rl.userUsage(u.id)).toEqual({ limit: 30, used: 1, remaining: 29 });
+    });
+
+    it("records how a run ended, its time, model calls and cost, and keeps them after the user is deleted", async () => {
+      await clear();
+      const rl = await import("@/lib/db/rateLimit");
+      const { recordRun } = await import("@/lib/db/usageLog");
+      const u = await store.upsertUser("cost@example.com");
+      const start = await rl.startGeneration(u.id, "4.4.4.4", false);
+      if (!start.ok) throw new Error("limit");
+      const call = { purpose: "spec" as const, diagramType: null, model: "m", tokensIn: 1000, tokensOut: 200, ms: 1500, ok: true, costUsd: 0.0012 };
+      await recordRun(start.eventId, {
+        status: "partial",
+        totalMs: 9000,
+        calls: [call, { ...call, purpose: "diagram", diagramType: "sequence", costUsd: 0.0008 }, { ...call, purpose: "repair", ok: false, tokensIn: 0, tokensOut: 0, costUsd: 0 }],
+      });
+      const db = await pool.db();
+      const { rows } = await db.query(
+        "SELECT finished_at IS NOT NULL AS finished, status, total_ms, llm_calls, tokens_in, tokens_out, cost_usd::float AS cost FROM generation_events WHERE id = $1",
+        [start.eventId],
+      );
+      expect(rows[0]).toEqual({ finished: true, status: "partial", total_ms: 9000, llm_calls: 3, tokens_in: 2000, tokens_out: 400, cost: 0.002 });
+      const calls = await db.query("SELECT purpose, diagram_type, ok, cost_usd::float AS cost FROM llm_calls WHERE event_id = $1 ORDER BY id", [start.eventId]);
+      expect(calls.rows).toEqual([
+        { purpose: "spec", diagram_type: null, ok: true, cost: 0.0012 },
+        { purpose: "diagram", diagram_type: "sequence", ok: true, cost: 0.0008 },
+        { purpose: "repair", diagram_type: null, ok: false, cost: 0 },
+      ]);
+      // A finished run no longer counts as "in progress".
+      expect((await rl.startGeneration(u.id, "4.4.4.4", false)).ok).toBe(true);
+      // Spend stays on record (without the account) when the user deletes their account.
+      await store.deleteUser(u.id);
+      expect((await db.query("SELECT count(*)::int AS n FROM llm_calls WHERE event_id = $1", [start.eventId])).rows[0].n).toBe(3);
+    });
+
+    it("sums designs, failures, people, time and spend for the admin page", async () => {
+      await clear();
+      setLimits({ RATE_USER_CONCURRENT: "5", RATE_USER_PER_10_MIN: "20", RATE_USER_PER_DAY: "30", RATE_IP_PER_DAY: "50", RATE_GLOBAL_PER_DAY: "300" });
+      const rl = await import("@/lib/db/rateLimit");
+      const { recordRun } = await import("@/lib/db/usageLog");
+      const { adminStats } = await import("@/lib/db/admin");
+      const u = await store.upsertUser("admin-stats@example.com");
+      const call = { purpose: "spec" as const, diagramType: null, model: "m", tokensIn: 100, tokensOut: 10, ms: 1000, ok: true, costUsd: 0.01 };
+      const run = async (status: "completed" | "failed", guest: boolean, costUsd: number | null) => {
+        const r = guest ? await rl.startGuestGeneration(crypto.randomUUID(), "5.5.5.5") : await rl.startGeneration(u.id, "5.5.5.5", false);
+        if (!r.ok) throw new Error(r.message);
+        await recordRun(r.eventId, { status, totalMs: status === "failed" ? 2000 : 10_000, calls: [{ ...call, costUsd }] });
+      };
+      await run("completed", false, 0.01);
+      await run("failed", false, 0.01);
+      await run("completed", true, null); // a model without a price
+      const s = await adminStats(30);
+      expect(s.days).toHaveLength(30);
+      expect(s.totals.day).toMatchObject({ designs: 3, failed: 1, users: 1, guests: 1 });
+      expect(s.totals.day.costUsd).toBeCloseTo(0.02);
+      expect(s.totals.day.avgSeconds).toBeCloseTo(10); // failed runs don't count towards the average
+      expect(s.days[0]).toMatchObject({ designs: 3, failed: 1 });
+      expect(s.topUsers[0]).toMatchObject({ email: "admin-stats@example.com", designs: 2 });
+      expect(s.byPurpose[0]).toMatchObject({ purpose: "spec", calls: 3 });
+      expect(s.unpricedCalls).toBe(1);
+      expect(s.recentFailures[0].kind).toBe("user");
     });
 
     it("allows one generation at a time per user", async () => {

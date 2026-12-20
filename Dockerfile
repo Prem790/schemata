@@ -11,6 +11,7 @@ WORKDIR /app
 ARG SENTRY_DSN="" SENTRY_ORG="" SENTRY_PROJECT="" SENTRY_AUTH_TOKEN="" POSTHOG_KEY="" POSTHOG_HOST=""
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
+ENV NODE_OPTIONS=--max-old-space-size=2560
 RUN npm run build
 
 FROM node:22-alpine AS run

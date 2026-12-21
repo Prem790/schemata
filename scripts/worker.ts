@@ -1,0 +1,71 @@
+// The background worker: its own container (docker-compose.prod.yml, same image, `node worker.js`), so a crash here
+// never affects the web app. Bundled into one file with esbuild during the image build (npm run build:worker).
+import os from "node:os";
+import * as Sentry from "@sentry/node";
+import { config } from "@/lib/config";
+import { closeDb, db } from "@/lib/db/pool";
+import { HANDLERS } from "@/lib/jobs/handlers";
+import { runWorker } from "@/lib/jobs/worker";
+
+const id = `${os.hostname()}:${process.pid}`;
+const log = (msg: string) => console.log(`[worker] ${msg}`);
+
+if (process.env.SENTRY_DSN) {
+  Sentry.init({
+    dsn: process.env.SENTRY_DSN,
+    environment: process.env.NODE_ENV,
+    serverName: "worker",
+    tracesSampleRate: 0,
+    // Errors only: no tracing, so the automatic instrumentation (which also doesn't work in a bundled file) is off.
+    defaultIntegrations: false,
+    enableOpenTelemetrySetup: false,
+    enableRuntimeChannelInjection: false,
+    integrations: [
+      Sentry.onUncaughtExceptionIntegration(),
+      Sentry.onUnhandledRejectionIntegration(),
+      Sentry.linkedErrorsIntegration(),
+      Sentry.dedupeIntegration(),
+    ],
+    dataCollection: { userInfo: false, cookies: false, httpHeaders: false, httpBodies: [], stackFrameVariables: false },
+  });
+}
+
+async function main() {
+  // Waits for the database and its migrations (the app runs them too; a lock keeps them from clashing).
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await db();
+      break;
+    } catch (err) {
+      if (attempt >= 30) throw err;
+      log(`database not ready (${(err as Error).message}), retrying in 2 s`);
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+  }
+
+  const stop = new AbortController();
+  for (const sig of ["SIGTERM", "SIGINT"] as const) process.once(sig, () => (log(`${sig}: stopping`), stop.abort()));
+
+  log(`started (${config.workerConcurrency} at a time; kinds: ${Object.keys(HANDLERS).join(", ") || "none yet"})`);
+  await runWorker({
+    id,
+    handlers: HANDLERS,
+    concurrency: config.workerConcurrency,
+    signal: stop.signal,
+    log,
+    onError: (err, job) => {
+      console.error("[worker] error:", (err as Error)?.message ?? err);
+      Sentry.captureException(err, job ? { tags: { job_kind: job.kind }, extra: { job_id: job.id } } : undefined);
+    },
+  });
+  await Sentry.flush(2000).catch(() => {});
+  await closeDb();
+  log("stopped");
+}
+
+main().catch(async (err) => {
+  console.error("[worker] fatal:", err);
+  Sentry.captureException(err);
+  await Sentry.flush(2000).catch(() => {});
+  process.exit(1);
+});

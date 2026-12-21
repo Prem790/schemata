@@ -263,4 +263,69 @@ export const MIGRATIONS: { id: string; sql: string }[] = [
       CREATE INDEX llm_calls_time ON llm_calls (created_at DESC);
     `,
   },
+  {
+    id: "012_repos_and_jobs",
+    sql: `
+      -- Repository analyses (Phase 2). Runs are counted per kind: 'design' (prompt to diagrams) or 'repo'.
+      ALTER TABLE generation_events ADD COLUMN kind text NOT NULL DEFAULT 'design' CHECK (kind IN ('design', 'repo'));
+      CREATE INDEX generation_events_kind ON generation_events (kind, started_at DESC);
+
+      -- A public GitHub repository as GitHub names it, with what we last saw of it. The ETags make GitHub's
+      -- "unchanged" answers free; last_checked_at throttles the "is there a newer commit" check.
+      CREATE TABLE repos (
+        id               uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        owner            text NOT NULL,
+        name             text NOT NULL,
+        description      text,
+        stars            int NOT NULL DEFAULT 0,
+        default_branch   text,
+        latest_sha       text,
+        etag_repo        text,
+        etag_commit      text,
+        last_checked_at  timestamptz,
+        created_at       timestamptz NOT NULL DEFAULT now(),
+        updated_at       timestamptz NOT NULL DEFAULT now()
+      );
+      CREATE UNIQUE INDEX repos_full_name ON repos (lower(owner), lower(name));
+
+      -- One analysis per repository and commit: the checked graph, its layout and the write-up.
+      CREATE TABLE repo_analyses (
+        id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        repo_id     uuid NOT NULL REFERENCES repos(id) ON DELETE CASCADE,
+        sha         text NOT NULL,
+        graph       jsonb NOT NULL,
+        layout      jsonb,
+        notes       jsonb NOT NULL DEFAULT '[]',
+        read_stats  jsonb,
+        model       text,
+        created_at  timestamptz NOT NULL DEFAULT now(),
+        UNIQUE (repo_id, sha)
+      );
+      CREATE INDEX repo_analyses_latest ON repo_analyses (repo_id, created_at DESC);
+
+      -- Background jobs, run by the worker container. A dedupe key makes two clicks on the same repo and commit
+      -- share one job while it is queued or running.
+      CREATE TABLE jobs (
+        id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        kind          text NOT NULL,
+        payload       jsonb NOT NULL,
+        status        text NOT NULL DEFAULT 'queued' CHECK (status IN ('queued', 'running', 'done', 'failed')),
+        attempts      int NOT NULL DEFAULT 0,
+        max_attempts  int NOT NULL DEFAULT 3,
+        run_after     timestamptz NOT NULL DEFAULT now(),
+        locked_at     timestamptz,
+        locked_by     text,
+        progress      text,
+        error         text,
+        result        jsonb,
+        dedupe_key    text,
+        event_id      uuid REFERENCES generation_events(id) ON DELETE SET NULL,
+        created_at    timestamptz NOT NULL DEFAULT now(),
+        updated_at    timestamptz NOT NULL DEFAULT now(),
+        finished_at   timestamptz
+      );
+      CREATE INDEX jobs_ready ON jobs (run_after) WHERE status = 'queued';
+      CREATE UNIQUE INDEX jobs_active_dedupe ON jobs (dedupe_key) WHERE status IN ('queued', 'running');
+    `,
+  },
 ];

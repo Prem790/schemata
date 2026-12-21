@@ -89,6 +89,14 @@ export const config = {
   get llmPrices(): Record<string, Price> {
     return parsePrices(process.env.LLM_PRICES);
   },
+  /** GitHub token for reading public repositories (fine-grained, public repositories read-only). */
+  get githubToken(): string | undefined {
+    return process.env.GITHUB_TOKEN || undefined;
+  },
+  /** Repository analysis jobs one worker runs at the same time. */
+  get workerConcurrency(): number {
+    return int("WORKER_CONCURRENCY", 2);
+  },
   /** Accounts allowed to open /admin (ADMIN_EMAILS, comma-separated, lowercased). */
   get adminEmails(): string[] {
     return (process.env.ADMIN_EMAILS ?? "")
@@ -172,6 +180,11 @@ export const config = {
       /** Guests (no account): designs per browser, and per network, in 24 hours. */
       guestPerDay: n("RATE_GUEST_PER_DAY", 3),
       guestIpPerDay: n("RATE_GUEST_IP_PER_DAY", 10),
+      /** Fresh repository analyses in 24 hours: per signed-in user, per guest, per network for guests, app-wide. */
+      repoUserPerDay: n("RATE_REPO_USER_PER_DAY", 5),
+      repoGuestPerDay: n("RATE_REPO_GUEST_PER_DAY", 1),
+      repoGuestIpPerDay: n("RATE_REPO_GUEST_IP_PER_DAY", 3),
+      repoGlobalPerDay: n("RATE_REPO_GLOBAL_PER_DAY", 50),
     };
   },
   /** With a fallback model, give up on a slow main model after this long instead of the full timeout. */

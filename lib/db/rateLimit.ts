@@ -7,7 +7,21 @@ import { db } from "./pool";
  * Windows are rolling ("in the last 24 hours"). A limit of 0 means unlimited.
  */
 
-export type LimitCode = "busy" | "user_burst" | "user_daily" | "ip_daily" | "global_daily" | "guest_daily" | "guest_ip_daily";
+export type LimitCode =
+  | "busy"
+  | "user_burst"
+  | "user_daily"
+  | "ip_daily"
+  | "global_daily"
+  | "guest_daily"
+  | "guest_ip_daily"
+  | "repo_user_daily"
+  | "repo_guest_daily"
+  | "repo_guest_ip_daily"
+  | "repo_global_daily";
+
+/** What a counted run is: a design (prompt to diagrams) or a repository analysis. Each kind has its own limits. */
+export type EventKind = "design" | "repo";
 export type LimitResult =
   | { ok: true; eventId: string }
   | { ok: false; code: LimitCode; message: string; retryAfterSec: number };
@@ -19,11 +33,11 @@ function humanWait(sec: number): string {
   return `${Math.round(sec / 3600)} hours`;
 }
 
-/** How many generations match `where` in the window, and when the oldest of them started. */
-async function countEvents(client: PoolClient, where: string, params: unknown[], windowSql: string) {
+/** How many runs of one kind match `where` in the window, and when the oldest of them started. */
+async function countEvents(client: PoolClient, where: string, params: unknown[], windowSql: string, kind: EventKind = "design") {
   const { rows } = await client.query<{ n: number; oldest: Date | null }>(
     `SELECT count(*)::int AS n, min(started_at) AS oldest FROM generation_events
-      WHERE ${where} AND started_at > now() - interval '${windowSql}'`,
+      WHERE ${where} AND kind = '${kind}' AND started_at > now() - interval '${windowSql}'`,
     params,
   );
   return rows[0];
@@ -46,7 +60,7 @@ function deny(code: LimitCode, message: string, oldest: Date | null, windowSec: 
 async function withEvent(
   lockKey: string,
   check: (client: PoolClient) => Promise<Denied | null>,
-  row: { userId: string | null; guestId: string | null; ip: string; viaApiKey: boolean },
+  row: { userId: string | null; guestId: string | null; ip: string; viaApiKey: boolean; kind?: EventKind },
 ): Promise<LimitResult> {
   const client = await (await db()).connect();
   try {
@@ -58,8 +72,8 @@ async function withEvent(
       return denied;
     }
     const { rows } = await client.query<{ id: string }>(
-      "INSERT INTO generation_events (user_id, guest_id, ip, via_api_key) VALUES ($1, $2, $3, $4) RETURNING id",
-      [row.userId, row.guestId, row.ip, row.viaApiKey],
+      "INSERT INTO generation_events (user_id, guest_id, ip, via_api_key, kind) VALUES ($1, $2, $3, $4, $5) RETURNING id",
+      [row.userId, row.guestId, row.ip, row.viaApiKey, row.kind ?? "design"],
     );
     await client.query("COMMIT");
     return { ok: true, eventId: rows[0].id };
@@ -189,13 +203,58 @@ export async function guestUsage(guestId: string | null, ip: string): Promise<Gu
   }
 }
 
+/**
+ * Limits for a fresh repository analysis (opening one that's already analysed is free and never comes here):
+ * a few a day per signed-in user, one a day per guest (and a few per network, so clearing cookies doesn't help),
+ * and an app-wide daily cap that bounds model cost. Records the start of the analysis when allowed.
+ */
+/** An analysis that failed doesn't use up a person's allowance (it still counts towards the app-wide cap). */
+const NOT_FAILED = "status IS DISTINCT FROM 'failed'";
+
+export async function startRepoAnalysis(who: { userId: string | null; guestId: string | null }, ip: string): Promise<LimitResult> {
+  const limits = config.rateLimits;
+  return withEvent(
+    who.userId ? `repo:${who.userId}` : `repo-guest-ip:${ip}`,
+    async (client) => {
+      if (who.userId && limits.repoUserPerDay > 0) {
+        const r = await countEvents(client, `user_id = $1 AND ${NOT_FAILED}`, [who.userId], "24 hours", "repo");
+        if (r.n >= limits.repoUserPerDay) {
+          return deny("repo_user_daily", `You've analysed ${limits.repoUserPerDay} repositories today, the daily limit.`, r.oldest, 86400);
+        }
+      }
+      if (!who.userId && who.guestId) {
+        if (limits.repoGuestPerDay > 0) {
+          const r = await countEvents(client, `guest_id = $1 AND ${NOT_FAILED}`, [who.guestId], "24 hours", "repo");
+          if (r.n >= limits.repoGuestPerDay) {
+            return deny("repo_guest_daily", "You've used today's free repository analysis. Sign in to analyse more, it's free.", r.oldest, 86400);
+          }
+        }
+        if (limits.repoGuestIpPerDay > 0) {
+          const r = await countEvents(client, `guest_id IS NOT NULL AND ip = $1 AND ${NOT_FAILED}`, [ip], "24 hours", "repo");
+          if (r.n >= limits.repoGuestIpPerDay) {
+            return deny("repo_guest_ip_daily", "Free repository analyses on this network are used up for today. Sign in to analyse more, it's free.", r.oldest, 86400);
+          }
+        }
+      }
+      if (limits.repoGlobalPerDay > 0) {
+        const r = await countEvents(client, "true", [], "24 hours", "repo");
+        if (r.n >= limits.repoGlobalPerDay) {
+          return deny("repo_global_daily", "Schemata has reached today's limit for new repository analyses. Repositories already analysed still open.", r.oldest, 86400);
+        }
+      }
+      return null;
+    },
+    { userId: who.userId, guestId: who.userId ? null : who.guestId, ip, viaApiKey: false, kind: "repo" },
+  );
+}
+
 export type UserUsage = { limit: number; used: number; remaining: number };
 
 /** Designs a signed-in user has started in the last 24 hours, against their daily limit (0: no limit). */
 export async function userUsage(userId: string): Promise<UserUsage> {
   const limit = config.rateLimits.userPerDay;
   const { rows } = await (await db()).query<{ n: number }>(
-    "SELECT count(*)::int AS n FROM generation_events WHERE user_id = $1 AND NOT via_api_key AND started_at > now() - interval '24 hours'",
+    "SELECT count(*)::int AS n FROM generation_events WHERE user_id = $1 AND kind = 'design' AND NOT via_api_key AND started_at > now() - interval '24 hours'",
     [userId],
   );
   const used = rows[0].n;

@@ -17,6 +17,8 @@ COPY . .
 ENV NODE_OPTIONS=--max-old-space-size=2560
 RUN --mount=type=secret,id=sentry_auth_token \
     SENTRY_AUTH_TOKEN="$(cat /run/secrets/sentry_auth_token 2>/dev/null || true)" npm run build
+# The background worker (scripts/worker.ts), bundled into one file with everything it needs.
+RUN npm run build:worker
 
 FROM node:22-alpine AS run
 # Links the image on GitHub Container Registry to this repository.
@@ -26,5 +28,6 @@ ENV NODE_ENV=production PORT=3000 HOSTNAME=0.0.0.0
 COPY --from=build /app/.next/standalone ./
 COPY --from=build /app/.next/static ./.next/static
 COPY --from=build /app/public ./public
+COPY --from=build /app/dist/worker.js ./worker.js
 EXPOSE 3000
 CMD ["node", "server.js"]

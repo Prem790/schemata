@@ -33,6 +33,24 @@ services:
       plantuml:
         condition: service_started
 
+  # Background jobs (repository analyses): the same image with another command, in its own container so a crash or a
+  # memory spike here never takes the web app down. At most WORKER_CONCURRENCY jobs (default 2) run at once.
+  worker:
+    image: ghcr.io/prem790/schemata:${IMAGE_TAG:-latest}
+    command: ["node", "worker.js"]
+    restart: unless-stopped
+    env_file: .env.production
+    environment:
+      NODE_ENV: production
+      NODE_OPTIONS: --max-old-space-size=384
+      DATABASE_URL: postgres://uml:${POSTGRES_PASSWORD}@postgres:5432/uml_chat
+    mem_limit: 512m
+    # Time to finish running jobs on deploy; anything unfinished goes back in the queue.
+    stop_grace_period: 30s
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   plantuml:
     image: plantuml/plantuml-server:jetty
     restart: unless-stopped

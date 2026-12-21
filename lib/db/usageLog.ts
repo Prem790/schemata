@@ -8,7 +8,12 @@ export type RunStatus = "completed" | "partial" | "failed";
  * per model call in llm_calls. The event is closed first and on its own, so the usage limits keep working even if
  * the call rows can't be written. Best effort: errors are logged, never thrown.
  */
-export async function recordRun(eventId: string, run: { status: RunStatus; totalMs: number; calls: LlmCall[] }): Promise<void> {
+export async function recordRun(
+  eventId: string,
+  run: { status: RunStatus; totalMs: number; calls: LlmCall[] },
+  /** For jobs that may be retried: the run's totals add up every attempt's calls, not just this one's. */
+  opts: { accumulate?: boolean } = {},
+): Promise<void> {
   const pool = await db();
   const total = summarize(run.calls);
   try {
@@ -42,6 +47,17 @@ export async function recordRun(eventId: string, run: { status: RunStatus; total
         c.map((x) => x.costUsd),
       ],
     );
+    if (opts.accumulate) {
+      await pool.query(
+        `UPDATE generation_events e
+            SET llm_calls = s.n, tokens_in = s.tin, tokens_out = s.tout, cost_usd = s.cost
+           FROM (SELECT count(*)::int AS n, coalesce(sum(tokens_in), 0)::int AS tin, coalesce(sum(tokens_out), 0)::int AS tout,
+                        CASE WHEN bool_or(cost_usd IS NULL AND tokens_in + tokens_out > 0) THEN NULL ELSE coalesce(sum(cost_usd), 0) END AS cost
+                   FROM llm_calls WHERE event_id = $1) s
+          WHERE e.id = $1`,
+        [eventId],
+      );
+    }
   } catch (err) {
     console.error("[usage] could not save model calls:", (err as Error).message);
   }

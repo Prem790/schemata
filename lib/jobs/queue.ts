@@ -1,0 +1,177 @@
+import type { PoolClient } from "pg";
+import { db } from "@/lib/db/pool";
+
+/**
+ * A small job queue in Postgres, run by the worker container (scripts/worker.ts). Jobs are claimed with
+ * FOR UPDATE SKIP LOCKED, so any number of workers can run side by side without taking the same job. A failed job is
+ * retried with a growing wait, up to max_attempts; a job left "running" by a crashed worker goes back in the queue.
+ */
+
+export type JobStatus = "queued" | "running" | "done" | "failed";
+
+export type Job<P = unknown> = {
+  id: string;
+  kind: string;
+  payload: P;
+  status: JobStatus;
+  attempts: number;
+  maxAttempts: number;
+  progress: string | null;
+  error: string | null;
+  result: unknown;
+  eventId: string | null;
+  createdAt: Date;
+  finishedAt: Date | null;
+};
+
+const COLUMNS = `id, kind, payload, status, attempts, max_attempts AS "maxAttempts", progress, error, result,
+  event_id AS "eventId", created_at AS "createdAt", finished_at AS "finishedAt"`;
+
+/** Seconds to wait before retry number `attempt` (1, 2, ...): 30 s, 60 s, 120 s ... at most 10 minutes. */
+export function retryDelaySec(attempt: number): number {
+  return Math.min(600, 30 * 2 ** Math.max(0, attempt - 1));
+}
+
+/**
+ * Adds a job. With a dedupe key, a job with the same key that is still queued or running is returned instead
+ * (`existing: true`), so two people asking for the same thing at once share one job.
+ */
+export async function enqueue<P>(
+  kind: string,
+  payload: P,
+  opts: { dedupeKey?: string; eventId?: string | null; maxAttempts?: number } = {},
+): Promise<{ id: string; existing: boolean }> {
+  const pool = await db();
+  const { rows } = await pool.query<{ id: string }>(
+    `INSERT INTO jobs (kind, payload, dedupe_key, event_id, max_attempts) VALUES ($1, $2, $3, $4, $5)
+     ON CONFLICT (dedupe_key) WHERE status IN ('queued', 'running') DO NOTHING
+     RETURNING id`,
+    [kind, JSON.stringify(payload), opts.dedupeKey ?? null, opts.eventId ?? null, opts.maxAttempts ?? 3],
+  );
+  if (rows[0]) return { id: rows[0].id, existing: false };
+  const found = await activeJob(opts.dedupeKey!);
+  if (found) return { id: found.id, existing: true };
+  // The other job finished between the two statements: try once more.
+  return enqueue(kind, payload, opts);
+}
+
+/** The queued or running job with this dedupe key, if any. */
+export async function activeJob(dedupeKey: string): Promise<Job | null> {
+  const { rows } = await (await db()).query<Job>(
+    `SELECT ${COLUMNS} FROM jobs WHERE dedupe_key = $1 AND status IN ('queued', 'running')`,
+    [dedupeKey],
+  );
+  return rows[0] ?? null;
+}
+
+/** The most recent job with this dedupe key, whatever its status (to show progress or why it failed). */
+export async function latestJob(dedupeKey: string): Promise<Job | null> {
+  const { rows } = await (await db()).query<Job>(
+    `SELECT ${COLUMNS} FROM jobs WHERE dedupe_key = $1 ORDER BY created_at DESC LIMIT 1`,
+    [dedupeKey],
+  );
+  return rows[0] ?? null;
+}
+
+/** Takes back a run's limit record (used when the run turned out to be shared with someone else's). */
+export async function deleteEvent(eventId: string): Promise<void> {
+  await (await db()).query("DELETE FROM generation_events WHERE id = $1", [eventId]);
+}
+
+export async function getJob(id: string): Promise<Job | null> {
+  const { rows } = await (await db()).query<Job>(`SELECT ${COLUMNS} FROM jobs WHERE id = $1`, [id]);
+  return rows[0] ?? null;
+}
+
+/** Takes the oldest ready job of the given kinds, marks it running for this worker, and counts the attempt. */
+export async function claim(workerId: string, kinds: string[]): Promise<Job | null> {
+  const { rows } = await (await db()).query<Job>(
+    `UPDATE jobs SET status = 'running', attempts = attempts + 1, locked_at = now(), locked_by = $1, updated_at = now()
+      WHERE id = (
+        SELECT id FROM jobs
+         WHERE status = 'queued' AND run_after <= now() AND kind = ANY($2)
+         ORDER BY run_after, created_at
+         FOR UPDATE SKIP LOCKED
+         LIMIT 1
+      )
+      RETURNING ${COLUMNS}`,
+    [workerId, kinds],
+  );
+  return rows[0] ?? null;
+}
+
+/** A short line for the page while the job runs ("Reading files…"). */
+export async function setProgress(id: string, progress: string): Promise<void> {
+  await (await db()).query("UPDATE jobs SET progress = $2, updated_at = now() WHERE id = $1 AND status = 'running'", [id, progress.slice(0, 200)]);
+}
+
+/** Closes the run's rate-limit event when the job ends for good (keeps a status set by the job itself). */
+async function closeEvent(client: PoolClient, jobId: string, status: "completed" | "failed") {
+  await client.query(
+    `UPDATE generation_events e SET finished_at = coalesce(e.finished_at, now()), status = coalesce(e.status, $2)
+       FROM jobs j WHERE j.id = $1 AND e.id = j.event_id`,
+    [jobId, status],
+  );
+}
+
+export async function complete(id: string, result: unknown = null): Promise<void> {
+  const client = await (await db()).connect();
+  try {
+    await client.query(
+      `UPDATE jobs SET status = 'done', result = $2, progress = NULL, error = NULL, locked_at = NULL, locked_by = NULL,
+              finished_at = now(), updated_at = now()
+        WHERE id = $1`,
+      [id, JSON.stringify(result)],
+    );
+    await closeEvent(client, id, "completed");
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * Records a failed attempt. The job goes back in the queue after retryDelaySec(attempts), or fails for good after
+ * max_attempts (or at once when `final`, for errors a retry can't fix, such as a private repository).
+ * Returns whether it will be retried.
+ */
+export async function fail(id: string, error: string, opts: { final?: boolean } = {}): Promise<boolean> {
+  const client = await (await db()).connect();
+  try {
+    const { rows } = await client.query<{ retry: boolean }>(
+      `UPDATE jobs
+          SET status = CASE WHEN NOT $3 AND attempts < max_attempts THEN 'queued' ELSE 'failed' END,
+              run_after = now() + make_interval(secs => least(600, $4::int * power(2, greatest(attempts - 1, 0))::int)),
+              error = $2, progress = NULL, locked_at = NULL, locked_by = NULL, updated_at = now(),
+              finished_at = CASE WHEN NOT $3 AND attempts < max_attempts THEN NULL ELSE now() END
+        WHERE id = $1
+        RETURNING status = 'queued' AS retry`,
+      [id, error.slice(0, 2000), opts.final ?? false, retryDelaySec(1)],
+    );
+    const retry = rows[0]?.retry ?? false;
+    if (!retry) await closeEvent(client, id, "failed");
+    return retry;
+  } finally {
+    client.release();
+  }
+}
+
+/** Puts back jobs whose worker stopped answering (running longer than `minutes`). Returns how many. */
+export async function requeueStuck(minutes = 10): Promise<number> {
+  const { rowCount } = await (await db()).query(
+    `UPDATE jobs SET status = 'queued', locked_at = NULL, locked_by = NULL, progress = NULL, updated_at = now()
+      WHERE status = 'running' AND locked_at < now() - make_interval(mins => $1)`,
+    [minutes],
+  );
+  return rowCount ?? 0;
+}
+
+/** On shutdown: this worker's running jobs go back in the queue at once (the attempt isn't counted). */
+export async function requeueMine(workerId: string, ids?: string[]): Promise<number> {
+  const { rowCount } = await (await db()).query(
+    `UPDATE jobs SET status = 'queued', attempts = greatest(attempts - 1, 0), locked_at = NULL, locked_by = NULL,
+            progress = NULL, run_after = now(), updated_at = now()
+      WHERE status = 'running' AND locked_by = $1 AND ($2::uuid[] IS NULL OR id = ANY($2))`,
+    [workerId, ids ?? null],
+  );
+  return rowCount ?? 0;
+}

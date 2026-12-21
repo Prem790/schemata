@@ -9,6 +9,7 @@ import { DIAGRAM_GROUPS, DIAGRAM_LABELS } from "@/lib/uml/types";
 import { DemoLazy } from "./DemoLazy";
 import { DiagramThumb } from "./DiagramThumb";
 import { HeaderAccount } from "./HeaderAccount";
+import { RepoInput } from "@/components/repo/RepoInput";
 import { LandingPrompt } from "./LandingPrompt";
 
 /*
@@ -120,6 +121,10 @@ export function Landing({ account, accounts, maxTypes }: { account: SessionUser 
                     : "Try it without an account: 3 free designs a day. Sign up free to save your chats."}
                 </p>
               )}
+              <div className="mx-auto mt-8 max-w-md text-left">
+                <p className="mb-2 text-center text-sm text-muted-foreground">Or map a GitHub repository</p>
+                <RepoInput compact />
+              </div>
             </div>
           </div>
         </section>

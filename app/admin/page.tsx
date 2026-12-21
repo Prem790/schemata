@@ -75,7 +75,7 @@ export default async function AdminPage() {
 
         <Panel title="Per day (last 30 days)">
           <Table
-            head={["Day", "Sign-ups", "Users", "Guests", "Designs", "Failed", "Error rate", "Avg time", "Spend"]}
+            head={["Day", "Sign-ups", "Users", "Guests", "Designs", "Failed", "Error rate", "Avg time", "Repos", "Spend"]}
             rows={s.days.map((d) => [
               d.day,
               int(d.signups),
@@ -85,6 +85,7 @@ export default async function AdminPage() {
               int(d.failed),
               pct(d.failed, d.designs),
               secs(d.avgSeconds),
+              int(d.repos),
               <span key="c" className="flex items-center justify-end gap-2">
                 <span className="hidden h-1.5 rounded-full bg-primary/60 sm:inline-block" style={{ width: maxCost ? `${Math.max(2, (d.costUsd / maxCost) * 64)}px` : 0 }} aria-hidden />
                 {usd(d.costUsd)}
@@ -132,6 +133,7 @@ function TotalsCard({ title, t }: { title: string; t: Totals }) {
     ["Guests", int(t.guests)],
     ["Sign-ups", int(t.signups)],
     ["Avg time", secs(t.avgSeconds)],
+    ["Repo analyses", int(t.repos)],
     ["Spend", usd(t.costUsd)],
     ["Per design", t.designs ? usd(t.costUsd / t.designs) : "–"],
   ];

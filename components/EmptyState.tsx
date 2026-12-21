@@ -2,6 +2,7 @@
 
 import { ArrowUpRight } from "lucide-react";
 import { EXAMPLES } from "@/lib/examples";
+import { RepoInput } from "./repo/RepoInput";
 import { DIAGRAM_LABELS, normalizeDiagramTypes, type DiagramType } from "@/lib/uml/types";
 
 export function EmptyState({ onPick }: { onPick: (prompt: string, types: DiagramType[]) => void }) {
@@ -30,6 +31,10 @@ export function EmptyState({ onPick }: { onPick: (prompt: string, types: Diagram
             </button>
           );
         })}
+      </div>
+      <div className="mt-8 w-full max-w-md">
+        <p className="mb-2 text-center text-xs text-zinc-500">Or map an existing GitHub repository</p>
+        <RepoInput compact />
       </div>
     </div>
   );

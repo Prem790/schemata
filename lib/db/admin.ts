@@ -12,8 +12,10 @@ export type DayRow = {
   failed: number;
   avgSeconds: number | null;
   costUsd: number;
+  /** Fresh repository analyses that finished (or failed). */
+  repos: number;
 };
-export type Totals = { designs: number; failed: number; users: number; guests: number; signups: number; costUsd: number; avgSeconds: number | null };
+export type Totals = { designs: number; failed: number; users: number; guests: number; signups: number; costUsd: number; avgSeconds: number | null; repos: number };
 export type AdminStats = {
   timeZone: string;
   totals: { day: Totals; week: Totals; month: Totals };
@@ -40,18 +42,19 @@ export async function adminStats(days = 30): Promise<AdminStats> {
 
   const totals = async (interval: string): Promise<Totals> => {
     const { rows } = await pool.query(
-      `SELECT count(*) FILTER (WHERE status IS NOT NULL) AS designs,
-              count(*) FILTER (WHERE status = 'failed') AS failed,
+      `SELECT count(*) FILTER (WHERE status IS NOT NULL AND kind = 'design') AS designs,
+              count(*) FILTER (WHERE status IS NOT NULL AND kind = 'repo') AS repos,
+              count(*) FILTER (WHERE status = 'failed' AND kind = 'design') AS failed,
               count(DISTINCT user_id) AS users,
               count(DISTINCT guest_id) AS guests,
               coalesce(sum(cost_usd), 0) AS cost,
-              avg(total_ms) FILTER (WHERE status IN ('completed', 'partial')) / 1000.0 AS avg_s,
+              avg(total_ms) FILTER (WHERE status IN ('completed', 'partial') AND kind = 'design') / 1000.0 AS avg_s,
               (SELECT count(*) FROM users WHERE created_at > now() - $1::interval) AS signups
          FROM generation_events WHERE started_at > now() - $1::interval`,
       [interval],
     );
     const r = rows[0];
-    return { designs: num(r.designs), failed: num(r.failed), users: num(r.users), guests: num(r.guests), signups: num(r.signups), costUsd: num(r.cost), avgSeconds: numOrNull(r.avg_s) };
+    return { repos: num(r.repos), designs: num(r.designs), failed: num(r.failed), users: num(r.users), guests: num(r.guests), signups: num(r.signups), costUsd: num(r.cost), avgSeconds: numOrNull(r.avg_s) };
   };
 
   const [day, week, month] = [await totals("24 hours"), await totals("7 days"), await totals("30 days")];
@@ -66,9 +69,10 @@ export async function adminStats(days = 30): Promise<AdminStats> {
             coalesce(max(s.n), 0) AS signups,
             count(DISTINCT e.user_id) AS users,
             count(DISTINCT e.guest_id) AS guests,
-            count(e.id) FILTER (WHERE e.status IS NOT NULL) AS designs,
-            count(e.id) FILTER (WHERE e.status = 'failed') AS failed,
-            avg(e.total_ms) FILTER (WHERE e.status IN ('completed', 'partial')) / 1000.0 AS avg_s,
+            count(e.id) FILTER (WHERE e.status IS NOT NULL AND e.kind = 'design') AS designs,
+            count(e.id) FILTER (WHERE e.status IS NOT NULL AND e.kind = 'repo') AS repos,
+            count(e.id) FILTER (WHERE e.status = 'failed' AND e.kind = 'design') AS failed,
+            avg(e.total_ms) FILTER (WHERE e.status IN ('completed', 'partial') AND e.kind = 'design') / 1000.0 AS avg_s,
             coalesce(sum(e.cost_usd), 0) AS cost
        FROM d LEFT JOIN e ON e.day = d.day LEFT JOIN s ON s.day = d.day
       GROUP BY d.day ORDER BY d.day DESC`,
@@ -76,7 +80,7 @@ export async function adminStats(days = 30): Promise<AdminStats> {
   );
 
   const topUsers = await pool.query(
-    `SELECT u.email, count(*) AS designs, coalesce(sum(e.cost_usd), 0) AS cost
+    `SELECT u.email, count(*) FILTER (WHERE e.kind = 'design') AS designs, coalesce(sum(e.cost_usd), 0) AS cost
        FROM generation_events e LEFT JOIN users u ON u.id = e.user_id
       WHERE e.user_id IS NOT NULL AND e.status IS NOT NULL AND e.started_at > now() - interval '30 days'
       GROUP BY u.email ORDER BY cost DESC, designs DESC LIMIT 10`,
@@ -95,7 +99,7 @@ export async function adminStats(days = 30): Promise<AdminStats> {
   );
   const failures = await pool.query(
     `SELECT started_at, user_id IS NOT NULL AS signed_in, guest_id IS NOT NULL AS guest, total_ms
-       FROM generation_events WHERE status = 'failed' ORDER BY started_at DESC LIMIT 10`,
+       FROM generation_events WHERE status = 'failed' AND kind = 'design' ORDER BY started_at DESC LIMIT 10`,
   );
   const usersTotal = await pool.query("SELECT count(*) AS n FROM users");
 
@@ -108,6 +112,7 @@ export async function adminStats(days = 30): Promise<AdminStats> {
       users: num(r.users),
       guests: num(r.guests),
       designs: num(r.designs),
+      repos: num(r.repos),
       failed: num(r.failed),
       avgSeconds: numOrNull(r.avg_s),
       costUsd: num(r.cost),

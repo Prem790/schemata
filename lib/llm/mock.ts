@@ -210,6 +210,31 @@ export class MockProvider implements LlmProvider {
         ms: 100,
       };
     }
+    if (req.purpose === "repo_analysis") {
+      // A plausible map built from the file tree in the prompt: one part per top-level folder, plus a database.
+      const tree = /```tree\n([\s\S]*?)\n```/.exec(req.user)?.[1] ?? "";
+      const top = [...new Set(tree.split("\n").map((l) => l.trim().split(/\s+/)[0]).filter((l) => /^[^/]+\/$/.test(l)).map((l) => l.slice(0, -1)))].slice(0, 6);
+      const files = tree.split("\n").map((l) => l.trim()).filter((l) => l && !l.includes("/") && !l.includes(" ")).slice(0, 2);
+      const paths = [...top, ...files].slice(0, 6);
+      const parts = paths.map((p, i) => ({ id: `part${i}`, label: p, group: i % 2 ? "core" : "app", kind: "code", description: `Everything in ${p}.`, paths: [p] }));
+      parts.push({ id: "db", label: "Database", group: "outside", kind: "external", description: "Where data is kept.", paths: [] });
+      return {
+        data: {
+          summary: "(mock) A project mapped from its file tree.",
+          howItWorks: ["(mock) The app calls the core code, which stores data in the database."],
+          groups: [
+            { id: "app", label: "App", kind: "frontend" },
+            { id: "core", label: "Core", kind: "backend" },
+            { id: "outside", label: "Outside services", kind: "external" },
+          ],
+          parts,
+          edges: parts.slice(1).map((p, i) => ({ from: parts[i].id, to: p.id, label: "uses" })),
+        },
+        tokensIn: 1000,
+        tokensOut: 200,
+        ms: 300,
+      };
+    }
     if (req.purpose === "review") {
       return { data: { issues: [] }, tokensIn: 0, tokensOut: 0, ms: 100 };
     }

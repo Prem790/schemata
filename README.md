@@ -10,7 +10,7 @@ Schemata designs the system once, draws all 14 UML diagram types from that one d
 ![PlantUML](https://img.shields.io/badge/PlantUML-server-yellowgreen)
 ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
 ![LLM](https://img.shields.io/badge/LLM-OpenAI%20%7C%20Gemini-412991)
-![Tests](https://img.shields.io/badge/tests-279%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-302%20passing-brightgreen)
 
 ---
 
@@ -119,6 +119,7 @@ Only the first block is needed to start. Never commit `.env`.
 | `LLM_PRICES` | Recommended | Model prices for cost tracking, USD per million input/output tokens, e.g. `gpt-5.4-mini=0.25/2.00`. Each generation's model calls, tokens, time and cost are stored in `llm_calls` and `generation_events` |
 | `SENTRY_DSN`, `SENTRY_ORG`, `SENTRY_PROJECT`, `SENTRY_AUTH_TOKEN` | Optional | Error tracking (Sentry). The DSN turns it on; the other three upload source maps at build time. Rebuild after changing |
 | `POSTHOG_KEY`, `POSTHOG_HOST` | Optional | Product analytics (PostHog, cookieless). Rebuild after changing |
+| `GITHUB_TOKEN` | For repository diagrams | Fine-grained token, public repositories read-only. Used by the app and the worker to read public repositories |
 | `ADMIN_EMAILS`, `ADMIN_TIME_ZONE` | Optional | Who can open `/admin` (usage, errors and model spend per day), and the time zone its days use (default `Asia/Kolkata`) |
 | `PLANTUML_URL` | Preset | `http://localhost:8080` (the Docker container above) |
 | `DATABASE_URL` | Preset | `postgres://uml:uml@localhost:5433/uml_chat` (the Docker container above). Remove it to run without saving (no sign-in, no history) |
@@ -199,6 +200,10 @@ docker compose -f docker-compose.prod.yml --env-file .env.production up -d
 ```
 
 Roll back by setting `IMAGE_TAG=sha-<short commit id>` in `.env.production` and running the same two commands.
+
+**Repository diagrams.** `schemata.co.in/<owner>/<repo>` (the GitHub address with the domain swapped; `/r/<owner>/<repo>` for owners named like our own pages) shows a public repository's diagram. Nothing is analysed until someone clicks *Generate diagram* (guests pass Turnstile on that click). The worker reads the tree (up to 5,000 entries, skipping dependencies, build output, lock files and media), the README and up to 40 key files (about 300 KB), makes one model call (`repo_analysis`, recorded in `llm_calls`), checks the answer (Zod, at most 30 parts and 8 groups, every path must exist, GitHub links built by code) and lays it out with ELK. One analysis per repository and commit; GitHub is asked about newer commits at most every 10 minutes (with ETags), and an outdated diagram offers *Refresh*. The page shows an interactive canvas (React Flow; select a box to see its files), PNG, SVG and Mermaid downloads and a link-preview image. Only analysed repositories with 10+ stars are indexed, listed at `/repos` and in the sitemap.
+
+The same image runs two containers: `app` (the website) and `worker` (`node worker.js`, background jobs such as repository analyses; 512 MB memory cap, at most `WORKER_CONCURRENCY` jobs at once). Jobs live in the `jobs` table and are claimed with `FOR UPDATE SKIP LOCKED`; failed jobs are retried up to 3 times with a growing wait, and jobs left running by a stopped worker go back in the queue. Run the worker locally with `npm run worker` (in a second terminal, next to `npm run dev`; run it again after changing worker code).
 
 Nightly database backups: [`deploy/backup.sh`](deploy/backup.sh).
 

@@ -25,6 +25,11 @@ export default function PrivacyPage() {
             for them, including earlier versions.
           </li>
           <li>
+            <strong>Repository diagrams:</strong> when you click &ldquo;Generate diagram&rdquo; for a public GitHub repository, we record that the
+            analysis was started (by your account, or your guest ID and IP address) to apply the daily limits. The diagram itself is about
+            the public repository, not about you, and is shown publicly to anyone who opens that repository&apos;s page.
+          </li>
+          <li>
             <strong>Feedback:</strong> thumbs up or down, tags and comments you leave on diagrams.
           </li>
           <li>
@@ -70,7 +75,11 @@ export default function PrivacyPage() {
         <List>
           <li>
             <strong>AI model provider (currently OpenAI):</strong> your prompts and the design being worked on are sent to generate the design
-            and diagrams.
+            and diagrams. For repository diagrams, the public repository&apos;s file names, README and some of its files are sent instead.
+          </li>
+          <li>
+            <strong>GitHub:</strong> we read public repositories&apos; details and files from GitHub when a repository diagram is made or
+            checked for newer commits. We never read private repositories.
           </li>
           <li>
             <strong>Amazon Web Services:</strong> hosting of the app and database (Sydney, Australia) and sending of service emails (Amazon SES).

@@ -1,5 +1,5 @@
 import { ImageResponse } from "next/og";
-import { analysisAt, getRepo, latestAnalysis } from "@/lib/db/repos";
+import { getRepo, servedAnalysis } from "@/lib/db/repos";
 import { dbEnabled } from "@/lib/db/pool";
 import { groupColour } from "./colours";
 import { parseRepoName } from "./names";
@@ -14,7 +14,7 @@ export async function repoOgImage(params: Promise<{ owner: string; repo: string 
   const p = await params;
   const n = parseRepoName(p.owner, p.repo);
   const repo = n && dbEnabled() ? await getRepo(n.owner, n.name).catch(() => null) : null;
-  const a = repo ? ((repo.latestSha ? await analysisAt(repo.id, repo.latestSha) : null) ?? (await latestAnalysis(repo.id))) : null;
+  const a = repo ? await servedAnalysis(repo.id, repo.latestSha) : null;
   const title = repo ? `${repo.owner}/${repo.name}` : n ? `${n.owner}/${n.name}` : "Schemata";
   const line = (a?.graph.summary ?? repo?.description ?? "Architecture diagram of a GitHub repository").slice(0, 150);
 

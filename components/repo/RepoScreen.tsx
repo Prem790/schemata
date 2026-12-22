@@ -4,7 +4,9 @@ import { redirect } from "next/navigation";
 import { HeaderAccount } from "@/components/landing/HeaderAccount";
 import { Logo } from "@/components/Logo";
 import { Button } from "@/components/ui/button";
+import { isAdminEmail } from "@/lib/admin";
 import { config } from "@/lib/config";
+import type { RepoAnalysis } from "@/lib/db/repos";
 import type { RepoRow } from "@/lib/db/repos";
 import type { RepoCheck } from "@/lib/repo/check";
 import { githubUrl, repoPagePath } from "@/lib/repo/names";
@@ -30,7 +32,7 @@ export async function RepoScreen({ check, requested, user }: { check: RepoCheck;
   return (
     <RepoShell user={user} back={canonical}>
       <RepoHeader repo={repo} />
-      <Body repo={repo} state={state} user={user} path={canonical} />
+      <Body repo={repo} state={state} user={user} admin={isAdminEmail(user?.email)} path={canonical} />
     </RepoShell>
   );
 }
@@ -91,13 +93,14 @@ function RepoHeader({ repo }: { repo: RepoRow }) {
   );
 }
 
-function Body({ repo, state, user, path }: { repo: RepoRow; state: RepoState; user: SessionUser | null; path: string }) {
-  const actions = (mode: "generate" | "refresh") => (
+function Body({ repo, state, user, admin, path }: { repo: RepoRow; state: RepoState; user: SessionUser | null; admin: boolean; path: string }) {
+  const actions = (mode: "generate" | "refresh" | "upgrade" | "admin") => (
     <RepoActions
       owner={repo.owner}
       name={repo.name}
       mode={mode}
       guest={!user}
+      admin={admin}
       turnstileSiteKey={user ? null : (config.turnstileSiteKey ?? null)}
       initial={state.job ? { status: state.job.status as "queued" | "running" | "failed", progress: state.job.progress, error: state.job.error } : null}
       pagePath={path}
@@ -122,13 +125,17 @@ function Body({ repo, state, user, path }: { repo: RepoRow; state: RepoState; us
   const label = (id: string) => g.parts.find((p) => p.id === id)?.label ?? id;
   return (
     <>
-      {state.outdated && (
-        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
-          <span className="font-medium">Outdated:</span> this repository has newer commits than this diagram.
-          <div className="ml-auto">{actions("refresh")}</div>
-        </div>
+      {/* Admins get one bar with a free Regenerate; the notices below then carry no button of their own. */}
+      {admin && <AdminBar analysis={a}>{actions("admin")}</AdminBar>}
+      {state.outdated ? (
+        <Notice label="Outdated:" text="this repository has newer commits than this diagram.">{!admin && actions("refresh")}</Notice>
+      ) : state.olderEngine ? (
+        <Notice label="Improved diagram available:" text="Schemata reads repositories better than when this diagram was made.">
+          {!admin && actions("upgrade")}
+        </Notice>
+      ) : (
+        !admin && state.job && <div>{actions("refresh")}</div>
       )}
-      {!state.outdated && state.job && <div>{actions("refresh")}</div>}
 
       <section className="space-y-3">
         <p className="max-w-3xl text-lg leading-relaxed">{g.summary}</p>
@@ -219,6 +226,36 @@ function Body({ repo, state, user, path }: { repo: RepoRow; state: RepoState; us
         </p>
       </section>
     </>
+  );
+}
+
+function Notice({ label, text, children }: { label: string; text: string; children: React.ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-center gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+      <span>
+        <span className="font-medium">{label}</span> {text}
+      </span>
+      {children && <div className="ml-auto">{children}</div>}
+    </div>
+  );
+}
+
+/** For admins only: which engine and model made this analysis, how long it took and what it cost, and a free rerun. */
+function AdminBar({ analysis: a, children }: { analysis: RepoAnalysis; children: React.ReactNode }) {
+  const facts = [
+    `engine v${a.engineVersion}`,
+    a.model ?? "unknown model",
+    a.isMock ? "mock" : null,
+    a.totalMs !== null ? `${(a.totalMs / 1000).toFixed(0)} s` : null,
+    a.costUsd !== null ? `$${a.costUsd.toFixed(a.costUsd < 0.01 ? 4 : 2)}` : "cost unknown",
+    new Date(a.createdAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }),
+  ].filter(Boolean);
+  return (
+    <div className="flex flex-wrap items-center gap-3 rounded-xl border border-dashed border-border px-4 py-3 text-sm">
+      <span className="font-medium">Admin</span>
+      <span className="text-muted-foreground">{facts.join(" · ")}</span>
+      <div className="ml-auto">{children}</div>
+    </div>
   );
 }
 

@@ -2,176 +2,356 @@
 
 import {
   Background,
-  Controls,
+  BackgroundVariant,
+  BaseEdge,
   type Edge,
+  type EdgeProps,
   Handle,
-  MarkerType,
   type Node,
   type NodeProps,
   Panel,
   Position,
   ReactFlow,
+  useReactFlow,
+  useViewport,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { FileText, Folder, X } from "lucide-react";
-import { useMemo, useState } from "react";
-import { useTheme } from "@/components/theme";
-import { groupColour } from "@/lib/repo/colours";
-import type { RepoGraph, RepoLayout, RepoPart } from "@/lib/repo/graph";
+import { FileText, Folder, Minus, Plus, Scan, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { type DiagramEdge, type DiagramNode, diagramShapes } from "@/lib/repo/draw";
+import { MONO } from "@/lib/repo/export";
+import type { Layer, RepoGraph, RepoLayout } from "@/lib/repo/graph";
 import { githubUrl } from "@/lib/repo/names";
+import { FILE_GLYPH, ICON, ICON_PATHS, type IconKind } from "@/lib/repo/icons";
+import { BOX } from "@/lib/repo/layoutText";
+import { paperVar } from "@/lib/repo/palette";
 
-type GroupData = { label: string; colour: string };
-type PartData = { part: RepoPart; colour: string; dim: boolean; active: boolean };
+type BandData = { label: string; layer: Layer };
+type BoxData = { node: DiagramNode; dim: boolean; active: boolean; hot: boolean };
+type LineData = { edge: DiagramEdge; on: boolean; dim: boolean };
 
-function GroupNode({ data }: NodeProps<Node<GroupData>>) {
-  return (
-    <div className="h-full w-full rounded-xl border" style={{ borderColor: `${data.colour}73`, background: `${data.colour}12` }}>
-      <div className="px-3.5 pt-2.5 text-[13px] font-semibold" style={{ color: data.colour }}>
-        {data.label}
-      </div>
-    </div>
-  );
+/** A group's coloured area (its title is drawn above the arrows, see TitleNode). */
+function BandNode({ data }: NodeProps<Node<BandData>>) {
+  return <div className="h-full w-full rounded-[14px] border" style={{ borderColor: paperVar(data.layer, "border"), background: paperVar(data.layer, "area") }} />;
 }
 
-function PartNode({ data }: NodeProps<Node<PartData>>) {
+/** A group's title on a plate of its area's colour, above the arrows, at the spot diagramShapes chose. */
+function TitleNode({ data }: NodeProps<Node<BandData>>) {
   return (
     <div
-      className="flex h-full w-full items-center justify-center rounded-[9px] border-[1.5px] bg-background px-2 text-center text-[12.5px] leading-tight text-foreground transition-opacity"
-      style={{ borderColor: data.colour, opacity: data.dim ? 0.35 : 1, boxShadow: data.active ? `0 0 0 3px ${data.colour}55` : undefined }}
-      title={data.part.description}
+      className="flex h-full w-full items-center rounded px-[7px] text-[10.5px] font-semibold uppercase leading-none tracking-[0.1em]"
+      style={{ color: paperVar(data.layer, "title"), background: paperVar(data.layer, "area"), fontFamily: MONO }}
     >
-      <Handle type="target" position={Position.Left} className="!pointer-events-none !opacity-0" />
-      <span className="line-clamp-2">{data.part.label}</span>
-      <Handle type="source" position={Position.Right} className="!pointer-events-none !opacity-0" />
+      {data.label}
     </div>
   );
 }
 
-const nodeTypes = { area: GroupNode, part: PartNode };
+const hidden = "!pointer-events-none !min-h-0 !min-w-0 !h-px !w-px !border-0 !opacity-0";
+
+/** A box's kind icon, from the same path data as the SVG renderers. */
+function KindIcon({ kind, layer }: { kind: IconKind; layer: Layer }) {
+  return (
+    <svg width={ICON.size} height={ICON.size} viewBox="0 0 24 24" aria-hidden className="shrink-0">
+      <path d={ICON_PATHS[kind]} fill="none" stroke={paperVar(layer, "title")} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function BoxNode({ data }: NodeProps<Node<BoxData>>) {
+  const n = data.node;
+  const actor = n.shape === "actor";
+  return (
+    <div
+      className={`flex h-full w-full flex-col justify-center border px-[13px] leading-tight transition-[opacity,box-shadow] duration-150 ${
+        actor ? "items-center rounded-full text-center" : "items-start rounded-[9px]"
+      }`}
+      style={{
+        background: paperVar(n.layer, "box"),
+        borderColor: data.active || data.hot ? paperVar(n.layer, "title") : paperVar(n.layer, "boxBorder"),
+        opacity: data.dim ? 0.35 : 1,
+        boxShadow: data.active ? `0 0 0 3px ${paperVar(n.layer, "border")}` : paperVar("shadow"),
+      }}
+      title={n.description}
+    >
+      <Handle type="target" position={Position.Top} className={hidden} />
+      <span className="flex max-w-full items-center" style={{ gap: ICON.gap }}>
+        <KindIcon kind={n.icon} layer={n.layer} />
+        <span className="truncate text-[12.5px] font-semibold" style={{ color: paperVar("text") }}>
+          {n.label}
+        </span>
+      </span>
+      {n.sub && (
+        <span className="mt-[3px] flex w-full items-center" style={{ paddingLeft: BOX.textX - BOX.pad, gap: BOX.badgeGap }}>
+          <span className="truncate text-[10.5px]" style={{ color: paperVar("sub"), fontFamily: MONO }}>
+            {n.sub}
+          </span>
+          {n.badge && (
+            <span
+              className="ml-auto inline-flex shrink-0 items-center gap-[2px] rounded-full font-medium leading-[14px]"
+              style={{ fontSize: BOX.badgeFont, paddingInline: BOX.badgePad - 1, background: paperVar(n.layer, "area"), color: paperVar(n.layer, "title") }}
+              title={n.badge.title}
+              aria-label={n.badge.title}
+            >
+              <svg width={8} height={8} viewBox="0 0 24 24" aria-hidden>
+                <path d={FILE_GLYPH} fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinejoin="round" />
+              </svg>
+              {n.badge.text}
+            </span>
+          )}
+        </span>
+      )}
+      <Handle type="source" position={Position.Bottom} className={hidden} />
+    </div>
+  );
+}
+
+/** An arrow along the route stored with the layout (never re-routed in the browser), with its label on the line. */
+function RoutedEdge({ id, data }: EdgeProps<Edge<LineData>>) {
+  if (!data) return null;
+  const { edge, on, dim } = data;
+  const l = edge.label;
+  const colour = on ? paperVar("lineStrong") : paperVar("line");
+  return (
+    <>
+      <defs>
+        <marker id={`${id}-m`} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+          <path d="M0,0.5 L10,5 L0,9.5 z" fill={colour} />
+        </marker>
+      </defs>
+      <BaseEdge
+        id={id}
+        path={edge.d}
+        markerEnd={`url(#${id}-m)`}
+        className={on ? "repo-edge-on" : undefined}
+        style={{
+          stroke: colour,
+          strokeWidth: on ? 1.8 : 1.25,
+          strokeDasharray: edge.dashed || on ? "4 4" : undefined,
+          opacity: dim ? 0.18 : 1,
+          transition: "opacity 150ms",
+        }}
+      />
+      {l && !dim && (
+        <g className="pointer-events-none">
+          <rect x={l.x} y={l.y + 2} width={l.width} height={l.height - 4} rx={3} fill={l.on ? paperVar(l.on, "area") : paperVar("bg")} />
+          <text
+            x={l.x + l.width / 2}
+            y={l.y + l.height / 2 + 3.4}
+            textAnchor="middle"
+            fontSize={10}
+            fontWeight={on ? 600 : 400}
+            fontFamily={MONO}
+            fill={on ? paperVar("lineStrong") : paperVar("label")}
+          >
+            {l.text}
+          </text>
+        </g>
+      )}
+    </>
+  );
+}
+
+const nodeTypes = { band: BandNode, title: TitleNode, box: BoxNode };
+const edgeTypes = { routed: RoutedEdge };
+/** Never open below this zoom: smaller, the 12.5 px labels get hard to read. */
+const MIN_OPEN_ZOOM = 0.75;
+/** Room above the diagram for the toolbar. */
+const TOP_GAP = 60;
 
 /**
- * The interactive diagram: zoom, pan, fit and full screen; selecting a box animates its arrows and opens a panel with
- * its files. Positions come from the layout computed once by the worker. Every link is built by code.
+ * The first view: the whole diagram at 100% when it fits; otherwise fitted to the width, never below MIN_OPEN_ZOOM,
+ * starting at the top and centred. Computed from the stored layout and the box's width before React Flow mounts
+ * (as its defaultViewport), so nothing can undo it.
+ */
+export function openingViewport(diagramWidth: number, boxWidth: number) {
+  const zoom = Math.max(MIN_OPEN_ZOOM, Math.min(1, (boxWidth - 48) / Math.max(1, diagramWidth)));
+  const shown = diagramWidth * zoom;
+  // Centred when it fits; wider than the box (phones), it starts from the left edge. Below the toolbar either way.
+  return { x: Math.round(shown <= boxWidth - 32 ? (boxWidth - shown) / 2 : 16), y: TOP_GAP, zoom };
+}
+
+/** Zoom out, the zoom level, zoom in, fit the whole diagram, 100%. */
+function Toolbar() {
+  const rf = useReactFlow();
+  const { zoom } = useViewport();
+  const btn =
+    "inline-flex h-7 min-w-7 items-center justify-center rounded-md px-1.5 text-[11.5px] font-medium hover:bg-black/5 dark:hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-1";
+  return (
+    <div
+      className="flex items-center gap-0.5 rounded-lg border p-0.5 shadow-sm backdrop-blur"
+      style={{ background: `color-mix(in srgb, ${paperVar("bg")} 88%, white)`, borderColor: paperVar("dot"), color: paperVar("text") }}
+    >
+      <button type="button" className={btn} onClick={() => rf.zoomOut({ duration: 150 })} aria-label="Zoom out">
+        <Minus size={14} />
+      </button>
+      <span className="w-11 text-center text-[11.5px] tabular-nums" style={{ fontFamily: MONO }} aria-live="polite">
+        {Math.round(zoom * 100)}%
+      </span>
+      <button type="button" className={btn} onClick={() => rf.zoomIn({ duration: 150 })} aria-label="Zoom in">
+        <Plus size={14} />
+      </button>
+      <span className="mx-0.5 h-4 w-px" style={{ background: paperVar("dot") }} />
+      <button type="button" className={`${btn} gap-1`} onClick={() => rf.fitView({ padding: 0.08, duration: 250 })} aria-label="Fit the whole diagram">
+        <Scan size={13} /> Fit
+      </button>
+      <button type="button" className={btn} onClick={() => rf.zoomTo(1, { duration: 200 })} aria-label="Zoom to 100%">
+        100%
+      </button>
+    </div>
+  );
+}
+
+/**
+ * The interactive diagram in the paper look. Hovering a box highlights its arrows (and shows the ones hidden by
+ * default); selecting it animates them and opens a panel with its files. Positions and arrow routes come from the
+ * layout computed once by the worker. Every link is built by code.
  */
 export default function RepoCanvas({ graph, layout, owner, name, sha }: { graph: RepoGraph; layout: RepoLayout; owner: string; name: string; sha: string }) {
-  const { resolved } = useTheme();
   const [selected, setSelected] = useState<string | null>(null);
-  const kindOf = useMemo(() => new Map(graph.groups.map((g) => [g.id, g.kind])), [graph]);
-  const touching = useMemo(() => {
-    if (!selected) return null;
-    const s = new Set([selected]);
-    for (const e of graph.edges) if (e.from === selected || e.to === selected) s.add(e.from === selected ? e.to : e.from);
+  const [hovered, setHovered] = useState<string | null>(null);
+  const shapes = useMemo(() => diagramShapes(graph, layout), [graph, layout]);
+  const focus = selected ?? hovered;
+  const near = useMemo(() => {
+    if (!focus) return null;
+    const s = new Set([focus]);
+    for (const e of shapes.edges) if (e.from === focus || e.to === focus) s.add(e.from === focus ? e.to : e.from);
     return s;
-  }, [selected, graph]);
+  }, [focus, shapes]);
 
-  const nodes = useMemo<Node[]>(() => {
-    const list: Node[] = [];
-    for (const g of graph.groups) {
-      const b = layout.groups[g.id];
-      if (!b) continue;
-      list.push({
-        id: `g:${g.id}`,
-        type: "area",
+  const nodes = useMemo<Node[]>(
+    () => [
+      ...shapes.bands.map((b) => ({
+        id: `band:${b.id}`,
+        type: "band",
         position: { x: b.x, y: b.y },
-        data: { label: g.label, colour: groupColour(g.kind) },
+        data: { label: b.label, layer: b.layer },
         style: { width: b.width, height: b.height },
         selectable: false,
         draggable: false,
+        focusable: false,
         zIndex: 0,
-      });
-    }
-    for (const p of graph.parts) {
-      const b = layout.parts[p.id];
-      if (!b || !layout.groups[p.group]) continue;
-      list.push({
-        id: p.id,
-        type: "part",
-        parentId: `g:${p.group}`,
-        position: { x: b.x, y: b.y },
-        data: { part: p, colour: groupColour(kindOf.get(p.group) ?? "other"), dim: !!touching && !touching.has(p.id), active: selected === p.id },
-        style: { width: b.width, height: b.height },
+      })),
+      ...shapes.bands.map((b) => ({
+        id: `title:${b.id}`,
+        type: "title",
+        position: { x: b.title.x, y: b.title.y },
+        data: { label: b.title.text, layer: b.layer },
+        style: { width: b.title.width, height: b.title.height },
+        selectable: false,
         draggable: false,
-        zIndex: 1,
-      });
-    }
-    return list;
-  }, [graph, layout, kindOf, touching, selected]);
+        focusable: false,
+        zIndex: 4,
+      })),
+      ...shapes.nodes.map((n) => ({
+        id: n.id,
+        type: "box",
+        position: { x: n.x, y: n.y },
+        data: { node: n, dim: !!near && !near.has(n.id), active: selected === n.id, hot: hovered === n.id },
+        style: { width: n.width, height: n.height },
+        draggable: false,
+        zIndex: 2,
+      })),
+    ],
+    [shapes, near, selected, hovered],
+  );
 
   const edges = useMemo<Edge[]>(
     () =>
-      graph.edges.map((e, i) => {
-        const on = !!selected && (e.from === selected || e.to === selected);
-        return {
-          id: `e${i}`,
-          source: e.from,
-          target: e.to,
-          label: e.label || undefined,
-          type: "smoothstep",
-          animated: on,
-          markerEnd: { type: MarkerType.ArrowClosed, width: 16, height: 16 },
-          style: { strokeWidth: on ? 2 : 1.3, opacity: selected && !on ? 0.2 : 0.85 },
-          labelStyle: { fontSize: 11 },
-          labelBgStyle: { fillOpacity: 0.85 },
-          zIndex: 2,
-        };
-      }),
-    [graph, selected],
+      shapes.edges
+        .filter((e) => !e.secondary || (focus && (e.from === focus || e.to === focus)))
+        .map((e) => {
+          const on = !!focus && (e.from === focus || e.to === focus);
+          return { id: `e${e.index}`, source: e.from, target: e.to, type: "routed", data: { edge: e, on, dim: !!focus && !on }, zIndex: on ? 3 : 1, focusable: false };
+        }),
+    [shapes, focus],
   );
 
   const part = selected ? graph.parts.find((p) => p.id === selected) : null;
+  const wrap = useRef<HTMLDivElement>(null);
+  const [boxW, setBoxW] = useState(0);
+  useEffect(() => setBoxW(wrap.current?.clientWidth ?? 0), []);
+  // Wait for the box's width, so the first view is right from the first frame.
+  if (!boxW) return <div ref={wrap} className="h-full w-full" />;
 
   return (
-    <ReactFlow
-      nodes={nodes}
-      edges={edges}
-      nodeTypes={nodeTypes}
-      forceColorMode={resolved}
-      fitView
-      fitViewOptions={{ padding: 0.12 }}
-      minZoom={0.2}
-      maxZoom={2.5}
-      nodesDraggable={false}
-      nodesConnectable={false}
-      elementsSelectable
-      edgesFocusable={false}
-      onNodeClick={(_, n) => setSelected((s) => (n.type === "part" ? (s === n.id ? null : n.id) : null))}
-      onPaneClick={() => setSelected(null)}
-      proOptions={{ hideAttribution: true }}
-      aria-label={`Architecture diagram of ${owner}/${name}`}
-    >
-      <Background gap={20} size={1} />
-      <Controls showInteractive={false} position="bottom-left" />
-      {part && (
-        <Panel position="top-right" className="!m-3 w-72 max-w-[calc(100%-1.5rem)] rounded-xl border border-border bg-background/95 p-4 shadow-lg backdrop-blur">
-          <div className="flex items-start gap-2">
-            <h3 className="flex-1 font-medium">{part.label}</h3>
-            <button type="button" className="icon-btn -m-1" onClick={() => setSelected(null)} aria-label="Close">
-              <X size={15} />
-            </button>
-          </div>
-          <p className="mt-1 text-sm text-muted-foreground">{part.description}</p>
-          {part.paths.length > 0 && (
-            <ul className="mt-3 max-h-48 space-y-1 overflow-y-auto text-xs">
-              {part.paths.map((p) => {
-                const dir = p.endsWith("/");
-                return (
-                  <li key={p}>
-                    <a
-                      className="inline-flex items-center gap-1.5 font-mono text-muted-foreground hover:text-foreground"
-                      href={githubUrl(owner, name, sha, p.replace(/\/$/, ""), dir)}
-                      target="_blank"
-                      rel="noopener noreferrer nofollow"
-                    >
-                      {dir ? <Folder className="size-3.5 shrink-0" /> : <FileText className="size-3.5 shrink-0" />}
-                      <span className="truncate">{p}</span>
-                    </a>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
+    <div ref={wrap} className="h-full w-full">
+      <ReactFlow
+        className="repo-flow"
+        defaultViewport={openingViewport(layout.width, boxW)}
+        nodes={nodes}
+        edges={edges}
+        nodeTypes={nodeTypes}
+        edgeTypes={edgeTypes}
+        forceColorMode="light"
+        minZoom={0.15}
+        maxZoom={2.5}
+        nodesDraggable={false}
+        nodesConnectable={false}
+        elementsSelectable
+        edgesFocusable={false}
+        onNodeClick={(_, n) => setSelected((s) => (n.type === "box" ? (s === n.id ? null : n.id) : null))}
+        onNodeMouseEnter={(_, n) => n.type === "box" && setHovered(n.id)}
+        onNodeMouseLeave={() => setHovered(null)}
+        onPaneClick={() => setSelected(null)}
+        proOptions={{ hideAttribution: true }}
+        aria-label={`Architecture diagram of ${owner}/${name}`}
+        style={{ background: paperVar("bg") }}
+      >
+        <Background variant={BackgroundVariant.Dots} gap={20} size={1.3} color={paperVar("dot")} />
+        <Panel position="top-right" className="!m-3">
+          <Toolbar />
         </Panel>
-      )}
-    </ReactFlow>
+        <Panel
+          position="bottom-right"
+          className="!m-3 flex items-center gap-3 rounded-lg border px-3 py-1.5 text-[10.5px]"
+          style={{ background: `color-mix(in srgb, ${paperVar("bg")} 88%, white)`, borderColor: paperVar("dot"), color: paperVar("label"), fontFamily: MONO }}
+        >
+          <span className="inline-flex items-center gap-1.5">
+            <svg width="22" height="6" aria-hidden>
+              <line x1="0" y1="3" x2="22" y2="3" stroke="currentColor" strokeWidth="1.4" />
+            </svg>
+            from the code
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <svg width="22" height="6" aria-hidden>
+              <line x1="0" y1="3" x2="22" y2="3" stroke="currentColor" strokeWidth="1.4" strokeDasharray="4 4" />
+            </svg>
+            inferred by AI
+          </span>
+        </Panel>
+        {part && (
+          <Panel position="top-left" className="!m-3 w-72 max-w-[calc(100%-1.5rem)] rounded-xl border border-border bg-background/95 p-4 text-foreground shadow-lg backdrop-blur">
+            <div className="flex items-start gap-2">
+              <h3 className="flex-1 font-medium">{part.label}</h3>
+              <button type="button" className="icon-btn -m-1" onClick={() => setSelected(null)} aria-label="Close">
+                <X size={15} />
+              </button>
+            </div>
+            <p className="mt-1 text-sm text-muted-foreground">{part.description}</p>
+            {part.paths.length > 0 && (
+              <ul className="mt-3 max-h-48 space-y-1 overflow-y-auto text-xs">
+                {part.paths.map((p) => {
+                  const dir = p.endsWith("/");
+                  return (
+                    <li key={p}>
+                      <a
+                        className="inline-flex items-center gap-1.5 font-mono text-muted-foreground hover:text-foreground"
+                        href={githubUrl(owner, name, sha, p.replace(/\/$/, ""), dir)}
+                        target="_blank"
+                        rel="noopener noreferrer nofollow"
+                      >
+                        {dir ? <Folder className="size-3.5 shrink-0" /> : <FileText className="size-3.5 shrink-0" />}
+                        <span className="truncate">{p}</span>
+                      </a>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </Panel>
+        )}
+      </ReactFlow>
+    </div>
   );
 }

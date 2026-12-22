@@ -1,7 +1,8 @@
 import { ImageResponse } from "next/og";
 import { getRepo, servedAnalysis } from "@/lib/db/repos";
 import { dbEnabled } from "@/lib/db/pool";
-import { groupColour } from "./colours";
+import { diagramShapes } from "./draw";
+import { TONES } from "./palette";
 import { parseRepoName } from "./names";
 
 export const OG_SIZE = { width: 1200, height: 630 };
@@ -23,17 +24,12 @@ export async function repoOgImage(params: Promise<{ owner: string; repo: string 
   const L = a?.layout;
   const scale = L ? Math.min(area.w / L.width, area.h / L.height, 1.2) : 1;
   const offX = L ? area.x + (area.w - L.width * scale) / 2 : 0;
-  const boxes: { x: number; y: number; w: number; h: number; c: string; group: boolean }[] = [];
+  const boxes: { x: number; y: number; w: number; h: number; c: string; f: string; group: boolean; round: boolean }[] = [];
   if (a && L) {
-    for (const g of a.graph.groups) {
-      const b = L.groups[g.id];
-      if (!b) continue;
-      const c = groupColour(g.kind);
-      boxes.push({ x: offX + b.x * scale, y: area.y + b.y * scale, w: b.width * scale, h: b.height * scale, c, group: true });
-      for (const part of a.graph.parts.filter((x) => x.group === g.id)) {
-        const pb = L.parts[part.id];
-        if (pb) boxes.push({ x: offX + (b.x + pb.x) * scale, y: area.y + (b.y + pb.y) * scale, w: pb.width * scale, h: pb.height * scale, c, group: false });
-      }
+    const shapes = diagramShapes(a.graph, L);
+    for (const b of shapes.bands) boxes.push({ x: offX + b.x * scale, y: area.y + b.y * scale, w: b.width * scale, h: b.height * scale, c: TONES.dark[b.layer].border, f: TONES.dark[b.layer].area, group: true, round: false });
+    for (const n of shapes.nodes) {
+      boxes.push({ x: offX + n.x * scale, y: area.y + n.y * scale, w: n.width * scale, h: n.height * scale, c: TONES.dark[n.layer].boxBorder, f: TONES.dark[n.layer].box, group: false, round: n.shape === "actor" });
     }
   }
 
@@ -58,9 +54,9 @@ export async function repoOgImage(params: Promise<{ owner: string; repo: string 
               width: b.w,
               height: b.h,
               display: "flex",
-              borderRadius: b.group ? 12 : 7,
+              borderRadius: b.round ? b.h / 2 : b.group ? 12 : 7,
               border: `${b.group ? 1.5 : 2}px solid ${b.c}`,
-              background: b.group ? `${b.c}1f` : "#18181b",
+              background: b.f,
             }}
           />
         ))}

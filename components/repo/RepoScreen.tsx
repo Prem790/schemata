@@ -13,7 +13,8 @@ import { githubUrl, repoPagePath } from "@/lib/repo/names";
 import { type RepoState, repoState } from "@/lib/repo/state";
 import type { SessionUser } from "@/lib/session";
 import { RepoActions } from "./RepoActions";
-import { RepoDiagram, groupColour } from "./RepoDiagram";
+import { layerForKind, TONES } from "@/lib/repo/palette";
+import { RepoDiagram } from "./RepoDiagram";
 import { RepoViewer } from "./RepoViewer";
 
 /**
@@ -186,7 +187,7 @@ function Body({ repo, state, user, admin, path }: { repo: RepoRow; state: RepoSt
         {byGroup.map(({ grp, parts }) => (
           <div key={grp.id}>
             <h3 className="mb-2 flex items-center gap-2 text-sm font-semibold">
-              <span className="size-2.5 rounded-sm" style={{ background: groupColour(grp.kind) }} aria-hidden />
+              <span className="size-2.5 rounded-sm" style={{ background: TONES.light[grp.layer ?? layerForKind(grp.kind)].title }} aria-hidden />
               {grp.label}
             </h3>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">

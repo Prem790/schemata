@@ -1,61 +1,129 @@
-import { groupColour } from "./colours";
-import type { RepoGraph, RepoLayout } from "./graph";
+import { type DiagramShapes, diagramShapes } from "./draw";
+import type { Layer, RepoGraph, RepoLayout } from "./graph";
+import { FILE_GLYPH, ICON, iconSvg } from "./icons";
+import { BOX } from "./layoutText";
+import { SHEET, type Sheet, TONES, type Theme, type Tone, paperVar } from "./palette";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+const round = (n: number) => Math.round(n * 10) / 10;
+const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, Math.max(1, n - 1))}…` : s);
+export const FONT = "Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif";
+export const MONO = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+
+export type PaperColours = { sheet: (k: keyof Sheet) => string; tone: (layer: Layer, k: keyof Tone) => string };
+/** Colours as CSS variables (the page: they follow the theme) or as hex values (files: always the light sheet). */
+export const cssColours: PaperColours = { sheet: (k) => paperVar(k), tone: (l, k) => paperVar(l, k) };
+export const hexColours = (theme: Theme = "light"): PaperColours => ({ sheet: (k) => SHEET[theme][k], tone: (l, k) => TONES[theme][l][k] });
 
 /**
- * The diagram as a standalone SVG file (light colours, every value inline so it looks the same anywhere), with the
- * repository's name as a title. All text is escaped.
+ * The diagram as SVG markup (no outer <svg>), in the paper look: pastel group areas with small-caps titles, quiet
+ * arrows (dashed when inferred, left out when secondary unless `allArrows`), small labels on the arrows, then the
+ * boxes with their main file. All text is escaped; ids are prefixed so two diagrams on a page don't clash.
  */
-export function repoSvg(graph: RepoGraph, layout: RepoLayout, title: string): string {
-  const pad = 24;
-  const top = 44;
-  const w = Math.ceil(layout.width + pad * 2);
-  const h = Math.ceil(layout.height + pad * 2 + top);
+export function diagramSvgBody(s: DiagramShapes, c: PaperColours, opts: { idPrefix?: string; allArrows?: boolean } = {}): string {
+  const id = opts.idPrefix ?? "rp";
   const out: string[] = [
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif">`,
-    `<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#71717a"/></marker></defs>`,
-    `<rect width="100%" height="100%" fill="#ffffff"/>`,
-    `<text x="${pad}" y="${pad + 14}" font-size="17" font-weight="600" fill="#18181b">${esc(title)}</text>`,
-    `<g transform="translate(${pad} ${pad + top})">`,
+    `<defs><marker id="${id}-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M0,0.5 L10,5 L0,9.5 z" fill="${c.sheet("line")}"/></marker>` +
+      `<filter id="${id}-s" x="-10%" y="-20%" width="120%" height="150%"><feDropShadow dx="0" dy="1" stdDeviation="1.2" flood-color="#0f172a" flood-opacity="0.08"/></filter></defs>`,
   ];
-  for (const g of graph.groups) {
-    const b = layout.groups[g.id];
-    if (!b) continue;
-    const c = groupColour(g.kind);
-    out.push(`<rect x="${b.x}" y="${b.y}" width="${b.width}" height="${b.height}" rx="12" fill="${c}" fill-opacity="0.07" stroke="${c}" stroke-opacity="0.45"/>`);
-    out.push(`<text x="${b.x + 14}" y="${b.y + 24}" font-size="13" font-weight="600" fill="${c}">${esc(clip(g.label, 40))}</text>`);
+  for (const b of s.bands) {
+    out.push(`<rect x="${b.x}" y="${b.y}" width="${b.width}" height="${b.height}" rx="14" fill="${c.tone(b.layer, "area")}" stroke="${c.tone(b.layer, "border")}" stroke-width="1"/>`);
   }
-  for (const e of layout.edges) {
-    out.push(`<polyline points="${e.points.map((p) => `${p.x},${p.y}`).join(" ")}" fill="none" stroke="#71717a" stroke-width="1.3" marker-end="url(#a)"/>`);
+  const edges = s.edges.filter((e) => opts.allArrows || !e.secondary);
+  for (const e of edges) {
+    out.push(`<path d="${e.d}" fill="none" stroke="${c.sheet("line")}" stroke-width="1.25"${e.dashed ? ` stroke-dasharray="4 4"` : ""} marker-end="url(#${id}-a)"/>`);
   }
-  for (const p of graph.parts) {
-    const b = layout.parts[p.id];
-    const g = layout.groups[p.group];
-    if (!b || !g) continue;
-    const c = groupColour(graph.groups.find((x) => x.id === p.group)?.kind ?? "other");
-    const x = g.x + b.x;
-    const y = g.y + b.y;
-    out.push(`<rect x="${x}" y="${y}" width="${b.width}" height="${b.height}" rx="9" fill="#ffffff" stroke="${c}" stroke-width="1.4"/>`);
-    out.push(`<text x="${x + b.width / 2}" y="${y + b.height / 2 + 4}" text-anchor="middle" font-size="12.5" fill="#18181b">${esc(clip(p.label, Math.floor(b.width / 7.2)))}</text>`);
+  for (const e of edges) {
+    if (!e.label) continue;
+    const l = e.label;
+    out.push(`<rect x="${l.x}" y="${l.y + 2}" width="${l.width}" height="${l.height - 4}" rx="3" fill="${l.on ? c.tone(l.on, "area") : c.sheet("bg")}"/>`);
+    out.push(`<text x="${l.x + l.width / 2}" y="${l.y + l.height / 2 + 3.4}" text-anchor="middle" font-size="10" font-family="${MONO}" fill="${c.sheet("label")}">${esc(l.text)}</text>`);
   }
-  out.push(`</g></svg>`);
+  // Group titles above the arrows, on a plate of the area's colour, so a line passing under never hides the text.
+  for (const b of s.bands) {
+    const t = b.title;
+    out.push(`<rect x="${t.x}" y="${t.y}" width="${t.width}" height="${t.height}" rx="4" fill="${c.tone(b.layer, "area")}"/>`);
+    out.push(`<text x="${t.x + 7}" y="${t.y + 13.5}" font-size="10.5" font-weight="600" letter-spacing="1.1" font-family="${MONO}" fill="${c.tone(b.layer, "title")}">${esc(t.text)}</text>`);
+  }
+  for (const n of s.nodes) {
+    const actor = n.shape === "actor";
+    const icon = c.tone(n.layer, "title");
+    out.push(
+      `<rect x="${n.x}" y="${n.y}" width="${n.width}" height="${n.height}" rx="${actor ? n.height / 2 : 9}" fill="${c.tone(n.layer, "box")}" stroke="${c.tone(n.layer, "boxBorder")}" stroke-width="1" filter="url(#${id}-s)"/>`,
+    );
+    if (actor) {
+      // Icon and name centred together.
+      const label = clip(n.label, Math.floor((n.width - BOX.textX - BOX.pad) / 7.1));
+      const left = n.x + (n.width - (ICON.size + ICON.gap + label.length * 7.1)) / 2;
+      const base = n.y + n.height / 2 + 4.3;
+      out.push(iconSvg(n.icon, round(left), round(base - 10.8), ICON.size, icon));
+      out.push(`<text x="${round(left + ICON.size + ICON.gap)}" y="${base}" font-size="12.5" font-weight="600" fill="${c.sheet("text")}">${esc(label)}</text>`);
+      continue;
+    }
+    const chars = Math.floor((n.width - BOX.textX - BOX.pad) / 7.1);
+    const base = n.sub ? n.y + n.height / 2 - 2.5 : n.y + n.height / 2 + 4.3;
+    out.push(iconSvg(n.icon, n.x + BOX.pad, round(base - 10.8), ICON.size, icon));
+    out.push(`<text x="${n.x + BOX.textX}" y="${base}" font-size="12.5" font-weight="600" fill="${c.sheet("text")}">${esc(clip(n.label, chars))}</text>`);
+    if (!n.sub) continue;
+    const subBase = n.y + n.height / 2 + 13;
+    const badge = n.badge && n.width - BOX.textX - BOX.pad - n.badge.width - BOX.badgeGap >= 40 ? n.badge : null;
+    const room = n.width - BOX.textX - BOX.pad - (badge ? badge.width + BOX.badgeGap : 0);
+    out.push(`<text x="${n.x + BOX.textX}" y="${subBase}" font-size="10.5" font-family="${MONO}" fill="${c.sheet("sub")}">${esc(clip(n.sub, Math.floor(room / 6.4)))}</text>`);
+    if (badge) {
+      const bx = n.x + n.width - BOX.pad - badge.width;
+      const by = subBase - 10.5;
+      const ink = c.tone(n.layer, "title");
+      out.push(`<g><title>${esc(badge.title)}</title>`);
+      out.push(`<rect x="${round(bx)}" y="${round(by)}" width="${badge.width}" height="${BOX.badgeHeight}" rx="7" fill="${c.tone(n.layer, "area")}"/>`);
+      out.push(`<path d="${FILE_GLYPH}" transform="translate(${round(bx + BOX.badgePad - 1)} ${round(by + 3)}) scale(0.333)" fill="none" stroke="${ink}" stroke-width="2.4" stroke-linejoin="round"/>`);
+      out.push(`<text x="${round(bx + BOX.badgePad + BOX.badgeGlyph)}" y="${round(by + 10)}" font-size="${BOX.badgeFont}" font-weight="500" fill="${ink}">${esc(badge.text)}</text></g>`);
+    }
+  }
   return out.join("\n");
+}
+
+/**
+ * The diagram as a standalone SVG file on the light paper sheet (every value inline so it looks the same anywhere),
+ * with the repository's name as a title. `allArrows` includes the arrows the page shows only on hover.
+ */
+export function repoSvg(graph: RepoGraph, layout: RepoLayout, title: string, opts: { allArrows?: boolean } = {}): string {
+  const s = diagramShapes(graph, layout);
+  const c = hexColours("light");
+  const pad = 28;
+  const top = 44;
+  const w = Math.ceil(s.width + pad * 2);
+  const h = Math.ceil(s.height + pad * 2 + top);
+  return [
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" font-family="${FONT}">`,
+    `<defs><pattern id="rp-dots" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="${c.sheet("dot")}"/></pattern></defs>`,
+    `<rect width="100%" height="100%" fill="${c.sheet("bg")}"/><rect width="100%" height="100%" fill="url(#rp-dots)"/>`,
+    `<text x="${pad}" y="${pad + 14}" font-size="17" font-weight="600" fill="${c.sheet("text")}">${esc(title)}</text>`,
+    `<g transform="translate(${pad} ${pad + top})">`,
+    diagramSvgBody(s, c, { allArrows: opts.allArrows }),
+    `</g></svg>`,
+  ].join("\n");
 }
 
 /** Mermaid flowchart of the same diagram: one subgraph per area, labelled arrows. Labels are quoted and escaped. */
 export function repoMermaid(graph: RepoGraph): string {
   const q = (s: string) => `"${s.replace(/"/g, "#quot;").replace(/[<>]/g, "")}"`;
   const id = (s: string) => `n_${s.replace(/[^A-Za-z0-9_]/g, "_")}`;
-  const lines = ["flowchart LR"];
+  const lines = ["flowchart TD"];
   for (const g of graph.groups) {
+    const parts = graph.parts.filter((x) => x.group === g.id);
+    if (g.layer === "actor" || g.id === "actors") {
+      for (const p of parts) lines.push(`  ${id(p.id)}([${q(p.label)}])`);
+      continue;
+    }
     lines.push(`  subgraph ${id(`g_${g.id}`)}[${q(g.label)}]`);
-    for (const p of graph.parts.filter((x) => x.group === g.id)) {
+    for (const p of parts) {
       lines.push(p.kind === "external" || p.kind === "database" ? `    ${id(p.id)}[(${q(p.label)})]` : `    ${id(p.id)}[${q(p.label)}]`);
     }
     lines.push("  end");
   }
-  for (const e of graph.edges) lines.push(e.label ? `  ${id(e.from)} -->|${q(e.label)}| ${id(e.to)}` : `  ${id(e.from)} --> ${id(e.to)}`);
+  for (const e of graph.edges) {
+    const arrow = e.source === "inferred" ? "-.->" : "-->";
+    lines.push(e.label ? `  ${id(e.from)} ${arrow}|${q(e.label)}| ${id(e.to)}` : `  ${id(e.from)} ${arrow} ${id(e.to)}`);
+  }
   return lines.join("\n") + "\n";
 }

@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { track } from "@/lib/analytics/client";
 import { repoMermaid, repoSvg } from "@/lib/repo/export";
 import type { RepoGraph, RepoLayout } from "@/lib/repo/graph";
+import { paperCss } from "@/lib/repo/palette";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 
@@ -121,8 +122,20 @@ export function RepoViewer({ children, ...props }: CanvasProps & { children: Rea
           {full ? <Minimize /> : <Maximize />}
         </Button>
       </div>
-      <div ref={box} className={`overflow-hidden rounded-xl border border-border bg-card ${full ? "h-screen rounded-none" : "h-[60vh] min-h-[360px] sm:h-[70vh] sm:min-h-[420px]"}`}>
-        {Canvas ? <Canvas {...props} /> : <div className="h-full overflow-auto">{children}</div>}
+      {/* The diagram's own colours (light and dark), shared by the canvas and the server-drawn SVG. */}
+      <style dangerouslySetInnerHTML={{ __html: paperCss() }} />
+      <div
+        ref={box}
+        className={`repo-paper overflow-hidden rounded-xl border border-border ${full ? "h-screen rounded-none" : "min-h-[480px] w-full"}`}
+        // As tall as the diagram needs at full width, between 480 px and 85% of the screen.
+        style={{
+          background: "var(--rp-bg)",
+          backgroundImage: "radial-gradient(var(--rp-dot) 1.2px, transparent 1.3px)",
+          backgroundSize: "20px 20px",
+          ...(full ? {} : { aspectRatio: `${props.layout.width + 48} / ${props.layout.height + 48}`, maxHeight: "85vh" }),
+        }}
+      >
+        {Canvas ? <Canvas {...props} /> : <div className="h-full overflow-auto py-6">{children}</div>}
       </div>
     </div>
   );

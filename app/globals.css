@@ -276,3 +276,15 @@
     @apply inline-flex h-8 w-8 items-center justify-center rounded-full bg-zinc-900 text-white transition-opacity hover:opacity-85 disabled:cursor-not-allowed disabled:opacity-25 dark:bg-zinc-100 dark:text-zinc-900;
   }
 }
+
+/* Repository diagram: the arrows of a hovered or selected box flow in their direction. */
+@media (prefers-reduced-motion: no-preference) {
+  .repo-edge-on {
+    animation: repo-edge-flow 0.9s linear infinite;
+  }
+}
+@keyframes repo-edge-flow {
+  to {
+    stroke-dashoffset: -20;
+  }
+}

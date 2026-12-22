@@ -2,6 +2,7 @@ import { z } from "zod";
 import { KIND_FOR_LAYER, type Layer, type RepoEdge, type RepoGraph, type RepoGroup, type RepoPart } from "./graph";
 import { escapeRepoText } from "./prompt";
 import type { RepoFacts } from "./facts";
+import { callerOf, capArrows, entryFor } from "./rules";
 import type { Understanding } from "./understand";
 
 /**
@@ -49,8 +50,10 @@ Return JSON only, matching the schema:
 - groups: at most ${MAP_LIMITS.groups} coloured areas, one per layer (entry: CLI, API, UI; core; engine: drivers, adapters,
   integrations; data; external: outside services). Labels can be specific to the project ("Keyword runtime").
 - placements: put every module and external service in one group (part = its id, group = a group id).
-- edges: at most ${MAP_LIMITS.edges} arrows that explain how it works: actor -> entry module, caller -> callee, module -> the data or
-  outside service it uses. Prefer arrows the import graph shows ("a -> b" means a imports b, so the arrow goes a -> b).
+- edges: at most ${MAP_LIMITS.edges} arrows that explain how it works: actor -> the entry module it uses (an API client -> the
+  API server, an MCP client -> the MCP server), caller -> callee, module -> the data or outside service it uses. Every
+  outside service needs an arrow from the module that calls it. At most 4 arrows leave any one module: keep the ones
+  that matter most. Prefer arrows the import graph shows ("a -> b" means a imports b, so the arrow goes a -> b).
   Include an arrow for each pair of consecutive steps in the key flows when it is real. Labels are 1-3 word verbs
   ("creates sessions", "locates elements", "falls back to"). No arrows from a part to itself, no duplicates.
 Use only the ids given.`;
@@ -95,7 +98,7 @@ export function mapPrompt(repo: { owner: string; name: string }, u: Understandin
 }
 
 export type FinalFlow = { title: string; steps: { part: string; file: string | null; action: string }[] };
-export type MapStats = { codeArrows: number; inferredArrows: number; addedArrows: number; droppedArrows: number };
+export type MapStats = { codeArrows: number; inferredArrows: number; addedArrows: number; droppedArrows: number; droppedParts: number };
 
 /**
  * Builds the diagram from pass 1 and pass 2 and checks it: groups capped and typed by layer; every part placed
@@ -132,7 +135,7 @@ export function buildGraph(
   const placed = new Map(r.placements.filter((p) => groups.some((g) => g.id === p.group && g.id !== "actors")).map((p) => [p.part, p.group]));
 
   const parts: RepoPart[] = [
-    ...u.actors.map((a) => ({ id: a.id, label: a.label, group: "actors", kind: "actor", description: a.description || a.label, paths: [], main: null, fileCount: 0 })),
+    ...u.actors.map((a) => ({ id: a.id, label: a.label, group: "actors", kind: "actor", actorKind: a.kind, description: a.description || a.label, paths: [], main: null, fileCount: 0 })),
     ...u.modules.map((m) => ({ id: m.id, label: m.label, group: placed.get(m.id) ?? groupFor(m.layer), kind: "code", description: m.description, paths: m.paths, main: m.main, fileCount: m.fileCount })),
     ...u.externals.map((e) => ({ id: e.id, label: e.label, group: placed.get(e.id) ?? groupFor("external"), kind: "external", description: e.description || e.label, paths: [], main: null, fileCount: 0 })),
   ];
@@ -161,8 +164,25 @@ export function buildGraph(
     edges.push({ from: e.from, to: e.to, label: label(e.label) || "uses", ...typeOf(e.from, e.to) });
   }
 
-  // Every actor reaches the project: to a module with a detected entry point, else the first entry-layer module.
+  // Each actor points at the entry that matches how it uses the project (API client -> API server, MCP client -> MCP
+  // server); the model's other arrows from that actor are replaced. Actors with no clear match keep the model's arrows,
+  // or reach a module with a detected entry point, else the first entry-layer module.
   for (const a of u.actors) {
+    const match = entryFor(a, u.modules);
+    if (match) {
+      const own = edges.find((e) => e.from === a.id && e.to === match);
+      for (let i = edges.length - 1; i >= 0; i--) {
+        if (edges[i].from === a.id && edges[i] !== own) {
+          seen.delete(key(a.id, edges[i].to));
+          edges.splice(i, 1);
+        }
+      }
+      if (!own) {
+        seen.add(key(a.id, match));
+        edges.push({ from: a.id, to: match, label: "uses", ...typeOf(a.id, match) });
+      }
+      continue;
+    }
     if (edges.some((e) => e.from === a.id)) continue;
     const target = u.modules.find((m) => entryModules.has(m.id)) ?? u.modules.find((m) => m.layer === "entry") ?? u.modules[0];
     seen.add(key(a.id, target.id));
@@ -180,23 +200,56 @@ export function buildGraph(
     added++;
   }
 
+  // No box without an arrow. A code module is joined by its strongest import link (either way); an outside service
+  // is called by the module that names it ("Appium" in the driver module), or dropped when nothing does.
+  const linked = (id: string) => edges.some((e) => e.from === id || e.to === id);
+  const codeParts = parts.filter((p) => p.kind === "code");
+  let droppedParts = 0;
+  for (const p of [...parts]) {
+    if (p.kind === "actor" || linked(p.id)) continue;
+    if (p.kind === "external") {
+      const caller = callerOf(p, codeParts);
+      if (caller) {
+        seen.add(key(caller, p.id));
+        edges.push({ from: caller, to: p.id, label: "calls", source: "inferred" });
+      } else {
+        parts.splice(parts.indexOf(p), 1);
+        droppedParts++;
+      }
+      continue;
+    }
+    const link = links.find((l) => (l.from === p.id || l.to === p.id) && ids.has(l.from) && ids.has(l.to) && l.from !== l.to);
+    if (link) {
+      seen.add(key(link.from, link.to));
+      edges.push({ from: link.from, to: link.to, label: "uses", source: "code", weight: link.n });
+    }
+  }
+
+  // At most 5 arrows leave a box; its 3 strongest are drawn, the rest on hover.
+  const capped = capArrows(
+    edges.filter((e) => parts.some((p) => p.id === e.from) && parts.some((p) => p.id === e.to)),
+    new Set(u.actors.map((a) => a.id)),
+  );
+  dropped += capped.dropped;
+
   const used = new Set(parts.map((p) => p.group));
   const graph: RepoGraph = {
     summary: u.summary,
     howItWorks: u.howItWorks.map((sec) => `${sec.heading}: ${sec.bullets.join(" ")}`),
     groups: groups.filter((g) => used.has(g.id)),
     parts,
-    edges,
+    edges: capped.edges,
   };
   return {
     ok: true,
     graph,
     flows: checkFlows(u.flows, graph),
     stats: {
-      codeArrows: edges.filter((e) => e.source === "code").length,
-      inferredArrows: edges.filter((e) => e.source === "inferred").length,
+      codeArrows: graph.edges.filter((e) => e.source === "code").length,
+      inferredArrows: graph.edges.filter((e) => e.source === "inferred").length,
       addedArrows: added,
       droppedArrows: dropped,
+      droppedParts,
     },
   };
 }

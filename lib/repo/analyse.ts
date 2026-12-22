@@ -3,11 +3,12 @@ import type { JsonRequest, LlmProvider } from "@/lib/llm/provider";
 import { type RepoFacts, extractFacts } from "./facts";
 import type { RepoGraph, RepoLayout } from "./graph";
 import { aggregate, buildImportGraph, importedBy, prefixAssigner } from "./imports";
-import { layoutGraph } from "./layout";
+import { layoutGraph, layoutQuality } from "./layout";
 import { type FinalFlow, MAP_SYSTEM, MapJsonSchema, buildGraph, mapPrompt } from "./map";
+import { ensureInterfaces } from "./rules";
 import { readSource } from "./source";
 import { isSupporting } from "./supporting";
-import { UNDERSTAND_SYSTEM, type Understanding, UnderstandingJsonSchema, checkUnderstanding, understandPrompt } from "./understand";
+import { UNDERSTAND_LIMITS, UNDERSTAND_SYSTEM, type Understanding, UnderstandingJsonSchema, checkUnderstanding, understandPrompt } from "./understand";
 
 /** The model's answer still failed the checks after the repair call. Retrying the same input won't help. */
 export class RepoCheckError extends Error {}
@@ -56,6 +57,9 @@ export async function analyseRepo(
     return c.ok ? { ok: true, value: c.value } : c;
   });
 
+  // An interface the project offers (MCP, HTTP API, CLI) but no module covers gets its entry module (engine v3).
+  u.value = ensureInterfaces(u.value, tree.files, facts, UNDERSTAND_LIMITS.modules);
+
   await progress("Drawing the diagram…");
   const assign = prefixAssigner(u.value.modules);
   const moduleImports = aggregate({ ...imports, edges: imports.edges.filter(([from, to]) => runtime(from) && runtime(to)) }, assign);
@@ -70,6 +74,8 @@ export async function analyseRepo(
   let layout: RepoLayout | null = null;
   try {
     layout = await layoutGraph(graph);
+    const q = layoutQuality(graph, layout);
+    console.info(`[repo] ${repo.owner}/${repo.name} layout ${layout.width}x${layout.height} aspect ${q.aspect.toFixed(2)} crossings ${q.crossings} through-boxes ${q.throughBoxes}`);
   } catch (err) {
     console.error("[repo] layout failed:", (err as Error).message);
   }

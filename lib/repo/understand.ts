@@ -5,6 +5,7 @@ import type { RepoFacts } from "./facts";
 import { type ImportGraph, aggregate, flatten, importedBy } from "./imports";
 import { keyFileScore, treeOutline } from "./select";
 import type { RepoSource } from "./source";
+import { isUtilityModule } from "./rules";
 import { isSupporting, isSupportingDir } from "./supporting";
 
 /**
@@ -91,15 +92,19 @@ The "Facts" section was worked out by code from the files: treat it as true.
 
 Return JSON only, matching the schema:
 - summary: 1-2 sentences on what the project is and does.
-- actors: 1-4 who or what uses it ("Tester", "Python caller", "Browser user", "API client"). kind: person, program or service.
+- actors: 1-4 who or what uses it ("Tester", "Python caller", "Browser user", "API client", "MCP client"), one per
+  way in. kind: person, program or service.
 - modules: ${UNDERSTAND_LIMITS.minModules}-${UNDERSTAND_LIMITS.modules} RUNTIME parts, the boxes of the diagram (aim for 8-16). Each has a short name, a layer
   (entry: CLI, API, UI, server entry points; core: the main logic; engine: drivers, adapters, plugins, integrations;
   data: models, storage, persistence), "paths" copied EXACTLY from the file tree (no leading "./"), "main" (the one
   file to read first, exactly as in the tree) and one sentence on what it does.
   Small repositories: one file per module. Large ones: one folder per module. Use the import graph to see what belongs
-  together. NEVER make modules for tests, fixtures, samples, examples, docs, scripts, CI, Docker or packaging.
+  together. NEVER make modules for tests, fixtures, samples, examples, docs, scripts, CI, Docker or packaging, and never
+  a module that is only a utility folder (utils, common, helpers, shared): put that code in the modules that use it.
+  Every interface the project offers (CLI, HTTP API, MCP server, web UI) gets its own entry module.
 - externals: outside services the code calls AT RUNTIME (a database server, an LLM API, Stripe, S3, a device). Not
-  package registries, not libraries, not build tools. Can be empty.
+  package registries, not libraries, not build tools. Name them as the code does ("Appium server", "OpenAI API"). Can be
+  empty.
 - howItWorks: 3-5 sections, each a short heading and 2-3 bullets. Name modules by their names.
 - flows: 3-4 key journeys through the code (for example "Running a test suite"). Each step: "part" (a module, actor or
   external id), "file" (exact path, or null) and what happens. Consecutive steps must be parts that really call each other.
@@ -220,13 +225,14 @@ export function checkUnderstanding(raw: unknown, repo: { files: Set<string>; dir
   for (const m of r.modules) {
     if (modules.length >= UNDERSTAND_LIMITS.modules || ids.has(m.id)) continue;
     const paths = [...new Set(m.paths.map(realPath).filter((p): p is string => !!p))].filter((p) => !(isFile(p) ? isSupporting(p) : isSupportingDir(p)));
-    if (!paths.length) continue;
+    // Utility folders alone ("common/", "utils.py") are never a box: their code shows up in the modules that use it.
+    if (!paths.length || isUtilityModule(paths)) continue;
     claim(m.id);
     const main = pickMain(paths, realPath(m.main), repo);
     modules.push({ id: m.id, label: m.label, layer: m.layer, main, paths: paths.map((p) => (isFile(p) ? p : `${p}/`)), description: m.description, fileCount: countFiles(paths, repo.files) });
   }
   if (modules.length < UNDERSTAND_LIMITS.minModules) {
-    return { ok: false, problems: [`only ${modules.length} modules point at runtime files that exist: give ${UNDERSTAND_LIMITS.minModules}-${UNDERSTAND_LIMITS.modules} modules with paths exactly as listed in the file tree, and never tests, samples, docs, scripts, CI or Docker`] };
+    return { ok: false, problems: [`only ${modules.length} modules point at runtime files that exist: give ${UNDERSTAND_LIMITS.minModules}-${UNDERSTAND_LIMITS.modules} modules with paths exactly as listed in the file tree, and never tests, samples, docs, scripts, CI, Docker or utility folders alone`] };
   }
   const externals = r.externals.filter((e) => claim(e.id)).slice(0, UNDERSTAND_LIMITS.externals);
 

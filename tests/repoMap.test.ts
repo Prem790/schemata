@@ -134,7 +134,7 @@ describe("pass 2: map", () => {
       { from: "user", to: "cli", label: "uses", source: "code" },
       { from: "core", to: "db", label: "uses", source: "code", weight: 6 },
     ]);
-    expect(r.stats).toEqual({ codeArrows: 3, inferredArrows: 1, addedArrows: 1, droppedArrows: 4 });
+    expect(r.stats).toEqual({ codeArrows: 3, inferredArrows: 1, addedArrows: 1, droppedArrows: 4, droppedParts: 0 });
     expect(r.flows.map((f) => f.steps.map((s) => s.part))).toEqual([["user", "cli", "core"]]);
     expect(g.howItWorks).toEqual(["Flow: The CLI calls the core."]);
   });

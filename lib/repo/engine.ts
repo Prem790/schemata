@@ -5,5 +5,7 @@
  *
  * 1: tree + README + key files, one model call (Phase 2 v1).
  * 2: the whole repository as a tarball, facts and the import graph by code, two model passes (understand, map).
+ * 3: top-to-bottom layout by layer with labels on the arrows; actors matched to their entry, an entry module for each
+ *    interface, no utility or unconnected boxes, at most 5 arrows per box (3 shown until hovered).
  */
-export const ENGINE_VERSION = 2;
+export const ENGINE_VERSION = 3;

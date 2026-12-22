@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import type { TreeEntry } from "@/lib/github/repo";
-import { checkGraph } from "@/lib/repo/graph";
 import { githubUrl, isReservedOwner, parseRepoInput, parseRepoName, repoPagePath } from "@/lib/repo/names";
 import { READ_LIMITS, filterTree, isSkipped, keyFileScore, pickKeyFiles, treeOutline } from "@/lib/repo/select";
 
@@ -83,56 +82,5 @@ describe("what we read of a repository", () => {
     expect(out.text.split("\n")[0]).toBe("src/  (2 files)");
     expect(out.complete).toBe(true);
     expect(treeOutline([d("src"), ...Array.from({ length: 100 }, (_, i) => f(`src/f${i}.ts`))], 200).complete).toBe(false);
-  });
-});
-
-describe("checking the model's graph", () => {
-  const tree = { files: new Set(["src/app.ts", "README.md"]), dirs: new Set(["src", "web"]) };
-  const base = {
-    summary: "  A   web app. ",
-    howItWorks: ["It works."],
-    groups: [
-      { id: "web", label: "Web", kind: "frontend" },
-      { id: "srv", label: "Server", kind: "backend" },
-    ],
-    parts: [
-      { id: "ui", label: "UI", group: "web", kind: "ui", description: "Pages.", paths: ["./web/", "web/missing.ts"] },
-      { id: "api", label: "API", group: "srv", kind: "code", description: "Handlers.", paths: ["src/app.ts"] },
-      { id: "fake", label: "Invented", group: "srv", kind: "code", description: "Not real.", paths: ["nope/"] },
-      { id: "pg", label: "Postgres", group: "ext", kind: "external", description: "Data.", paths: ["anything"] },
-    ],
-    edges: [
-      { from: "ui", to: "api", label: "calls" },
-      { from: "ui", to: "api", label: "again" },
-      { from: "api", to: "api", label: "self" },
-      { from: "api", to: "fake", label: "x" },
-      { from: "api", to: "pg", label: "reads" },
-    ],
-  };
-
-  it("keeps only real paths and parts, joins arrows to real parts, and puts unknown groups in Other", () => {
-    const r = checkGraph(base, tree);
-    if (!r.ok) throw new Error(r.problems.join());
-    expect(r.graph.summary).toBe("A web app.");
-    expect(r.graph.parts.map((p) => [p.id, p.paths])).toEqual([
-      ["ui", ["web/"]],
-      ["api", ["src/app.ts"]],
-      ["pg", []],
-    ]);
-    expect(r.graph.parts.find((p) => p.id === "pg")?.group).toBe("other");
-    expect(r.graph.edges.map((e) => `${e.from}>${e.to}`)).toEqual(["ui>api", "api>pg"]);
-    expect(r.dropped).toBe(3);
-  });
-
-  it("rejects too many parts or groups, and answers that point at no real files", () => {
-    const many = { ...base, parts: Array.from({ length: 31 }, (_, i) => ({ id: `p${i}`, label: "x", group: "web", kind: "code", description: "x", paths: ["src"] })) };
-    const r1 = checkGraph(many, tree);
-    expect(!r1.ok && r1.problems.join()).toMatch(/at most 30 parts/);
-    const groups = { ...base, groups: Array.from({ length: 9 }, (_, i) => ({ id: `g${i}`, label: "g", kind: "other" })) };
-    expect(checkGraph(groups, tree).ok).toBe(false);
-    const fake = { ...base, parts: base.parts.map((p) => ({ ...p, kind: "code", paths: ["invented/"] })) };
-    const r3 = checkGraph(fake, tree);
-    expect(!r3.ok && r3.problems.join()).toMatch(/exactly as listed/);
-    expect(checkGraph("<script>alert(1)</script>", tree).ok).toBe(false);
   });
 });

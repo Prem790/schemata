@@ -34,6 +34,8 @@ export type RepoPart = {
   main?: string | null;
   /** Files in the part's paths. */
   fileCount?: number;
+  /** For actors (engine v3+): a person, a program or a service, for its icon. */
+  actorKind?: "person" | "program" | "service";
 };
 export type RepoEdge = {
   from: string;
@@ -43,6 +45,8 @@ export type RepoEdge = {
   source?: "code" | "inferred";
   /** Imports behind a "code" arrow. */
   weight?: number;
+  /** Engine v3: drawn only when one of its ends is hovered or selected (each box shows its 3 strongest arrows). */
+  secondary?: boolean;
 };
 export type RepoGraph = {
   summary: string;
@@ -53,15 +57,30 @@ export type RepoGraph = {
   edges: RepoEdge[];
 };
 
-/** Node positions computed by the worker (ELK). Parts are placed relative to their group. */
+/**
+ * Node positions computed by the worker (ELK). Layout v2 (engine v3): every box is in the whole diagram's
+ * coordinates, actors have no group box, and arrows carry their label's box. Older layouts place parts relative to
+ * their group; `partBox` reads both.
+ */
 export type Box = { x: number; y: number; width: number; height: number };
+export type Point = { x: number; y: number };
 export type RepoLayout = {
+  v?: 2;
   width: number;
   height: number;
   groups: Record<string, Box>;
   parts: Record<string, Box>;
-  edges: { from: string; to: string; points: { x: number; y: number }[] }[];
+  edges: { from: string; to: string; points: Point[]; label?: Box | null }[];
 };
+
+/** A part's box in the whole diagram's coordinates, for any layout version. */
+export function partBox(layout: RepoLayout, part: Pick<RepoPart, "id" | "group">): Box | null {
+  const b = layout.parts[part.id];
+  if (!b) return null;
+  if (layout.v === 2) return b;
+  const g = layout.groups[part.group];
+  return g ? { ...b, x: g.x + b.x, y: g.y + b.y } : null;
+}
 
 /** Paths as the model may write them ("./src/", "/src") in the tree's form ("src"). */
 export function normalizePath(p: string): string {

@@ -90,6 +90,64 @@ describe.skipIf(!url)("jobs and repo limits (integration)", () => {
     expect(await queue.getJob(a.id)).toMatchObject({ status: "queued", attempts: 1 }); // a stop isn't a failed attempt
   });
 
+  it("fails a stuck job for good once its attempts are used, instead of retrying it forever", async () => {
+    const u = await store.upsertUser("jobs-stuck@example.com");
+    const start = await rl.startRepoAnalysis({ userId: u.id, guestId: null }, "9.9.9.8");
+    if (!start.ok) throw new Error(start.message);
+    const { id } = await queue.enqueue("t", {}, { maxAttempts: 1, eventId: start.eventId });
+    await queue.claim("crashed", ["t"]);
+    await q("UPDATE jobs SET locked_at = now() - interval '11 minutes' WHERE id = $1", [id]);
+    expect(await queue.requeueStuck(10)).toBe(0);
+    expect(await queue.getJob(id)).toMatchObject({ status: "failed", error: "The worker stopped while running this job." });
+    const [e] = await q("SELECT status FROM generation_events WHERE id = $1", [start.eventId]);
+    expect(e.status).toBe("failed");
+  });
+
+  it("ignores updates from a worker that no longer holds the job", async () => {
+    const { id } = await queue.enqueue("t", {});
+    await queue.claim("new-owner", ["t"]);
+    await queue.setProgress(id, "stale progress", "old-owner");
+    expect(await queue.complete(id, { from: "old" }, "old-owner")).toBe(false);
+    expect(await queue.fail(id, "old failure", { workerId: "old-owner" })).toBe(false);
+    expect(await queue.getJob(id)).toMatchObject({ status: "running", progress: null, error: null });
+    await queue.setProgress(id, "mine", "new-owner");
+    expect((await queue.getJob(id))?.progress).toBe("mine");
+    expect(await queue.complete(id, { from: "new" }, "new-owner")).toBe(true);
+    expect(await queue.getJob(id)).toMatchObject({ status: "done", result: { from: "new" } });
+  });
+
+  it("retries only errors a retry can fix", async () => {
+    const jobs = {
+      busy: await queue.enqueue("busy", {}, { maxAttempts: 3 }),
+      bad: await queue.enqueue("bad", {}, { maxAttempts: 3 }),
+    };
+    const stop = new AbortController();
+    const done = worker.runWorker({
+      id: "retry-worker",
+      concurrency: 2,
+      pollMs: 20,
+      signal: stop.signal,
+      onError: () => {},
+      handlers: {
+        busy: async () => {
+          throw new Error("OpenAI error 503: overloaded");
+        },
+        bad: async () => {
+          throw new Error("The diagram didn't check out: unknown part");
+        },
+      },
+    });
+    for (let t = 0; t < 100; t++) {
+      const [r] = await q("SELECT count(*)::int AS n FROM jobs WHERE attempts > 0 AND status <> 'running'");
+      if (r.n === 2) break;
+      await new Promise((res) => setTimeout(res, 20));
+    }
+    stop.abort();
+    await done;
+    expect((await queue.getJob(jobs.busy.id))?.status).toBe("queued");
+    expect((await queue.getJob(jobs.bad.id))?.status).toBe("failed");
+  });
+
   it("closes the run's limit event with the job's outcome", async () => {
     const u = await store.upsertUser("jobs-event@example.com");
     const start = await rl.startRepoAnalysis({ userId: u.id, guestId: null }, "9.9.9.9");

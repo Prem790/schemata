@@ -52,13 +52,14 @@ export class GeminiProvider implements LlmProvider {
   private readonly fallbackModel?: string;
   private readonly client: GoogleGenAI;
 
-  constructor() {
+  /** `model`: another Gemini model than GEMINI_MODEL (for example REPO_MODEL); the fallback model stays. */
+  constructor(model?: string) {
     const apiKey = config.geminiApiKey;
     if (!apiKey) {
       throw new Error("GEMINI_API_KEY is not set. Add it to .env, or set LLM_PROVIDER=mock to try the app without a key.");
     }
     this.client = new GoogleGenAI({ apiKey });
-    this.model = config.geminiModel;
+    this.model = model || config.geminiModel;
     this.fallbackModel = config.geminiFallbackModel;
   }
 

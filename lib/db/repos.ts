@@ -1,4 +1,6 @@
 import type { RepoInfo } from "@/lib/github/repo";
+import type { RepoInsights } from "@/lib/repo/analyse";
+import type { RepoFacts } from "@/lib/repo/facts";
 import type { RepoGraph, RepoLayout } from "@/lib/repo/graph";
 import { db } from "./pool";
 
@@ -20,8 +22,17 @@ export type ReadStats = {
   treeSkipped: number;
   treeCut: number;
   treeTruncatedByGitHub: boolean;
+  /** Files whose text was read, and how much. */
   keyFiles: number;
   keyFileBytes: number;
+  /** Engine v2: how the code was read, the import graph, and how the arrows were made. */
+  mode?: "tarball" | "tree";
+  importEdges?: number;
+  parsedFiles?: number;
+  codeArrows?: number;
+  inferredArrows?: number;
+  addedArrows?: number;
+  droppedArrows?: number;
 };
 
 export type RepoAnalysis = {
@@ -32,12 +43,25 @@ export type RepoAnalysis = {
   notes: string[];
   readStats: ReadStats | null;
   model: string | null;
+  /** Engine v2 and later: facts read by code, and the model's checked notes for the Overview, Structure and Flows. */
+  facts: RepoFacts | null;
+  insights: RepoInsights | null;
+  /** The analysis engine that made it (lib/repo/engine.ts); a newer engine offers "Regenerate". */
+  engineVersion: number;
+  /** Made by the mock model (development and tests): never served in production, never over a real analysis. */
+  isMock: boolean;
+  totalMs: number | null;
+  costUsd: number | null;
   createdAt: Date;
 };
 
 const REPO_COLS = `id, owner, name, description, stars, default_branch AS "defaultBranch", latest_sha AS "latestSha",
   etag_repo AS "etagRepo", etag_commit AS "etagCommit", last_checked_at AS "lastCheckedAt"`;
-const ANALYSIS_COLS = `id, sha, graph, layout, notes, read_stats AS "readStats", model, created_at AS "createdAt"`;
+const ANALYSIS_COLS = `id, sha, graph, layout, notes, read_stats AS "readStats", model, facts, insights, engine_version AS "engineVersion",
+  is_mock AS "isMock", total_ms AS "totalMs", cost_usd::float AS "costUsd", created_at AS "createdAt"`;
+
+/** In production, mock-model analyses are never shown. */
+const showMock = () => process.env.NODE_ENV !== "production";
 
 /** A repository by name, matched the way GitHub does (case-insensitive). */
 export async function getRepo(owner: string, name: string): Promise<RepoRow | null> {
@@ -83,40 +107,99 @@ export async function listGallery(limit: number, offset = 0, minStars = 10): Pro
   const { rows } = await (await db()).query<GalleryItem>(
     `SELECT r.owner, r.name, r.stars, a.graph->>'summary' AS summary, a.created_at AS "analysedAt"
        FROM repos r
-       JOIN LATERAL (SELECT graph, created_at FROM repo_analyses WHERE repo_id = r.id ORDER BY created_at DESC LIMIT 1) a ON true
+       JOIN LATERAL (SELECT graph, created_at FROM repo_analyses WHERE repo_id = r.id AND ($4 OR NOT is_mock)
+                      ORDER BY is_mock, created_at DESC LIMIT 1) a ON true
       WHERE r.stars >= $3
       ORDER BY a.created_at DESC
       LIMIT $1 OFFSET $2`,
-    [limit, offset, minStars],
+    [limit, offset, minStars, showMock()],
   );
   return rows;
 }
 
-/** The most recent analysis of a repository (any commit). */
-export async function latestAnalysis(repoId: string): Promise<RepoAnalysis | null> {
+/**
+ * The analysis to show for a repository: a real analysis always wins over a mock one; then the latest commit; then the
+ * newest engine version; then the newest. (Mock analyses are left out entirely in production.)
+ */
+export async function servedAnalysis(repoId: string, latestSha: string | null): Promise<RepoAnalysis | null> {
   const { rows } = await (await db()).query<RepoAnalysis>(
-    `SELECT ${ANALYSIS_COLS} FROM repo_analyses WHERE repo_id = $1 ORDER BY created_at DESC LIMIT 1`,
-    [repoId],
+    `SELECT ${ANALYSIS_COLS} FROM repo_analyses
+      WHERE repo_id = $1 AND ($3 OR NOT is_mock)
+      ORDER BY is_mock, (sha = $2) DESC, engine_version DESC, created_at DESC
+      LIMIT 1`,
+    [repoId, latestSha ?? "", showMock()],
   );
   return rows[0] ?? null;
 }
 
-export async function analysisAt(repoId: string, sha: string): Promise<RepoAnalysis | null> {
-  const { rows } = await (await db()).query<RepoAnalysis>(`SELECT ${ANALYSIS_COLS} FROM repo_analyses WHERE repo_id = $1 AND sha = $2`, [repoId, sha]);
+/** The analysis of one commit by one engine version, if it exists (and may be shown here). */
+export async function analysisFor(repoId: string, sha: string, engineVersion: number): Promise<RepoAnalysis | null> {
+  const { rows } = await (await db()).query<RepoAnalysis>(
+    `SELECT ${ANALYSIS_COLS} FROM repo_analyses WHERE repo_id = $1 AND sha = $2 AND engine_version = $3 AND ($4 OR NOT is_mock)`,
+    [repoId, sha, engineVersion, showMock()],
+  );
   return rows[0] ?? null;
+}
+
+export type RecentAnalysis = Pick<RepoAnalysis, "id" | "sha" | "model" | "engineVersion" | "isMock" | "totalMs" | "costUsd" | "createdAt"> & {
+  owner: string;
+  name: string;
+  parts: number;
+};
+
+/** The latest analyses across all repositories, for the admin page. */
+export async function recentAnalyses(limit = 30): Promise<RecentAnalysis[]> {
+  const { rows } = await (await db()).query<RecentAnalysis>(
+    `SELECT a.id, a.sha, a.model, a.engine_version AS "engineVersion", a.is_mock AS "isMock", a.total_ms AS "totalMs",
+            a.cost_usd::float AS "costUsd", a.created_at AS "createdAt", r.owner, r.name,
+            jsonb_array_length(a.graph->'parts')::int AS parts
+       FROM repo_analyses a JOIN repos r ON r.id = a.repo_id
+      ORDER BY a.created_at DESC LIMIT $1`,
+    [limit],
+  );
+  return rows;
 }
 
 export async function saveAnalysis(
   repoId: string,
   sha: string,
-  a: { graph: RepoGraph; layout: RepoLayout | null; notes: string[]; readStats: ReadStats; model: string | null },
+  a: {
+    graph: RepoGraph;
+    layout: RepoLayout | null;
+    notes: string[];
+    readStats: ReadStats;
+    model: string | null;
+    facts?: RepoFacts | null;
+    insights?: RepoInsights | null;
+    engineVersion: number;
+    isMock: boolean;
+    totalMs: number | null;
+    costUsd: number | null;
+  },
 ): Promise<string> {
+  // Regenerating the same commit with the same engine replaces that analysis; a new engine version adds one.
   const { rows } = await (await db()).query<{ id: string }>(
-    `INSERT INTO repo_analyses (repo_id, sha, graph, layout, notes, read_stats, model) VALUES ($1, $2, $3, $4, $5, $6, $7)
-     ON CONFLICT (repo_id, sha) DO UPDATE SET graph = EXCLUDED.graph, layout = EXCLUDED.layout, notes = EXCLUDED.notes,
-       read_stats = EXCLUDED.read_stats, model = EXCLUDED.model, created_at = now()
+    `INSERT INTO repo_analyses (repo_id, sha, graph, layout, notes, read_stats, model, engine_version, is_mock, total_ms, cost_usd, facts, insights)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+     ON CONFLICT (repo_id, sha, engine_version) DO UPDATE SET graph = EXCLUDED.graph, layout = EXCLUDED.layout,
+       notes = EXCLUDED.notes, read_stats = EXCLUDED.read_stats, model = EXCLUDED.model, is_mock = EXCLUDED.is_mock,
+       total_ms = EXCLUDED.total_ms, cost_usd = EXCLUDED.cost_usd, facts = EXCLUDED.facts, insights = EXCLUDED.insights, created_at = now()
      RETURNING id`,
-    [repoId, sha, JSON.stringify(a.graph), a.layout ? JSON.stringify(a.layout) : null, JSON.stringify(a.notes), JSON.stringify(a.readStats), a.model],
+    [
+      repoId,
+      sha,
+      JSON.stringify(a.graph),
+      a.layout ? JSON.stringify(a.layout) : null,
+      JSON.stringify(a.notes),
+      JSON.stringify(a.readStats),
+      a.model,
+      a.engineVersion,
+      a.isMock,
+      a.totalMs,
+      a.costUsd,
+      a.facts ? JSON.stringify(a.facts) : null,
+      a.insights ? JSON.stringify(a.insights) : null,
+    ],
   );
   return rows[0].id;
 }

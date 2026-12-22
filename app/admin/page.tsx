@@ -6,6 +6,8 @@ import { Logo } from "@/components/Logo";
 import { config } from "@/lib/config";
 import { type Totals, adminStats } from "@/lib/db/admin";
 import { dbEnabled } from "@/lib/db/pool";
+import { recentAnalyses } from "@/lib/db/repos";
+import { repoPagePath } from "@/lib/repo/names";
 import { currentUser } from "@/lib/session";
 
 export const metadata: Metadata = { title: "Admin", robots: { index: false, follow: false } };
@@ -22,7 +24,7 @@ export default async function AdminPage() {
   const user = await currentUser(new Request("http://localhost/admin", { headers: await headers() }));
   if (!user || !config.adminEmails.includes(user.email.toLowerCase())) notFound();
 
-  const s = await adminStats(30);
+  const [s, analyses] = await Promise.all([adminStats(30), recentAnalyses(30)]);
   const maxCost = Math.max(...s.days.map((d) => d.costUsd), 0);
   const sentryOrg = process.env.SENTRY_ORG;
 
@@ -103,7 +105,18 @@ export default async function AdminPage() {
             />
           </Panel>
           <Panel title="By model (30 days)">
-            <Table head={["Model", "Calls", "Spend"]} rows={s.byModel.map((m) => [m.model, int(m.calls), usd(m.costUsd)])} empty="No model calls yet." />
+            <Table
+              head={["Model", "Calls", "Spend", "Repo calls", "Repo spend", "Repo avg time"]}
+              rows={s.byModel.map((m) => [
+                m.model,
+                int(m.calls),
+                usd(m.costUsd),
+                int(m.repoCalls),
+                usd(m.repoCostUsd),
+                m.repoAvgMs === null ? "–" : `${(m.repoAvgMs / 1000).toFixed(1)} s`,
+              ])}
+              empty="No model calls yet."
+            />
           </Panel>
           <Panel title="Top accounts by spend (30 days)">
             <Table head={["Account", "Designs", "Spend"]} rows={s.topUsers.map((u) => [u.email ?? "(deleted)", int(u.designs), usd(u.costUsd)])} empty="No designs by signed-in users yet." />
@@ -120,6 +133,27 @@ export default async function AdminPage() {
             />
           </Panel>
         </div>
+
+        <Panel title="Latest repository analyses">
+          <Table
+            head={["When", "Repository", "Commit", "Engine", "Model", "Parts", "Time", "Spend"]}
+            rows={analyses.map((a) => [
+              new Date(a.createdAt).toLocaleString("en-IN", { timeZone: s.timeZone, dateStyle: "medium", timeStyle: "short" }),
+              <Link key={a.id} href={repoPagePath(a.owner, a.name)} className="hover:underline">
+                {a.owner}/{a.name}
+              </Link>,
+              <span key={`${a.id}-sha`} className="font-mono">
+                {a.sha.slice(0, 7)}
+              </span>,
+              `v${a.engineVersion}`,
+              `${a.model ?? "–"}${a.isMock ? " (mock)" : ""}`,
+              int(a.parts),
+              a.totalMs === null ? "–" : secs(a.totalMs / 1000),
+              a.costUsd === null ? "–" : usd(a.costUsd),
+            ])}
+            empty="No repositories analysed yet."
+          />
+        </Panel>
       </main>
     </div>
   );

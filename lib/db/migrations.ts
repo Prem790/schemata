@@ -328,4 +328,30 @@ export const MIGRATIONS: { id: string; sql: string }[] = [
       CREATE UNIQUE INDEX jobs_active_dedupe ON jobs (dedupe_key) WHERE status IN ('queued', 'running');
     `,
   },
+  {
+    id: "013_engine_versions",
+    sql: `
+      -- One analysis per repository, commit and engine version: improving the engine keeps earlier results for
+      -- comparison. Mock-model results are marked and never served as a real analysis in production.
+      ALTER TABLE repo_analyses
+        ADD COLUMN engine_version int NOT NULL DEFAULT 1,
+        ADD COLUMN is_mock boolean NOT NULL DEFAULT false,
+        ADD COLUMN total_ms int,
+        ADD COLUMN cost_usd numeric(12, 6);
+      UPDATE repo_analyses SET is_mock = true WHERE model = 'mock-model';
+      ALTER TABLE repo_analyses DROP CONSTRAINT repo_analyses_repo_id_sha_key;
+      ALTER TABLE repo_analyses ADD CONSTRAINT repo_analyses_repo_sha_engine UNIQUE (repo_id, sha, engine_version);
+
+      -- Runs that never count towards any limit (admin regenerations, command-line test runs).
+      ALTER TABLE generation_events ADD COLUMN uncounted boolean NOT NULL DEFAULT false;
+    `,
+  },
+  {
+    id: "014_repo_facts_insights",
+    sql: `
+      -- Engine v2: facts read from the code (stack, entry points, run commands...) and the model's checked notes
+      -- (how it works, flows, start here, folder and file descriptions...). Null for engine v1 analyses.
+      ALTER TABLE repo_analyses ADD COLUMN facts jsonb, ADD COLUMN insights jsonb;
+    `,
+  },
 ];

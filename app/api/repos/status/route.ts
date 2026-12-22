@@ -18,10 +18,11 @@ export async function GET(req: Request) {
   const repo = await getRepo(names.owner, names.name);
   if (!repo) return NextResponse.json({ state: "none" });
   const s = await repoState(repo);
-  const ready = !!s.analysis && !s.outdated;
+  const ready = !!s.analysis && !s.outdated && !s.olderEngine;
+  const busy = s.job?.status === "queued" || s.job?.status === "running";
   return NextResponse.json(
     {
-      state: ready ? "ready" : (s.job?.status ?? "none"),
+      state: busy ? s.job!.status : ready && s.job?.status !== "failed" ? "ready" : (s.job?.status ?? "none"),
       progress: s.job?.progress ?? null,
       error: s.job?.status === "failed" ? s.job.error : null,
     },

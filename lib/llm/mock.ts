@@ -1,4 +1,5 @@
 import type { DesignSpec, Requirements } from "@/lib/schemas";
+import { isSupporting } from "@/lib/repo/supporting";
 import type { JsonRequest, JsonResponse, LlmProvider } from "./provider";
 
 /**
@@ -210,31 +211,8 @@ export class MockProvider implements LlmProvider {
         ms: 100,
       };
     }
-    if (req.purpose === "repo_analysis") {
-      // A plausible map built from the file tree in the prompt: one part per top-level folder, plus a database.
-      const tree = /```tree\n([\s\S]*?)\n```/.exec(req.user)?.[1] ?? "";
-      const top = [...new Set(tree.split("\n").map((l) => l.trim().split(/\s+/)[0]).filter((l) => /^[^/]+\/$/.test(l)).map((l) => l.slice(0, -1)))].slice(0, 6);
-      const files = tree.split("\n").map((l) => l.trim()).filter((l) => l && !l.includes("/") && !l.includes(" ")).slice(0, 2);
-      const paths = [...top, ...files].slice(0, 6);
-      const parts = paths.map((p, i) => ({ id: `part${i}`, label: p, group: i % 2 ? "core" : "app", kind: "code", description: `Everything in ${p}.`, paths: [p] }));
-      parts.push({ id: "db", label: "Database", group: "outside", kind: "external", description: "Where data is kept.", paths: [] });
-      return {
-        data: {
-          summary: "(mock) A project mapped from its file tree.",
-          howItWorks: ["(mock) The app calls the core code, which stores data in the database."],
-          groups: [
-            { id: "app", label: "App", kind: "frontend" },
-            { id: "core", label: "Core", kind: "backend" },
-            { id: "outside", label: "Outside services", kind: "external" },
-          ],
-          parts,
-          edges: parts.slice(1).map((p, i) => ({ from: parts[i].id, to: p.id, label: "uses" })),
-        },
-        tokensIn: 1000,
-        tokensOut: 200,
-        ms: 300,
-      };
-    }
+    if (req.purpose === "repo_understand") return { data: mockUnderstanding(req.user), tokensIn: 2000, tokensOut: 600, ms: 300 };
+    if (req.purpose === "repo_map") return { data: mockMap(req.user), tokensIn: 800, tokensOut: 200, ms: 200 };
     if (req.purpose === "review") {
       return { data: { issues: [] }, tokensIn: 0, tokensOut: 0, ms: 100 };
     }
@@ -263,4 +241,56 @@ export class MockProvider implements LlmProvider {
       DIAGRAMS[type] ?? `@startuml\ntitle ${type} (mock)\n[CircularFetcher] --> [ClauseParser]\n@enduml`;
     return { data: { plantuml, explanation: `(mock) What this ${type} diagram shows and how to read it.` }, tokensIn: 0, tokensOut: 0, ms: 300 };
   }
+}
+
+/**
+ * Pass 1 for the mock model: one module per top-level runtime folder of the tree in the prompt (or its first files),
+ * a developer as the actor, a database as the outside service, and a flow through the first modules.
+ */
+function mockUnderstanding(prompt: string) {
+  const tree = /```tree\n([\s\S]*?)\n```/.exec(prompt)?.[1] ?? "";
+  const lines = tree.split("\n").map((l) => l.trim().split(/\s+/)[0]).filter(Boolean);
+  const dirs = lines.filter((l) => /^[^/]+\/$/.test(l)).map((l) => l.slice(0, -1)).filter((d) => !isSupporting(`${d}/x`));
+  const files = lines.filter((l) => !l.endsWith("/") && !l.includes("/") && !isSupporting(l));
+  const paths = (dirs.length >= 3 ? dirs : [...dirs, ...files]).slice(0, 6);
+  const layers = ["entry", "core", "engine", "data"] as const;
+  const modules = paths.map((p, i) => ({
+    id: `m${i}`,
+    label: p,
+    layer: layers[Math.min(i, layers.length - 1)],
+    main: lines.find((l) => l.startsWith(`${p}/`) && !l.endsWith("/")) ?? null,
+    paths: [p],
+    description: `(mock) Everything in ${p}.`,
+  }));
+  return {
+    summary: "(mock) A project mapped from its file tree.",
+    actors: [{ id: "user", label: "Developer", kind: "person", description: "Runs the project." }],
+    modules,
+    externals: [{ id: "db", label: "Database", description: "Where data is kept." }],
+    howItWorks: [
+      { heading: "Entry", bullets: ["(mock) Requests arrive at the first module."] },
+      { heading: "Core", bullets: ["(mock) The core does the work.", "(mock) Results are stored."] },
+      { heading: "Data", bullets: ["(mock) Data is kept in the database."] },
+    ],
+    flows: modules.length >= 2 ? [{ title: "(mock) Main flow", steps: [{ part: "user", file: null, action: "Starts it." }, ...modules.slice(0, 2).map((m) => ({ part: m.id, file: m.main, action: `Runs ${m.label}.` }))] }] : [],
+    startHere: modules.filter((m) => m.main).map((m) => ({ path: m.main!, why: `(mock) The main file of ${m.label}.` })),
+    folders: dirs.slice(0, 5).map((d) => ({ path: d, description: `(mock) The ${d} folder.` })),
+    files: [],
+    stack: [],
+    glossary: [{ term: "Mock", meaning: "An answer made without a model." }],
+  };
+}
+
+/** Pass 2 for the mock model: one group per layer, modules in a chain, the last one using the database. */
+function mockMap(prompt: string) {
+  const block = /```modules\n([\s\S]*?)\n```/.exec(prompt)?.[1] ?? "";
+  const modules = block.split("\n").filter(Boolean).map((l) => JSON.parse(l) as { id: string; layer: string });
+  const layers = [...new Set(modules.map((m) => m.layer))];
+  const edges = modules.slice(1).map((m, i) => ({ from: modules[i].id, to: m.id, label: "calls" }));
+  if (modules.length) edges.push({ from: modules[modules.length - 1].id, to: "db", label: "stores data in" });
+  return {
+    groups: [...layers.map((l) => ({ id: `g-${l}`, label: l[0].toUpperCase() + l.slice(1), layer: l })), { id: "outside", label: "Outside services", layer: "external" }],
+    placements: [...modules.map((m) => ({ part: m.id, group: `g-${m.layer}` })), { part: "db", group: "outside" }],
+    edges,
+  };
 }

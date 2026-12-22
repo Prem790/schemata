@@ -2,7 +2,7 @@ import { config } from "@/lib/config";
 
 export type JsonRequest = {
   /** Which step this call is for; the mock provider uses it to pick a canned answer. */
-  purpose: "requirements" | "spec" | "review" | "diagram" | "repair" | "route" | "intent" | "repo_analysis";
+  purpose: "requirements" | "spec" | "review" | "diagram" | "repair" | "route" | "intent" | "repo_understand" | "repo_map";
   system: string;
   user: string;
   jsonSchema: unknown;
@@ -34,6 +34,25 @@ export interface LlmProvider {
 }
 
 let cached: LlmProvider | null = null;
+let cachedRepo: LlmProvider | null = null;
+
+/**
+ * The provider for repository analysis and repository chat: the same vendor (LLM_PROVIDER), with REPO_MODEL as the
+ * model when it is set, so a stronger model can be tried without code changes.
+ */
+export async function getRepoProvider(): Promise<LlmProvider> {
+  const model = config.repoModel;
+  if (!model || config.llmProvider === "mock") return getProvider();
+  if (cachedRepo?.model === model) return cachedRepo;
+  if (config.llmProvider === "openai") {
+    const { OpenAIProvider } = await import("./openai");
+    cachedRepo = new OpenAIProvider(model);
+  } else {
+    const { GeminiProvider } = await import("./gemini");
+    cachedRepo = new GeminiProvider(model);
+  }
+  return cachedRepo;
+}
 
 export async function getProvider(): Promise<LlmProvider> {
   if (cached) return cached;

@@ -60,7 +60,7 @@ function deny(code: LimitCode, message: string, oldest: Date | null, windowSec: 
 async function withEvent(
   lockKey: string,
   check: (client: PoolClient) => Promise<Denied | null>,
-  row: { userId: string | null; guestId: string | null; ip: string; viaApiKey: boolean; kind?: EventKind },
+  row: { userId: string | null; guestId: string | null; ip: string; viaApiKey: boolean; kind?: EventKind; uncounted?: boolean },
 ): Promise<LimitResult> {
   const client = await (await db()).connect();
   try {
@@ -72,8 +72,8 @@ async function withEvent(
       return denied;
     }
     const { rows } = await client.query<{ id: string }>(
-      "INSERT INTO generation_events (user_id, guest_id, ip, via_api_key, kind) VALUES ($1, $2, $3, $4, $5) RETURNING id",
-      [row.userId, row.guestId, row.ip, row.viaApiKey, row.kind ?? "design"],
+      "INSERT INTO generation_events (user_id, guest_id, ip, via_api_key, kind, uncounted) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id",
+      [row.userId, row.guestId, row.ip, row.viaApiKey, row.kind ?? "design", row.uncounted ?? false],
     );
     await client.query("COMMIT");
     return { ok: true, eventId: rows[0].id };
@@ -209,7 +209,7 @@ export async function guestUsage(guestId: string | null, ip: string): Promise<Gu
  * and an app-wide daily cap that bounds model cost. Records the start of the analysis when allowed.
  */
 /** An analysis that failed doesn't use up a person's allowance (it still counts towards the app-wide cap). */
-const NOT_FAILED = "status IS DISTINCT FROM 'failed'";
+const NOT_FAILED = "status IS DISTINCT FROM 'failed' AND NOT uncounted";
 
 export async function startRepoAnalysis(who: { userId: string | null; guestId: string | null }, ip: string): Promise<LimitResult> {
   const limits = config.rateLimits;
@@ -237,7 +237,7 @@ export async function startRepoAnalysis(who: { userId: string | null; guestId: s
         }
       }
       if (limits.repoGlobalPerDay > 0) {
-        const r = await countEvents(client, "true", [], "24 hours", "repo");
+        const r = await countEvents(client, "NOT uncounted", [], "24 hours", "repo");
         if (r.n >= limits.repoGlobalPerDay) {
           return deny("repo_global_daily", "Schemata has reached today's limit for new repository analyses. Repositories already analysed still open.", r.oldest, 86400);
         }
@@ -246,6 +246,16 @@ export async function startRepoAnalysis(who: { userId: string | null; guestId: s
     },
     { userId: who.userId, guestId: who.userId ? null : who.guestId, ip, viaApiKey: false, kind: "repo" },
   );
+}
+
+/**
+ * A repository run that counts towards no limit (an admin's regeneration, or a test run from the command line). It is
+ * still recorded, so its time and model cost show on the admin page.
+ */
+export async function startUncountedRepoRun(userId: string | null, ip: string): Promise<string> {
+  const r = await withEvent(`repo-free:${userId ?? ip}`, async () => null, { userId, guestId: null, ip, viaApiKey: false, kind: "repo", uncounted: true });
+  if (!r.ok) throw new Error(r.message);
+  return r.eventId;
 }
 
 export type UserUsage = { limit: number; used: number; remaining: number };

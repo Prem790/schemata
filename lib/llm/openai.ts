@@ -29,11 +29,12 @@ export class OpenAIProvider implements LlmProvider {
   private readonly apiKey: string;
   private readonly baseUrl: string;
 
-  constructor() {
+  /** `model`: another OpenAI model than OPENAI_MODEL (for example REPO_MODEL). */
+  constructor(model?: string) {
     const key = config.openaiApiKey;
     if (!key) throw new Error("OPENAI_API_KEY is not set. Add it to .env, or set LLM_PROVIDER=gemini.");
     this.apiKey = key;
-    this.model = config.openaiModel;
+    this.model = model || config.openaiModel;
     this.baseUrl = config.openaiBaseUrl;
   }
 

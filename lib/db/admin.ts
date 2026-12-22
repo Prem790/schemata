@@ -22,7 +22,8 @@ export type AdminStats = {
   days: DayRow[];
   topUsers: { email: string | null; designs: number; costUsd: number }[];
   byPurpose: { purpose: string; calls: number; failed: number; tokensIn: number; tokensOut: number; avgMs: number; costUsd: number }[];
-  byModel: { model: string; calls: number; costUsd: number }[];
+  /** Per model; `repo*` are the calls made for repositories (analysis and chat), to compare REPO_MODEL choices. */
+  byModel: { model: string; calls: number; costUsd: number; repoCalls: number; repoCostUsd: number; repoAvgMs: number | null }[];
   /** Model calls in the last 30 days with tokens but no price (set LLM_PRICES). */
   unpricedCalls: number;
   recentFailures: { at: string; kind: "user" | "guest" | "api"; seconds: number | null }[];
@@ -91,7 +92,10 @@ export async function adminStats(days = 30): Promise<AdminStats> {
        FROM llm_calls WHERE created_at > now() - interval '30 days' GROUP BY purpose ORDER BY cost DESC, calls DESC`,
   );
   const byModel = await pool.query(
-    `SELECT model, count(*) AS calls, coalesce(sum(cost_usd), 0) AS cost
+    `SELECT model, count(*) AS calls, coalesce(sum(cost_usd), 0) AS cost,
+            count(*) FILTER (WHERE purpose LIKE 'repo%') AS repo_calls,
+            coalesce(sum(cost_usd) FILTER (WHERE purpose LIKE 'repo%'), 0) AS repo_cost,
+            avg(ms) FILTER (WHERE purpose LIKE 'repo%') AS repo_avg_ms
        FROM llm_calls WHERE created_at > now() - interval '30 days' GROUP BY model ORDER BY cost DESC, calls DESC`,
   );
   const unpriced = await pool.query(
@@ -127,7 +131,14 @@ export async function adminStats(days = 30): Promise<AdminStats> {
       avgMs: Math.round(num(r.avg_ms)),
       costUsd: num(r.cost),
     })),
-    byModel: byModel.rows.map((r) => ({ model: r.model, calls: num(r.calls), costUsd: num(r.cost) })),
+    byModel: byModel.rows.map((r) => ({
+      model: r.model,
+      calls: num(r.calls),
+      costUsd: num(r.cost),
+      repoCalls: num(r.repo_calls),
+      repoCostUsd: num(r.repo_cost),
+      repoAvgMs: numOrNull(r.repo_avg_ms),
+    })),
     unpricedCalls: num(unpriced.rows[0].n),
     recentFailures: failures.rows.map((r) => ({
       at: new Date(r.started_at).toISOString(),

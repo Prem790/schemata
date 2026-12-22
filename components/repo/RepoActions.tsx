@@ -7,7 +7,8 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useTurnstile } from "@/components/Turnstile";
 
-type Mode = "generate" | "refresh";
+/** generate: no diagram yet. refresh: newer commits. upgrade: made by an older engine. admin: the owner's free rerun. */
+type Mode = "generate" | "refresh" | "upgrade" | "admin";
 type Initial = { status: "queued" | "running" | "failed"; progress: string | null; error: string | null } | null;
 
 /**
@@ -19,6 +20,7 @@ export function RepoActions({
   name,
   mode,
   guest,
+  admin = false,
   turnstileSiteKey,
   initial,
   pagePath,
@@ -27,6 +29,7 @@ export function RepoActions({
   name: string;
   mode: Mode;
   guest: boolean;
+  admin?: boolean;
   turnstileSiteKey: string | null;
   initial: Initial;
   pagePath: string;
@@ -49,7 +52,9 @@ export function RepoActions({
         const r = await fetch(`/api/repos/status?owner=${encodeURIComponent(owner)}&name=${encodeURIComponent(name)}`, { cache: "no-store" });
         const s = await r.json();
         if (stop) return;
-        if (s.state === "ready") return router.refresh();
+        // "none": nothing is running and no current analysis came out (for example a worker still on an older
+        // engine finished the job). Stop waiting and show what there is.
+        if (s.state === "ready" || s.state === "none") return finish();
         if (s.state === "failed") {
           setPhase("idle");
           setError({ message: friendly(s.error) });
@@ -64,7 +69,16 @@ export function RepoActions({
       stop = true;
       clearTimeout(t);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- finish only uses state setters and the router
   }, [phase, owner, name, router]);
+
+  // Back to the button, then reload the page's data. The button can stay on the page after the reload (the admin bar
+  // and the notices keep it), so it must not be left showing the progress line.
+  const finish = () => {
+    setPhase("idle");
+    setProgress(null);
+    router.refresh();
+  };
 
   const start = async () => {
     setError(null);
@@ -75,10 +89,10 @@ export function RepoActions({
     const res = await fetch("/api/repos/analyse", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ owner, name, turnstile_token: token }),
+      body: JSON.stringify({ owner, name, turnstile_token: token, regenerate: mode === "admin" || undefined }),
     }).catch(() => null);
     const body = await res?.json().catch(() => null);
-    if (res?.ok && body?.status === "ready") return router.refresh();
+    if (res?.ok && body?.status === "ready") return finish();
     if (res?.ok) {
       setProgress("Starting…");
       return setPhase("running");
@@ -106,12 +120,16 @@ export function RepoActions({
         </Button>
       ) : (
         <Button variant="outline" size="sm" onClick={start}>
-          <RefreshCw /> Refresh
+          <RefreshCw /> {mode === "refresh" ? "Refresh" : "Regenerate"}
         </Button>
       )}
       {mode === "generate" && (
         <p className="text-xs text-muted-foreground">
-          {guest ? "Free: 1 repository a day without an account, 5 a day when signed in." : "Uses 1 of your 5 repository analyses today."}
+          {admin
+            ? "Free for admins."
+            : guest
+              ? "Free: 1 repository a day without an account, 5 a day when signed in."
+              : "Uses 1 of your 5 repository analyses today."}
         </p>
       )}
       {error && (

@@ -89,6 +89,10 @@ export const config = {
   get llmPrices(): Record<string, Price> {
     return parsePrices(process.env.LLM_PRICES);
   },
+  /** Model for repository analysis and chat, on the same provider (LLM_PROVIDER). Empty: the main model. */
+  get repoModel(): string | undefined {
+    return process.env.REPO_MODEL?.trim() || undefined;
+  },
   /** GitHub token for reading public repositories (fine-grained, public repositories read-only). */
   get githubToken(): string | undefined {
     return process.env.GITHUB_TOKEN || undefined;

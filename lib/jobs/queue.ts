@@ -100,9 +100,18 @@ export async function claim(workerId: string, kinds: string[]): Promise<Job | nu
   return rows[0] ?? null;
 }
 
+/**
+ * With `workerId`, an update only applies while that worker still holds the job. A worker that was presumed dead (its
+ * job put back and taken by another worker) then can't overwrite the newer attempt's state.
+ */
+const OWNED = `status = 'running' AND ($9::text IS NULL OR locked_by = $9)`;
+
 /** A short line for the page while the job runs ("Reading files…"). */
-export async function setProgress(id: string, progress: string): Promise<void> {
-  await (await db()).query("UPDATE jobs SET progress = $2, updated_at = now() WHERE id = $1 AND status = 'running'", [id, progress.slice(0, 200)]);
+export async function setProgress(id: string, progress: string, workerId?: string): Promise<void> {
+  await (await db()).query(
+    "UPDATE jobs SET progress = $2, updated_at = now() WHERE id = $1 AND status = 'running' AND ($3::text IS NULL OR locked_by = $3)",
+    [id, progress.slice(0, 200), workerId ?? null],
+  );
 }
 
 /** Closes the run's rate-limit event when the job ends for good (keeps a status set by the job itself). */
@@ -114,16 +123,19 @@ async function closeEvent(client: PoolClient, jobId: string, status: "completed"
   );
 }
 
-export async function complete(id: string, result: unknown = null): Promise<void> {
+/** Marks the job done. Returns false (and changes nothing) if `workerId` no longer holds it. */
+export async function complete(id: string, result: unknown = null, workerId?: string): Promise<boolean> {
   const client = await (await db()).connect();
   try {
-    await client.query(
+    const { rowCount } = await client.query(
       `UPDATE jobs SET status = 'done', result = $2, progress = NULL, error = NULL, locked_at = NULL, locked_by = NULL,
               finished_at = now(), updated_at = now()
-        WHERE id = $1`,
-      [id, JSON.stringify(result)],
+        WHERE id = $1 AND ($3::text IS NULL OR (status = 'running' AND locked_by = $3))`,
+      [id, JSON.stringify(result), workerId ?? null],
     );
+    if (!rowCount) return false;
     await closeEvent(client, id, "completed");
+    return true;
   } finally {
     client.release();
   }
@@ -134,7 +146,7 @@ export async function complete(id: string, result: unknown = null): Promise<void
  * max_attempts (or at once when `final`, for errors a retry can't fix, such as a private repository).
  * Returns whether it will be retried.
  */
-export async function fail(id: string, error: string, opts: { final?: boolean } = {}): Promise<boolean> {
+export async function fail(id: string, error: string, opts: { final?: boolean; workerId?: string } = {}): Promise<boolean> {
   const client = await (await db()).connect();
   try {
     const { rows } = await client.query<{ retry: boolean }>(
@@ -143,11 +155,12 @@ export async function fail(id: string, error: string, opts: { final?: boolean } 
               run_after = now() + make_interval(secs => least(600, $4::int * power(2, greatest(attempts - 1, 0))::int)),
               error = $2, progress = NULL, locked_at = NULL, locked_by = NULL, updated_at = now(),
               finished_at = CASE WHEN NOT $3 AND attempts < max_attempts THEN NULL ELSE now() END
-        WHERE id = $1
+        WHERE id = $1 AND ($5::text IS NULL OR (status = 'running' AND locked_by = $5))
         RETURNING status = 'queued' AS retry`,
-      [id, error.slice(0, 2000), opts.final ?? false, retryDelaySec(1)],
+      [id, error.slice(0, 2000), opts.final ?? false, retryDelaySec(1), opts.workerId ?? null],
     );
-    const retry = rows[0]?.retry ?? false;
+    if (!rows[0]) return false; // another worker holds this job now
+    const retry = rows[0].retry;
     if (!retry) await closeEvent(client, id, "failed");
     return retry;
   } finally {
@@ -155,14 +168,36 @@ export async function fail(id: string, error: string, opts: { final?: boolean } 
   }
 }
 
-/** Puts back jobs whose worker stopped answering (running longer than `minutes`). Returns how many. */
+/**
+ * Handles jobs whose worker stopped answering (running longer than `minutes`): back in the queue if attempts are left,
+ * otherwise failed for good (so a job that crashes every worker that runs it isn't retried forever). Returns how many
+ * were put back.
+ */
 export async function requeueStuck(minutes = 10): Promise<number> {
-  const { rowCount } = await (await db()).query(
-    `UPDATE jobs SET status = 'queued', locked_at = NULL, locked_by = NULL, progress = NULL, updated_at = now()
-      WHERE status = 'running' AND locked_at < now() - make_interval(mins => $1)`,
-    [minutes],
-  );
-  return rowCount ?? 0;
+  const client = await (await db()).connect();
+  try {
+    await client.query("BEGIN");
+    const failed = await client.query<{ id: string }>(
+      `UPDATE jobs SET status = 'failed', error = 'The worker stopped while running this job.', progress = NULL,
+              locked_at = NULL, locked_by = NULL, finished_at = now(), updated_at = now()
+        WHERE status = 'running' AND locked_at < now() - make_interval(mins => $1) AND attempts >= max_attempts
+        RETURNING id`,
+      [minutes],
+    );
+    for (const { id } of failed.rows) await closeEvent(client, id, "failed");
+    const { rowCount } = await client.query(
+      `UPDATE jobs SET status = 'queued', locked_at = NULL, locked_by = NULL, progress = NULL, updated_at = now()
+        WHERE status = 'running' AND locked_at < now() - make_interval(mins => $1)`,
+      [minutes],
+    );
+    await client.query("COMMIT");
+    return rowCount ?? 0;
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
 }
 
 /** On shutdown: this worker's running jobs go back in the queue at once (the attempt isn't counted). */

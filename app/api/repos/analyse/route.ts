@@ -2,30 +2,40 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { captureServer } from "@/lib/analytics/server";
 import { dbEnabled } from "@/lib/db/pool";
-import { startRepoAnalysis } from "@/lib/db/rateLimit";
+import { startRepoAnalysis, startUncountedRepoRun } from "@/lib/db/rateLimit";
 import { guestCookieHeader, guestIdentity } from "@/lib/guest/cookie";
 import { verifyTurnstile } from "@/lib/guest/turnstile";
 import { activeJob, deleteEvent, enqueue } from "@/lib/jobs/queue";
 import type { RepoJobPayload } from "@/lib/jobs/repoAnalysis";
 import { checkRepo } from "@/lib/repo/check";
 import { parseRepoName } from "@/lib/repo/names";
+import { isAdminEmail } from "@/lib/admin";
+import { analysisFor } from "@/lib/db/repos";
+import { ENGINE_VERSION } from "@/lib/repo/engine";
 import { repoJobKey } from "@/lib/repo/state";
-import { analysisAt } from "@/lib/db/repos";
-import { clientIp, currentUserId } from "@/lib/session";
+import { clientIp, currentUser } from "@/lib/session";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const Body = z.object({ owner: z.string().max(100), name: z.string().max(120), turnstile_token: z.string().max(4096).optional() });
+const Body = z.object({
+  owner: z.string().max(100),
+  name: z.string().max(120),
+  turnstile_token: z.string().max(4096).optional(),
+  /** Admins only: analyse again even though the latest commit already has a current analysis. */
+  regenerate: z.boolean().optional(),
+});
 
 const fail = (status: number, code: string, message: string, extra: Record<string, unknown> = {}, headers?: HeadersInit) =>
   NextResponse.json({ error: { code, message, ...extra } }, { status, headers });
 
 /**
- * POST /api/repos/analyse { owner, name, turnstile_token? }: start analysing a public repository's latest commit.
- * Only ever started by a person clicking "Generate diagram" (or "Refresh"); never automatically.
- * Answers: { status: "ready" } (already analysed, nothing counted), { status: "running", jobId } (someone else's
- * analysis of the same commit is under way, nothing counted), or 202 { status: "queued", jobId } (counted).
+ * POST /api/repos/analyse { owner, name, turnstile_token?, regenerate? }: analyse a public repository's latest commit
+ * with the current engine. Only ever started by a person clicking "Generate diagram", "Refresh" or "Regenerate"; never
+ * automatically.
+ * Answers: { status: "ready" } (already analysed by the current engine, nothing counted), { status: "running", jobId }
+ * (an analysis of the same commit is under way, nothing counted), or 202 { status: "queued", jobId } (counted, except
+ * for admins: their runs are free and count towards no limit).
  */
 export async function POST(req: Request) {
   if (!dbEnabled()) return fail(503, "not_configured", "Repository analysis needs a database on this server.");
@@ -33,7 +43,9 @@ export async function POST(req: Request) {
   const names = parsed.success ? parseRepoName(parsed.data.owner, parsed.data.name) : null;
   if (!parsed.success || !names) return fail(400, "invalid_repository", "That isn't a GitHub repository name.");
 
-  const userId = await currentUserId(req);
+  const user = await currentUser(req);
+  const userId = user?.id ?? null;
+  const admin = isAdminEmail(user?.email);
   const guest = userId ? null : guestIdentity(req);
   const withCookie = (res: NextResponse) => {
     if (guest?.isNew) res.headers.append("Set-Cookie", guestCookieHeader(guest.id));
@@ -45,14 +57,26 @@ export async function POST(req: Request) {
   const repo = check.repo;
   if (!repo.latestSha) return fail(503, "github_busy", "Couldn't read this repository's latest commit. Try again in a minute.");
 
-  // Already analysed, or being analysed: free for everyone.
-  if (await analysisAt(repo.id, repo.latestSha)) return NextResponse.json({ status: "ready" });
+  // Already analysed by the current engine (only an admin may run it again), or being analysed: free for everyone.
+  const force = admin && parsed.data.regenerate === true;
+  if (!force && (await analysisFor(repo.id, repo.latestSha, ENGINE_VERSION))) return NextResponse.json({ status: "ready" });
   const key = repoJobKey(repo.id, repo.latestSha);
   const running = await activeJob(key);
   if (running) return NextResponse.json({ status: "running", jobId: running.id });
 
   // A fresh analysis costs model time: guests prove they're a person, then everyone's daily allowance is checked.
   const ip = clientIp(req);
+  const distinctId = userId ?? `guest:${guest!.id}`;
+  if (admin) {
+    const eventId = await startUncountedRepoRun(userId, ip);
+    const payload: RepoJobPayload = { repoId: repo.id, sha: repo.latestSha, distinctId, force, engineVersion: ENGINE_VERSION };
+    const job = await enqueue("repo_analysis", payload, { dedupeKey: key, eventId, maxAttempts: 3 });
+    if (job.existing) {
+      await deleteEvent(eventId);
+      return NextResponse.json({ status: "running", jobId: job.id });
+    }
+    return NextResponse.json({ status: "queued", jobId: job.id }, { status: 202 });
+  }
   if (guest) {
     const bot = await verifyTurnstile(parsed.data.turnstile_token, ip);
     if (!bot.ok) return withCookie(fail(403, bot.code, bot.message));
@@ -63,8 +87,7 @@ export async function POST(req: Request) {
       fail(429, limit.code, limit.message, { retryAfterSec: limit.retryAfterSec, signInHelps: !userId && limit.code !== "repo_global_daily" }, { "Retry-After": String(limit.retryAfterSec) }),
     );
   }
-  const distinctId = userId ?? `guest:${guest!.id}`;
-  const payload: RepoJobPayload = { repoId: repo.id, sha: repo.latestSha, distinctId };
+  const payload: RepoJobPayload = { repoId: repo.id, sha: repo.latestSha, distinctId, engineVersion: ENGINE_VERSION };
   const job = await enqueue("repo_analysis", payload, { dedupeKey: key, eventId: limit.eventId, maxAttempts: 3 });
   if (job.existing) {
     // Someone started the same analysis a moment ago: share it, and give this allowance back.

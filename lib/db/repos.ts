@@ -203,3 +203,20 @@ export async function saveAnalysis(
   );
   return rows[0].id;
 }
+
+/** Analyses whose layout `npm run repo:relayout` recomputes: one repository's, or every one. */
+export async function analysesForRelayout(repo: { owner: string; name: string } | null): Promise<{ id: string; owner: string; name: string; sha: string; engineVersion: number; graph: RepoGraph }[]> {
+  const { rows } = await (await db()).query(
+    `SELECT a.id, r.owner, r.name, a.sha, a.engine_version AS "engineVersion", a.graph
+       FROM repo_analyses a JOIN repos r ON r.id = a.repo_id
+      WHERE $1::text IS NULL OR (lower(r.owner) = lower($1) AND lower(r.name) = lower($2))
+      ORDER BY a.created_at`,
+    [repo?.owner ?? null, repo?.name ?? null],
+  );
+  return rows;
+}
+
+/** Replaces an analysis's stored layout (the graph, model output and costs are left as they are). */
+export async function saveLayout(analysisId: string, layout: RepoLayout): Promise<void> {
+  await (await db()).query("UPDATE repo_analyses SET layout = $2 WHERE id = $1", [analysisId, JSON.stringify(layout)]);
+}

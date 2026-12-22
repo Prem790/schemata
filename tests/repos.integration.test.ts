@@ -269,6 +269,19 @@ describe.skipIf(!url)("repository analysis (integration)", () => {
     signedInEmail = "someone@example.com";
   }, 30_000);
 
+  it("lays stored analyses out again without calling the model (repo:relayout)", async () => {
+    const rows = await repos.analysesForRelayout({ owner: "ACME", name: "shop" });
+    expect(rows.length).toBeGreaterThan(0);
+    const { layoutGraph } = await import("@/lib/repo/layout");
+    const before = (await q("SELECT count(*)::int AS n FROM llm_calls"))[0].n;
+    const layout = await layoutGraph(rows[0].graph);
+    await repos.saveLayout(rows[0].id, { ...layout, width: layout.width + 1 });
+    const [saved] = await q("SELECT layout->>'width' AS w FROM repo_analyses WHERE id = $1", [rows[0].id]);
+    expect(Number(saved.w)).toBe(layout.width + 1);
+    expect((await q("SELECT count(*)::int AS n FROM llm_calls"))[0].n).toBe(before);
+    expect((await repos.analysesForRelayout(null)).length).toBeGreaterThanOrEqual(rows.length);
+  });
+
   it("never serves mock analyses in production, and prefers a real one anywhere", async () => {
     const repo = (await repos.getRepo("acme", "shop"))!;
     const mock = (await repos.servedAnalysis(repo.id, SHA2))!;

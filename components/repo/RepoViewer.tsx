@@ -4,6 +4,7 @@ import { Check, Download, Link2, Maximize, Minimize } from "lucide-react";
 import { type ComponentType, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { track } from "@/lib/analytics/client";
+import { frame } from "@/lib/repo/viewport";
 import { repoMermaid, repoSvg } from "@/lib/repo/export";
 import type { RepoGraph, RepoLayout } from "@/lib/repo/graph";
 import { paperCss } from "@/lib/repo/palette";
@@ -77,7 +78,7 @@ export function RepoViewer({ children, ...props }: CanvasProps & { children: Rea
   const title = `${props.owner}/${props.name}`;
   const download = async (format: "png" | "svg" | "mmd") => {
     try {
-      const svg = repoSvg(props.graph, props.layout, title);
+      const svg = repoSvg(props.graph, props.layout, title, { theme: box.current?.closest(".dark") ? "dark" : "light" });
       if (format === "svg") save(`${slug}.svg`, new Blob([svg], { type: "image/svg+xml" }));
       else if (format === "png") save(`${slug}.png`, await toPng(svg));
       else save(`${slug}.mmd`, new Blob([repoMermaid(props.graph)], { type: "text/plain" }));
@@ -126,16 +127,16 @@ export function RepoViewer({ children, ...props }: CanvasProps & { children: Rea
       <style dangerouslySetInnerHTML={{ __html: paperCss() }} />
       <div
         ref={box}
-        className={`repo-paper overflow-hidden rounded-xl border border-border ${full ? "h-screen rounded-none" : "min-h-[480px] w-full"}`}
-        // As tall as the diagram needs at full width, between 480 px and 85% of the screen.
+        className={`repo-paper overflow-hidden rounded-xl border border-border ${full ? "h-screen rounded-none" : "w-full"}`}
+        // Reserve the same room before and after loading the interactive canvas.
         style={{
           background: "var(--rp-bg)",
           backgroundImage: "radial-gradient(var(--rp-dot) 1.2px, transparent 1.3px)",
           backgroundSize: "20px 20px",
-          ...(full ? {} : { aspectRatio: `${props.layout.width + 48} / ${props.layout.height + 48}`, maxHeight: "85vh" }),
+          ...(full ? {} : { height: `clamp(min(70svh, 560px), ${props.layout.height + frame.top + frame.bottom}px, 85svh)` }),
         }}
       >
-        {Canvas ? <Canvas {...props} /> : <div className="h-full overflow-auto py-6">{children}</div>}
+        {Canvas ? <Canvas {...props} /> : <div className="flex h-full overflow-auto" style={{ containerType: "size", scrollbarWidth: "none", padding: `${frame.top}px ${frame.side}px ${frame.bottom}px` }}>{children}</div>}
       </div>
     </div>
   );

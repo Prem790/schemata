@@ -1,57 +1,17 @@
 import ELK from "elkjs/lib/elk.bundled.js";
 import type { ElkExtendedEdge, ElkNode } from "elkjs/lib/elk-api";
 import { type Box, LAYERS, type Layer, type Point, type RepoGraph, type RepoLayout, type RepoPart } from "./graph";
-import { BOX, badgeOf, subtitleOf, textWidth } from "./layoutText";
-
-/**
- * Lays the diagram out top to bottom, once, in the worker (ELK never reaches the browser).
- *
- * The parts form one flat graph (no nested group boxes, which made ELK route arrows through long shared corridors).
- * Each group is a partition, ordered by layer: actors, then entry, core, engines, data and outside services, so every
- * group gets its own band of rows. The coloured group areas are drawn afterwards around their parts. Arrows are routed
- * orthogonally with room between them, and their labels are placed by ELK so they never overlap a box or each other.
- * Everything is in the whole diagram's coordinates (layout v2).
- */
-
-export const LAYOUT = {
-  partHeight: 58,
-  actorHeight: 40,
-  externalHeight: 50,
-  minWidth: 156,
-  maxWidth: 250,
-  /** Room inside a group area around its parts: the title above, padding on the sides. */
-  bandTop: 32,
-  bandSide: 18,
-  bandBottom: 16,
-  margin: 8,
-} as const;
-
+import { LAYOUT, boxSize, titleWidth, placeLabels, overlaps } from "./layoutGeometry";
+import { alternatives } from "./layoutSearch";
+export { LAYOUT, boxSize, titleWidth, placeLabels };
 const ROW: Record<Layer, number> = { actor: 0, entry: 1, core: 2, engine: 3, data: 4, external: 5 };
 
-/**
- * A box's size: room for the icon and the label, and for the main file's name with the file-count badge, within
- * the minimum and maximum widths (longer names are cut with "…" when drawn).
- */
-export function boxSize(part: Pick<RepoPart, "kind" | "label" | "main" | "paths" | "fileCount">): { width: number; height: number } {
-  const sub = subtitleOf(part);
-  const badge = badgeOf(part);
-  const labelRow = BOX.textX + textWidth(part.label, 13.5) + BOX.pad + 8;
-  const subRow = sub ? BOX.textX + textWidth(sub, 11.5) + (badge ? BOX.badgeGap + badge.width : 0) + BOX.pad + 4 : 0;
-  const content = Math.max(labelRow, subRow);
-  const width = Math.round(Math.max(part.kind === "actor" ? 120 : LAYOUT.minWidth, Math.min(LAYOUT.maxWidth, content)));
-  const height = part.kind === "actor" ? LAYOUT.actorHeight : part.kind === "external" || !sub ? LAYOUT.externalHeight : LAYOUT.partHeight;
-  return { width, height };
-}
-
-/** Room taken by a group's title (drawn in small capitals at its top left). */
-export const titleWidth = (label: string) => Math.round(label.length * 8.2 + 32);
-
-const labelSize = (text: string) => ({ width: Math.round(textWidth(text, 11) + 12), height: 18 });
-
-export async function layoutGraph(graph: RepoGraph): Promise<RepoLayout> {
+async function layeredLayout(graph: RepoGraph): Promise<RepoLayout> {
   const layerOf = new Map(graph.groups.map((g) => [g.id, g.layer ?? (g.id === "actors" ? "actor" : "core")] as const));
   // Groups in layer order (the model's order within a layer); each is a partition, actors first.
-  const ordered = [...graph.groups].sort((a, b) => ROW[layerOf.get(a.id)!] - ROW[layerOf.get(b.id)!] || graph.groups.indexOf(a) - graph.groups.indexOf(b));
+  const ordered = [...graph.groups].sort(
+    (a, b) => ROW[layerOf.get(a.id)!] - ROW[layerOf.get(b.id)!] || graph.groups.indexOf(a) - graph.groups.indexOf(b),
+  );
   const partition = new Map(ordered.map((g, i) => [g.id, i]));
   const isActor = (p: RepoPart) => p.kind === "actor" || layerOf.get(p.group) === "actor";
 
@@ -64,7 +24,11 @@ export async function layoutGraph(graph: RepoGraph): Promise<RepoLayout> {
     layoutOptions: {
       "elk.partitioning.partition": String(partition.get(p.group) ?? ordered.length),
       // Every actor in the top row, every outside service in the bottom row.
-      ...(isActor(p) ? { "elk.layered.layering.layerConstraint": "FIRST" } : isExternal(p) ? { "elk.layered.layering.layerConstraint": "LAST" } : {}),
+      ...(isActor(p)
+        ? { "elk.layered.layering.layerConstraint": "FIRST" }
+        : isExternal(p)
+          ? { "elk.layered.layering.layerConstraint": "LAST" }
+          : {}),
     },
   }));
   // Labels are placed on the lines afterwards (placeLabels), so they don't widen the layout.
@@ -105,7 +69,10 @@ export async function layoutGraph(graph: RepoGraph): Promise<RepoLayout> {
   const groups: Record<string, Box> = {};
   for (const g of graph.groups) {
     if (layerOf.get(g.id) === "actor") continue;
-    const mine = graph.parts.filter((p) => p.group === g.id && !isActor(p)).map((p) => boxes[p.id]).filter(Boolean);
+    const mine = graph.parts
+      .filter((p) => p.group === g.id && !isActor(p))
+      .map((p) => boxes[p.id])
+      .filter(Boolean);
     if (!mine.length) continue;
     const x1 = Math.min(...mine.map((b) => b.x)) - LAYOUT.bandSide;
     const y1 = Math.min(...mine.map((b) => b.y)) - LAYOUT.bandTop;
@@ -154,45 +121,6 @@ export async function layoutGraph(graph: RepoGraph): Promise<RepoLayout> {
 
 const round = (n: number) => Math.round(n * 10) / 10;
 
-const overlaps = (a: Box, b: Box, gap = 3) =>
-  a.x < b.x + b.width + gap && b.x < a.x + a.width + gap && a.y < b.y + b.height + gap && b.y < a.y + a.height + gap;
-
-/**
- * Puts each arrow's label on its line (centred on a straight piece, with a background when drawn), choosing the first
- * spot that covers no box and no label already placed: the longest pieces first, at the middle, then nearer either
- * end. Main arrows are placed before secondary ones, so the arrows shown by default get the best spots.
- */
-export function placeLabels(edges: { text: string; points: Point[]; secondary: boolean }[], boxes: Box[]): (Box | null)[] {
-  const placed: Box[] = [];
-  const out: (Box | null)[] = edges.map(() => null);
-  const order = edges.map((_, i) => i).sort((a, b) => Number(edges[a].secondary) - Number(edges[b].secondary));
-  for (const i of order) {
-    const { text, points } = edges[i];
-    if (!text || points.length < 2) continue;
-    const size = labelSize(text);
-    const pieces = points
-      .slice(0, -1)
-      .map((a, k) => ({ a, b: points[k + 1], len: Math.abs(points[k + 1].x - a.x) + Math.abs(points[k + 1].y - a.y) }))
-      .sort((p, q) => q.len - p.len);
-    let best: Box | null = null;
-    search: for (const { a, b } of pieces) {
-      for (const t of [0.5, 0.32, 0.68, 0.2, 0.8]) {
-        const cx = a.x + (b.x - a.x) * t;
-        const cy = a.y + (b.y - a.y) * t;
-        const box = { x: cx - size.width / 2, y: cy - size.height / 2, ...size };
-        if (boxes.some((n) => overlaps(box, n)) || placed.some((l) => overlaps(box, l, 2))) continue;
-        best = box;
-        break search;
-      }
-    }
-    if (best) {
-      placed.push(best);
-      out[i] = best;
-    }
-  }
-  return out;
-}
-
 /** Drops points that don't turn (ELK sometimes returns them), so rounded corners are drawn only where the line bends. */
 function simplify(points: Point[]): Point[] {
   const out: Point[] = [];
@@ -200,7 +128,8 @@ function simplify(points: Point[]): Point[] {
     const a = out[out.length - 2];
     const b = out[out.length - 1];
     if (b && Math.abs(b.x - p.x) < 0.5 && Math.abs(b.y - p.y) < 0.5) continue;
-    if (a && b && ((Math.abs(a.x - b.x) < 0.5 && Math.abs(b.x - p.x) < 0.5) || (Math.abs(a.y - b.y) < 0.5 && Math.abs(b.y - p.y) < 0.5))) out[out.length - 1] = p;
+    if (a && b && ((Math.abs(a.x - b.x) < 0.5 && Math.abs(b.x - p.x) < 0.5) || (Math.abs(a.y - b.y) < 0.5 && Math.abs(b.y - p.y) < 0.5)))
+      out[out.length - 1] = p;
     else out.push(p);
   }
   return out;
@@ -240,7 +169,16 @@ export function layoutQuality(graph: RepoGraph, layout: RepoLayout) {
       if (segments[i].edge !== segments[j].edge && properCross(segments[i], segments[j])) crossings++;
     }
   }
-  return { aspect: layout.width / Math.max(1, layout.height), throughBoxes, crossings };
+  const lengths = layout.edges.map((e) =>
+    e.points.slice(1).reduce((sum, p, i) => sum + Math.abs(p.x - e.points[i].x) + Math.abs(p.y - e.points[i].y), 0),
+  );
+  return {
+    aspect: layout.width / Math.max(1, layout.height),
+    throughBoxes,
+    crossings,
+    totalLength: lengths.reduce((a, b) => a + b, 0),
+    longest: Math.max(0, ...lengths),
+  };
 }
 
 function segmentHitsBox(a: Point, b: Point, box: Box, inset: number): boolean {
@@ -261,7 +199,93 @@ function properCross(s: { a: Point; b: Point }, t: { a: Point; b: Point }): bool
   const h = sv ? t : s;
   const x = v.a.x;
   const y = h.a.y;
-  return x > Math.min(h.a.x, h.b.x) + 0.5 && x < Math.max(h.a.x, h.b.x) - 0.5 && y > Math.min(v.a.y, v.b.y) + 0.5 && y < Math.max(v.a.y, v.b.y) - 0.5;
+  return (
+    x > Math.min(h.a.x, h.b.x) + 0.5 &&
+    x < Math.max(h.a.x, h.b.x) - 0.5 &&
+    y > Math.min(v.a.y, v.b.y) + 0.5 &&
+    y < Math.max(v.a.y, v.b.y) - 0.5
+  );
 }
 
 export { LAYERS };
+
+// Static evidence, fan-in and entry points are more important than hover-only dependencies.
+function priorities(g: RepoGraph) {
+  const actors = new Set(g.parts.filter((p) => p.kind === "actor").map((p) => p.id));
+  const inputs = new Map<string, number>();
+  for (const e of g.edges) if (!e.secondary) inputs.set(e.to, (inputs.get(e.to) ?? 0) + 1);
+  return g.edges.map((e) =>
+    e.secondary
+      ? 0.35
+      : 1 + (actors.has(e.from) ? 1 : 0) + Math.min(0.5, (inputs.get(e.to) ?? 0) / 10) + Math.min(0.6, Math.log2(1 + (e.weight ?? 0)) / 5),
+  );
+}
+
+function score(g: RepoGraph, l: RepoLayout, importance: number[]) {
+  const q = layoutQuality(g, l);
+  // Preserve a single row for the people and services framing the diagram when space permits.
+  const wrapped = g.groups.filter((group) => {
+    if (group.layer !== "actor" && group.layer !== "external") return false;
+    const members = g.parts.filter((p) => p.group === group.id);
+    return members.length <= 7 && new Set(members.map((p) => l.parts[p.id].y)).size > 1;
+  }).length;
+  const areas = Object.values(l.groups);
+  const collisions = areas.filter((a, i) => areas.slice(i + 1).some((b) => overlaps(a, b, 0))).length;
+  const labels = l.edges.filter((e, i) => !e.label && g.edges[i].label && !g.edges[i].secondary).length;
+  const fit = Math.min(1, 1080 / l.width, 710 / l.height);
+  const imbalance = Math.max(0, Math.abs(Math.log(q.aspect / 1.32)) - 0.25);
+  const group = new Map(g.parts.map((p) => [p.id, p.group]));
+  let routes = 0;
+  // A local relationship should read inside its band, clear of unrelated arrows.
+  for (const [i, e] of l.edges.entries()) {
+    const label = e.label;
+    if (label && !g.edges[i].secondary) {
+      const id = group.get(e.from);
+      const band = id && id === group.get(e.to) ? l.groups[id] : undefined;
+      if (
+        band &&
+        (label.y < band.y ||
+          label.y + label.height > band.y + band.height ||
+          label.x < band.x ||
+          label.x + label.width > band.x + band.width)
+      )
+        routes += 1150;
+      for (const [j, other] of l.edges.entries()) {
+        if (j === i || g.edges[j].secondary) continue;
+        if (other.points.some((a, k) => k > 0 && segmentHitsBox(other.points[k - 1], a, label, 0))) routes += 320;
+      }
+    }
+    for (const [k, p] of e.points.slice(1).entries()) {
+      const a = e.points[k];
+      routes += importance[i] * ((Math.abs(p.x - a.x) + Math.abs(p.y - a.y)) / 15 + (k ? 6 : 0));
+    }
+  }
+  return (
+    100000 * (collisions + q.throughBoxes) +
+    6000 * wrapped +
+    Math.max(0, l.width - 1320) * 22 +
+    labels * 2500 +
+    q.crossings * 220 +
+    routes +
+    q.longest / 3 +
+    Math.max(0, q.aspect - 1.6, 0.5 - q.aspect) * 9000 +
+    imbalance * 2100 -
+    fit * 2300 +
+    Math.max(0, l.height - 1120) * 2
+  );
+}
+
+/** Server-only. Keep ELK as a candidate for graphs outside the grid router's limits. */
+export async function layoutGraph(graph: RepoGraph): Promise<RepoLayout> {
+  let best = await layeredLayout(graph);
+  const importance = priorities(graph);
+  let cost = score(graph, best, importance);
+  for (const candidate of alternatives(graph, importance)) {
+    const value = score(graph, candidate, importance);
+    if (value < cost) {
+      best = candidate;
+      cost = value;
+    }
+  }
+  return best;
+}

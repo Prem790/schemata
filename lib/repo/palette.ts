@@ -1,7 +1,7 @@
 import type { Layer } from "./graph";
 
 /**
- * The repository diagram's own look ("paper"), the same in every renderer: a soft sky-blue sheet with a faint dot
+ * The repository diagram's own look ("paper"), the same in every renderer: a cool ivory sheet with a faint dot
  * grid, pastel group areas, near-white boxes and quiet grey arrows, plus a deep, muted version for dark mode. It
  * doesn't follow the app's card colours, so the diagram reads the same everywhere.
  *
@@ -14,16 +14,16 @@ export type Tone = { area: string; border: string; title: string; box: string; b
 export type Sheet = { bg: string; dot: string; line: string; lineStrong: string; text: string; sub: string; label: string; shadow: string };
 
 export const SHEET: Record<Theme, Sheet> = {
-  light: { bg: "#eef4fb", dot: "#c8d5e6", line: "#77859b", lineStrong: "#334155", text: "#1e293b", sub: "#5b6779", label: "#536074", shadow: "0 1px 2px rgba(15,23,42,0.07), 0 1px 1px rgba(15,23,42,0.04)" },
-  dark: { bg: "#0f1621", dot: "#1f2a39", line: "#6b7a90", lineStrong: "#e2e8f0", text: "#e5eaf1", sub: "#9aa6b8", label: "#a3afc0", shadow: "0 1px 2px rgba(0,0,0,0.35)" },
+  light: { bg: "#f6f8fc", dot: "#dce3ee", line: "#647793", lineStrong: "#334155", text: "#1e293b", sub: "#4e6076", label: "#364963", shadow: "0 1px 2px rgba(15,23,42,0.07), 0 1px 1px rgba(15,23,42,0.04)" },
+  dark: { bg: "#0e1522", dot: "#222f43", line: "#91a5c0", lineStrong: "#e2e8f0", text: "#e5eaf1", sub: "#b7c6da", label: "#cedbea", shadow: "0 1px 2px rgba(0,0,0,0.35)" },
 };
 
 export const TONES: Record<Theme, Record<Layer, Tone>> = {
   light: {
-    actor: { area: "#e4eaf2", border: "#a8b5c7", title: "#334155", box: "#e9eef5", boxBorder: "#a8b5c7" },
-    entry: { area: "#e2e9fa", border: "#b4c4ec", title: "#3552a0", box: "#f8faff", boxBorder: "#bccbef" },
-    core: { area: "#daf1ee", border: "#a3d6cf", title: "#16695f", box: "#f5fcfb", boxBorder: "#acdcd5" },
-    engine: { area: "#e3f2e1", border: "#b0d8ab", title: "#356c30", box: "#f6fcf5", boxBorder: "#bbdfb7" },
+    actor: { area: "#e5ebf4", border: "#a8b5c7", title: "#334155", box: "#ffffff", boxBorder: "#a8b5c7" },
+    entry: { area: "#e6edff", border: "#b4c4ec", title: "#3552a0", box: "#f8faff", boxBorder: "#bccbef" },
+    core: { area: "#dcf4f0", border: "#a3d6cf", title: "#16695f", box: "#f5fcfb", boxBorder: "#acdcd5" },
+    engine: { area: "#e9e6fa", border: "#c4bce9", title: "#564196", box: "#fbfaff", boxBorder: "#c7bfec" },
     data: { area: "#faefd9", border: "#e7cd98", title: "#855610", box: "#fffcf4", boxBorder: "#ead3a6" },
     external: { area: "#f9e4e8", border: "#ebb6c1", title: "#9b3149", box: "#fff6f7", boxBorder: "#eec1ca" },
   },
@@ -31,7 +31,7 @@ export const TONES: Record<Theme, Record<Layer, Tone>> = {
     actor: { area: "#1c2532", border: "#3a4a5f", title: "#cbd5e1", box: "#1f2a38", boxBorder: "#43546b" },
     entry: { area: "#18213a", border: "#2d3e6c", title: "#a7bcf2", box: "#1c2745", boxBorder: "#354a80" },
     core: { area: "#122b29", border: "#23524c", title: "#86d8cd", box: "#163633", boxBorder: "#2b6159" },
-    engine: { area: "#152917", border: "#294f2e", title: "#a5d8a0", box: "#1a341d", boxBorder: "#325e38" },
+    engine: { area: "#24203a", border: "#48416f", title: "#d1c3ff", box: "#30294c", boxBorder: "#63588d" },
     data: { area: "#2e240e", border: "#584619", title: "#e8c57d", box: "#372c12", boxBorder: "#665222" },
     external: { area: "#311820", border: "#5a2b38", title: "#f2a8b8", box: "#3b1d26", boxBorder: "#693344" },
   },

@@ -1,6 +1,6 @@
 import { type Layer, type Point, type RepoGraph, type RepoLayout, partBox } from "./graph";
 import { type IconKind, actorIcon } from "./icons";
-import { badgeOf, subtitleOf } from "./layoutText";
+import { cardText } from "./layoutText";
 import { layerForKind } from "./palette";
 
 /**
@@ -77,12 +77,10 @@ export function diagramShapes(graph: RepoGraph, layout: RepoLayout): DiagramShap
     nodes.push({
       id: p.id,
       ...b,
-      label: p.label,
-      sub: subtitleOf(p),
+      ...cardText(p, b.width, actor),
       layer,
       shape: actor ? "actor" : p.kind === "external" ? "external" : "part",
       icon: actor ? actorIcon(p.label, p.actorKind) : layer === "actor" ? "core" : layer,
-      badge: actor ? null : badgeOf(p),
       description: p.description,
     });
   }

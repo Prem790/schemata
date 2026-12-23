@@ -7,5 +7,6 @@
  * 2: the whole repository as a tarball, facts and the import graph by code, two model passes (understand, map).
  * 3: top-to-bottom layout by layer with labels on the arrows; actors matched to their entry, an entry module for each
  *    interface, no utility or unconnected boxes, at most 5 arrows per box (3 shown until hovered).
+ * 4: ranked orthogonal layout candidates, compact cards and shared typography.
  */
-export const ENGINE_VERSION = 3;
+export const ENGINE_VERSION = 4;

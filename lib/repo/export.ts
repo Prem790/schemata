@@ -1,17 +1,16 @@
 import { type DiagramShapes, diagramShapes } from "./draw";
 import type { Layer, RepoGraph, RepoLayout } from "./graph";
 import { FILE_GLYPH, ICON, iconSvg } from "./icons";
-import { BOX } from "./layoutText";
+import { BOX, textWidth } from "./layoutText";
 import { SHEET, type Sheet, TONES, type Theme, type Tone, paperVar } from "./palette";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const round = (n: number) => Math.round(n * 10) / 10;
-const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, Math.max(1, n - 1))}…` : s);
 export const FONT = "Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif";
 export const MONO = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
 
 export type PaperColours = { sheet: (k: keyof Sheet) => string; tone: (layer: Layer, k: keyof Tone) => string };
-/** Colours as CSS variables (the page: they follow the theme) or as hex values (files: always the light sheet). */
+/** Colours as CSS variables (the page: they follow the theme) or as hex values (files: the selected theme). */
 export const cssColours: PaperColours = { sheet: (k) => paperVar(k), tone: (l, k) => paperVar(l, k) };
 export const hexColours = (theme: Theme = "light"): PaperColours => ({ sheet: (k) => SHEET[theme][k], tone: (l, k) => TONES[theme][l][k] });
 
@@ -19,8 +18,14 @@ export const hexColours = (theme: Theme = "light"): PaperColours => ({ sheet: (k
  * The diagram as SVG markup (no outer <svg>), in the paper look: pastel group areas with small-caps titles, quiet
  * arrows (dashed when inferred, left out when secondary unless `allArrows`), small labels on the arrows, then the
  * boxes with their main file. All text is escaped; ids are prefixed so two diagrams on a page don't clash.
+ * `schematic` draws only areas, arrows and boxes, with no text: for the link-preview image, whose renderer has no fonts
+ * for text inside an embedded SVG (labels would be empty plates).
  */
-export function diagramSvgBody(s: DiagramShapes, c: PaperColours, opts: { idPrefix?: string; allArrows?: boolean } = {}): string {
+export function diagramSvgBody(
+  s: DiagramShapes,
+  c: PaperColours,
+  opts: { idPrefix?: string; allArrows?: boolean; schematic?: boolean } = {},
+): string {
   const id = opts.idPrefix ?? "rp";
   const out: string[] = [
     `<defs><marker id="${id}-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M0,0.5 L10,5 L0,9.5 z" fill="${c.sheet("line")}"/></marker>` +
@@ -34,13 +39,13 @@ export function diagramSvgBody(s: DiagramShapes, c: PaperColours, opts: { idPref
     out.push(`<path d="${e.d}" fill="none" stroke="${c.sheet("line")}" stroke-width="1.25"${e.dashed ? ` stroke-dasharray="4 4"` : ""} marker-end="url(#${id}-a)"/>`);
   }
   for (const e of edges) {
-    if (!e.label) continue;
+    if (!e.label || opts.schematic) continue;
     const l = e.label;
     out.push(`<rect x="${l.x}" y="${l.y + 2}" width="${l.width}" height="${l.height - 4}" rx="3" fill="${l.on ? c.tone(l.on, "area") : c.sheet("bg")}"/>`);
-    out.push(`<text x="${l.x + l.width / 2}" y="${l.y + l.height / 2 + 3.4}" text-anchor="middle" font-size="10" font-family="${MONO}" fill="${c.sheet("label")}">${esc(l.text)}</text>`);
+    out.push(`<text x="${l.x + l.width / 2}" y="${l.y + l.height / 2 + 3.4}" text-anchor="middle" font-size="10.5" font-family="${MONO}" fill="${c.sheet("label")}">${esc(l.text)}</text>`);
   }
   // Group titles above the arrows, on a plate of the area's colour, so a line passing under never hides the text.
-  for (const b of s.bands) {
+  for (const b of opts.schematic ? [] : s.bands) {
     const t = b.title;
     out.push(`<rect x="${t.x}" y="${t.y}" width="${t.width}" height="${t.height}" rx="4" fill="${c.tone(b.layer, "area")}"/>`);
     out.push(`<text x="${t.x + 7}" y="${t.y + 13.5}" font-size="10.5" font-weight="600" letter-spacing="1.1" font-family="${MONO}" fill="${c.tone(b.layer, "title")}">${esc(t.text)}</text>`);
@@ -51,24 +56,23 @@ export function diagramSvgBody(s: DiagramShapes, c: PaperColours, opts: { idPref
     out.push(
       `<rect x="${n.x}" y="${n.y}" width="${n.width}" height="${n.height}" rx="${actor ? n.height / 2 : 9}" fill="${c.tone(n.layer, "box")}" stroke="${c.tone(n.layer, "boxBorder")}" stroke-width="1" filter="url(#${id}-s)"/>`,
     );
+    if (opts.schematic) continue;
     if (actor) {
       // Icon and name centred together.
-      const label = clip(n.label, Math.floor((n.width - BOX.textX - BOX.pad) / 7.1));
-      const left = n.x + (n.width - (ICON.size + ICON.gap + label.length * 7.1)) / 2;
+      const label = n.label;
+      const left = n.x + (n.width - (ICON.size + ICON.gap + textWidth(label, 12.5))) / 2;
       const base = n.y + n.height / 2 + 4.3;
       out.push(iconSvg(n.icon, round(left), round(base - 10.8), ICON.size, icon));
       out.push(`<text x="${round(left + ICON.size + ICON.gap)}" y="${base}" font-size="12.5" font-weight="600" fill="${c.sheet("text")}">${esc(label)}</text>`);
       continue;
     }
-    const chars = Math.floor((n.width - BOX.textX - BOX.pad) / 7.1);
     const base = n.sub ? n.y + n.height / 2 - 2.5 : n.y + n.height / 2 + 4.3;
     out.push(iconSvg(n.icon, n.x + BOX.pad, round(base - 10.8), ICON.size, icon));
-    out.push(`<text x="${n.x + BOX.textX}" y="${base}" font-size="12.5" font-weight="600" fill="${c.sheet("text")}">${esc(clip(n.label, chars))}</text>`);
+    out.push(`<text x="${n.x + BOX.textX}" y="${base}" font-size="12.5" font-weight="600" fill="${c.sheet("text")}">${esc(n.label)}</text>`);
     if (!n.sub) continue;
     const subBase = n.y + n.height / 2 + 13;
-    const badge = n.badge && n.width - BOX.textX - BOX.pad - n.badge.width - BOX.badgeGap >= 40 ? n.badge : null;
-    const room = n.width - BOX.textX - BOX.pad - (badge ? badge.width + BOX.badgeGap : 0);
-    out.push(`<text x="${n.x + BOX.textX}" y="${subBase}" font-size="10.5" font-family="${MONO}" fill="${c.sheet("sub")}">${esc(clip(n.sub, Math.floor(room / 6.4)))}</text>`);
+    const badge = n.badge;
+    out.push(`<text x="${n.x + BOX.textX}" y="${subBase}" font-size="10.5" font-family="${MONO}" fill="${c.sheet("sub")}">${esc(n.sub)}</text>`);
     if (badge) {
       const bx = n.x + n.width - BOX.pad - badge.width;
       const by = subBase - 10.5;
@@ -83,12 +87,12 @@ export function diagramSvgBody(s: DiagramShapes, c: PaperColours, opts: { idPref
 }
 
 /**
- * The diagram as a standalone SVG file on the light paper sheet (every value inline so it looks the same anywhere),
+ * The diagram as a standalone SVG file on the selected paper sheet (every value inline so it looks the same anywhere),
  * with the repository's name as a title. `allArrows` includes the arrows the page shows only on hover.
  */
-export function repoSvg(graph: RepoGraph, layout: RepoLayout, title: string, opts: { allArrows?: boolean } = {}): string {
+export function repoSvg(graph: RepoGraph, layout: RepoLayout, title: string, opts: { allArrows?: boolean; theme?: Theme } = {}): string {
   const s = diagramShapes(graph, layout);
-  const c = hexColours("light");
+  const c = hexColours(opts.theme);
   const pad = 28;
   const top = 44;
   const w = Math.ceil(s.width + pad * 2);

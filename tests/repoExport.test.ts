@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { diagramShapes } from "@/lib/repo/draw";
-import { repoMermaid, repoSvg } from "@/lib/repo/export";
+import { diagramSvgBody, hexColours, repoMermaid, repoSvg } from "@/lib/repo/export";
 import { ICON_PATHS, actorIcon, fileBadge } from "@/lib/repo/icons";
 import { boxSize } from "@/lib/repo/layout";
 import type { RepoGraph, RepoLayout } from "@/lib/repo/graph";
@@ -75,5 +75,13 @@ describe("repository diagram exports", () => {
     expect(m).toContain('n_ui["UI #quot;pages#quot; & script"]');
     expect(m).toContain('n_db[("Postgres")]');
     expect(m).toContain('n_ui -->|"reads"| n_db');
+  });
+
+  it("draws the link-preview schematic without any text", () => {
+    const body = diagramSvgBody(diagramShapes(graph, layout), hexColours("dark"), { idPrefix: "p", schematic: true });
+    expect(body).not.toContain("<text");
+    expect(body.match(/<path [^>]*marker-end/g)).toHaveLength(1);
+    // Two areas and two boxes; no label or title plates.
+    expect(body.match(/<rect /g)).toHaveLength(4);
   });
 });

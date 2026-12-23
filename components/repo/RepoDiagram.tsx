@@ -1,5 +1,6 @@
 import { diagramShapes } from "@/lib/repo/draw";
-import { cssColours, diagramSvgBody } from "@/lib/repo/export";
+import { frame } from "@/lib/repo/viewport";
+import { FONT, cssColours, diagramSvgBody } from "@/lib/repo/export";
 import type { RepoGraph, RepoLayout } from "@/lib/repo/graph";
 
 /**
@@ -10,18 +11,17 @@ import type { RepoGraph, RepoLayout } from "@/lib/repo/graph";
  */
 export function RepoDiagram({ graph, layout }: { graph: RepoGraph; layout: RepoLayout }) {
   const s = diagramShapes(graph, layout);
-  const pad = 24;
-  const w = s.width + pad * 2;
-  const h = s.height + pad * 2;
+  const { width: w, height: h } = s;
   return (
     <svg
-      viewBox={`${-pad} ${-pad} ${w} ${h}`}
+      viewBox={`0 0 ${w} ${h}`}
       width={w}
       height={h}
-      className="mx-auto block max-w-none"
+      className="m-auto block h-auto max-w-none shrink-0"
+      style={{ width: `clamp(${w * frame.minimum}px, min(100%, ${100 * w / Math.max(1,h)}cqh), ${w}px)` }}
       role="img"
       aria-label="Architecture diagram"
-      fontFamily="var(--font-sans, Inter, system-ui, sans-serif)"
+      fontFamily={FONT}
       // Built from the analysis with every text escaped (see diagramSvgBody and its tests).
       dangerouslySetInnerHTML={{ __html: diagramSvgBody(s, cssColours, { idPrefix: "rps" }) }}
     />

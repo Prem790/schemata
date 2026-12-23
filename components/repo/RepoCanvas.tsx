@@ -19,7 +19,8 @@ import "@xyflow/react/dist/style.css";
 import { FileText, Folder, Minus, Plus, Scan, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { type DiagramEdge, type DiagramNode, diagramShapes } from "@/lib/repo/draw";
-import { MONO } from "@/lib/repo/export";
+import { openingViewport } from "@/lib/repo/viewport";
+import { FONT, MONO } from "@/lib/repo/export";
 import type { Layer, RepoGraph, RepoLayout } from "@/lib/repo/graph";
 import { githubUrl } from "@/lib/repo/names";
 import { FILE_GLYPH, ICON, ICON_PATHS, type IconKind } from "@/lib/repo/icons";
@@ -63,10 +64,12 @@ function BoxNode({ data }: NodeProps<Node<BoxData>>) {
   const actor = n.shape === "actor";
   return (
     <div
-      className={`flex h-full w-full flex-col justify-center border px-[13px] leading-tight transition-[opacity,box-shadow] duration-150 ${
+      className={`flex h-full w-full flex-col justify-center border leading-tight transition-[opacity,box-shadow] duration-150 ${
         actor ? "items-center rounded-full text-center" : "items-start rounded-[9px]"
       }`}
       style={{
+        paddingInline: BOX.pad - 1,
+        fontFamily: FONT,
         background: paperVar(n.layer, "box"),
         borderColor: data.active || data.hot ? paperVar(n.layer, "title") : paperVar(n.layer, "boxBorder"),
         opacity: data.dim ? 0.35 : 1,
@@ -127,7 +130,7 @@ function RoutedEdge({ id, data }: EdgeProps<Edge<LineData>>) {
         style={{
           stroke: colour,
           strokeWidth: on ? 1.8 : 1.25,
-          strokeDasharray: edge.dashed || on ? "4 4" : undefined,
+          strokeDasharray: edge.dashed ? "4 4" : undefined,
           opacity: dim ? 0.18 : 1,
           transition: "opacity 150ms",
         }}
@@ -139,7 +142,7 @@ function RoutedEdge({ id, data }: EdgeProps<Edge<LineData>>) {
             x={l.x + l.width / 2}
             y={l.y + l.height / 2 + 3.4}
             textAnchor="middle"
-            fontSize={10}
+            fontSize={10.5}
             fontWeight={on ? 600 : 400}
             fontFamily={MONO}
             fill={on ? paperVar("lineStrong") : paperVar("label")}
@@ -154,27 +157,19 @@ function RoutedEdge({ id, data }: EdgeProps<Edge<LineData>>) {
 
 const nodeTypes = { band: BandNode, title: TitleNode, box: BoxNode };
 const edgeTypes = { routed: RoutedEdge };
-/** Never open below this zoom: smaller, the 12.5 px labels get hard to read. */
-const MIN_OPEN_ZOOM = 0.75;
-/** Room above the diagram for the toolbar. */
-const TOP_GAP = 60;
+export { openingViewport };
 
-/**
- * The first view: the whole diagram at 100% when it fits; otherwise fitted to the width, never below MIN_OPEN_ZOOM,
- * starting at the top and centred. Computed from the stored layout and the box's width before React Flow mounts
- * (as its defaultViewport), so nothing can undo it.
- */
-export function openingViewport(diagramWidth: number, boxWidth: number) {
-  const zoom = Math.max(MIN_OPEN_ZOOM, Math.min(1, (boxWidth - 48) / Math.max(1, diagramWidth)));
-  const shown = diagramWidth * zoom;
-  // Centred when it fits; wider than the box (phones), it starts from the left edge. Below the toolbar either way.
-  return { x: Math.round(shown <= boxWidth - 32 ? (boxWidth - shown) / 2 : 16), y: TOP_GAP, zoom };
-}
-
-/** Zoom out, the zoom level, zoom in, fit the whole diagram, 100%. */
-function Toolbar() {
+function Toolbar({ viewport, fit }: { viewport: ReturnType<typeof openingViewport>; fit: ReturnType<typeof openingViewport> }) {
   const rf = useReactFlow();
   const { zoom } = useViewport();
+  const previous = useRef(viewport);
+  useEffect(() => {
+    const current = rf.getViewport();
+    const last = previous.current;
+    // Preserve manual pan and zoom while the surrounding page resizes.
+    if (current.zoom === last.zoom && current.x === last.x && current.y === last.y) void rf.setViewport(viewport);
+    previous.current = viewport;
+  }, [rf, viewport]);
   const btn =
     "inline-flex h-7 min-w-7 items-center justify-center rounded-md px-1.5 text-[11.5px] font-medium hover:bg-black/5 dark:hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-1";
   return (
@@ -192,7 +187,7 @@ function Toolbar() {
         <Plus size={14} />
       </button>
       <span className="mx-0.5 h-4 w-px" style={{ background: paperVar("dot") }} />
-      <button type="button" className={`${btn} gap-1`} onClick={() => rf.fitView({ padding: 0.08, duration: 250 })} aria-label="Fit the whole diagram">
+      <button type="button" className={`${btn} gap-1`} onClick={() => rf.setViewport(fit, { duration: 250 })} aria-label="Fit the whole diagram">
         <Scan size={13} /> Fit
       </button>
       <button type="button" className={btn} onClick={() => rf.zoomTo(1, { duration: 200 })} aria-label="Zoom to 100%">
@@ -269,22 +264,29 @@ export default function RepoCanvas({ graph, layout, owner, name, sha }: { graph:
 
   const part = selected ? graph.parts.find((p) => p.id === selected) : null;
   const wrap = useRef<HTMLDivElement>(null);
-  const [boxW, setBoxW] = useState(0);
-  useEffect(() => setBoxW(wrap.current?.clientWidth ?? 0), []);
-  // Wait for the box's width, so the first view is right from the first frame.
-  if (!boxW) return <div ref={wrap} className="h-full w-full" />;
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  useEffect(() => {
+    const el = wrap.current!;
+    const measure = () => setSize({ width: el.clientWidth, height: el.clientHeight });
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    measure();
+    return () => observer.disconnect();
+  }, []);
+  const viewport = useMemo(() => openingViewport(layout.width, size.width, layout.height, size.height), [layout, size]);
+  if (!size.width || !size.height) return <div ref={wrap} className="h-full w-full" />;
 
   return (
     <div ref={wrap} className="h-full w-full">
       <ReactFlow
         className="repo-flow"
-        defaultViewport={openingViewport(layout.width, boxW)}
+        defaultViewport={viewport}
         nodes={nodes}
         edges={edges}
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
         forceColorMode="light"
-        minZoom={0.15}
+        minZoom={0.05}
         maxZoom={2.5}
         nodesDraggable={false}
         nodesConnectable={false}
@@ -300,7 +302,7 @@ export default function RepoCanvas({ graph, layout, owner, name, sha }: { graph:
       >
         <Background variant={BackgroundVariant.Dots} gap={20} size={1.3} color={paperVar("dot")} />
         <Panel position="top-right" className="!m-3">
-          <Toolbar />
+          <Toolbar viewport={viewport} fit={openingViewport(layout.width, size.width, layout.height, size.height, true)} />
         </Panel>
         <Panel
           position="bottom-right"

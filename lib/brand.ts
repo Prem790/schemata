@@ -4,8 +4,8 @@
  * Shared by the React logo, the favicon files and the link-preview image so they always match.
  */
 
-export const BRAND_FROM = "#6366f1"; // indigo-500
-export const BRAND_TO = "#8b5cf6"; // violet-500
+export const BRAND_FROM = "#28634e";
+export const BRAND_TO = "#103c32";
 
 export const MARK = {
   viewBox: "0 0 64 64",

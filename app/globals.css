@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "tw-animate-css";
+@import "./launch.css";
 
 /* Dark mode follows the `dark` class on <html>, set before paint by the theme script in app/layout.tsx. */
 @custom-variant dark (&:where(.dark, .dark *));
@@ -7,58 +8,58 @@
 /*
  * Design tokens (shadcn/ui naming). Components use these through Tailwind, e.g. bg-background,
  * text-muted-foreground, border-border, bg-primary. Light values here, dark values under .dark.
- * Neutrals are Tailwind's zinc scale; the brand colour is indigo (gradient to violet for the logo).
+
  * Text colours meet WCAG AA (4.5:1) on their backgrounds.
  */
 :root {
   color-scheme: light;
   --radius: 0.625rem;
 
-  --background: oklch(1 0 0); /* white */
-  --foreground: oklch(0.21 0.006 285.885); /* zinc-900 */
-  --card: oklch(1 0 0);
+  --background: #fbfbf5;
+  --foreground: #153b30;
+  --card: #ffffff;
   --card-foreground: oklch(0.21 0.006 285.885);
-  --popover: oklch(1 0 0);
+  --popover: #ffffff;
   --popover-foreground: oklch(0.21 0.006 285.885);
-  --primary: oklch(0.511 0.262 276.966); /* indigo-600 */
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.967 0.001 286.375); /* zinc-100 */
+  --primary: #19593f;
+  --primary-foreground: #ffffff;
+  --secondary: #e9f1e3;
   --secondary-foreground: oklch(0.21 0.006 285.885);
-  --muted: oklch(0.967 0.001 286.375);
-  --muted-foreground: oklch(0.552 0.016 285.938); /* zinc-500 */
-  --accent: oklch(0.967 0.001 286.375);
+  --muted: #ebf1e6;
+  --muted-foreground: #51665c;
+  --accent: #e2eedc;
   --accent-foreground: oklch(0.21 0.006 285.885);
   --destructive: oklch(0.577 0.245 27.325); /* red-600 */
   --success: oklch(0.527 0.154 150.069); /* green-700 */
-  --border: oklch(0.885 0.005 286.3); /* between zinc-200 and zinc-300, so dividers show on white */
-  --input: oklch(0.885 0.005 286.3);
-  --ring: oklch(0.585 0.233 277.117); /* indigo-500 */
-  --brand-from: oklch(0.585 0.233 277.117); /* indigo-500 */
-  --brand-to: oklch(0.606 0.25 292.717); /* violet-500 */
+  --border: #d6dfd1;
+  --input: #c5d3c6;
+  --ring: #377759;
+  --brand-from: #306950;
+  --brand-to: #123f30;
 }
 
 .dark {
   color-scheme: dark;
 
-  --background: oklch(0.141 0.005 285.823); /* zinc-950 */
-  --foreground: oklch(0.967 0.001 286.375); /* zinc-100 */
-  --card: oklch(0.21 0.006 285.885); /* zinc-900 */
+  --background: #10211c;
+  --foreground: #edf5e7;
+  --card: #172e25;
   --card-foreground: oklch(0.967 0.001 286.375);
-  --popover: oklch(0.21 0.006 285.885);
+  --popover: #172e25;
   --popover-foreground: oklch(0.967 0.001 286.375);
-  --primary: oklch(0.673 0.182 276.935); /* indigo-400 */
-  --primary-foreground: oklch(0.141 0.005 285.823);
-  --secondary: oklch(0.274 0.006 286.033); /* zinc-800 */
+  --primary: #c4ed91;
+  --primary-foreground: #102d20;
+  --secondary: #253e32;
   --secondary-foreground: oklch(0.967 0.001 286.375);
-  --muted: oklch(0.274 0.006 286.033);
-  --muted-foreground: oklch(0.705 0.015 286.067); /* zinc-400 */
-  --accent: oklch(0.274 0.006 286.033);
+  --muted: #23382e;
+  --muted-foreground: #b5c7bd;
+  --accent: #2f493b;
   --accent-foreground: oklch(0.967 0.001 286.375);
   --destructive: oklch(0.704 0.191 22.216); /* red-400 */
   --success: oklch(0.792 0.209 151.711); /* green-400 */
-  --border: oklch(0.274 0.006 286.033); /* zinc-800 */
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.673 0.182 276.935); /* indigo-400 */
+  --border: #385246;
+  --input: #486458;
+  --ring: #b6e898;
 }
 
 @theme inline {
@@ -287,4 +288,17 @@
   to {
     stroke-dashoffset: -20;
   }
+}
+
+/* Keep card hit targets independent of highlight state and the SVG stroke width. */
+.repo-flow .react-flow__edge,
+.repo-flow .react-flow__edge *,
+.repo-flow .react-flow__node-band,
+.repo-flow .react-flow__node-title,
+.repo-flow .react-flow__node-box * {
+  pointer-events: none !important;
+}
+.repo-flow .react-flow__node-box {
+  pointer-events: auto !important;
+  cursor: pointer;
 }

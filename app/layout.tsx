@@ -4,16 +4,16 @@ import { Toaster } from "@/components/ui/sonner";
 import { themeScript } from "@/lib/theme";
 import "./globals.css";
 
-const DESCRIPTION = "Describe a software system in one line and get a checked design with every UML diagram, drawn to match.";
+const DESCRIPTION = "Map public GitHub repositories, trace execution flows and explore the source. Design new systems with UML diagrams.";
 
 export const metadata: Metadata = {
   // Absolute base for link-preview image URLs. APP_URL is read directly so the build never needs it set.
   metadataBase: new URL(process.env.APP_URL || "https://schemata.co.in"),
-  title: { default: "Schemata · Text to UML", template: "%s · Schemata" },
+  title: { default: "Schemata · Repository maps and UML diagrams", template: "%s · Schemata" },
   description: DESCRIPTION,
   applicationName: "Schemata",
-  openGraph: { type: "website", siteName: "Schemata", title: "Schemata · Text to UML", description: DESCRIPTION },
-  twitter: { card: "summary_large_image", title: "Schemata · Text to UML", description: DESCRIPTION },
+  openGraph: { type: "website", siteName: "Schemata", title: "Schemata · Repository maps and UML diagrams", description: DESCRIPTION },
+  twitter: { card: "summary_large_image", title: "Schemata · Repository maps and UML diagrams", description: DESCRIPTION },
 };
 
 export const viewport: Viewport = {

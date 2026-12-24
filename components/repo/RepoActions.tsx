@@ -1,5 +1,6 @@
 "use client";
 
+import { takeGenerate } from "./RepoInput";
 import { Loader2, RefreshCw, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -80,16 +81,25 @@ export function RepoActions({
     router.refresh();
   };
 
-  const start = async () => {
+  const start = async (force = mode === "admin") => {
     setError(null);
     setPhase("starting");
     started.current = Date.now();
-    if (guest && turnstileSiteKey) setArmed(true);
+    if (guest && turnstileSiteKey) {
+      setProgress("Waiting for browser verification...");
+      setArmed(true);
+    }
     const token = guest && turnstileSiteKey ? await turnstile.getToken() : undefined;
+    if(guest && turnstileSiteKey && !token){
+      setPhase("idle");
+      setError({message:"Browser verification didn’t finish. Allow the verification widget and try again, or sign in.",signIn:true});
+      return;
+    }
+    setProgress("Starting analysis...");
     const res = await fetch("/api/repos/analyse", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ owner, name, turnstile_token: token, regenerate: mode === "admin" || undefined }),
+      body: JSON.stringify({ owner, name, turnstile_token: token, regenerate: force || undefined }),
     }).catch(() => null);
     const body = await res?.json().catch(() => null);
     if (res?.ok && body?.status === "ready") return finish();
@@ -98,15 +108,27 @@ export function RepoActions({
       return setPhase("running");
     }
     setPhase("idle");
-    setError({ message: body?.error?.message ?? "Couldn't start the analysis. Try again in a minute.", signIn: !!body?.error?.signInHelps });
+    setError({ message: body?.error?.message ?? "Couldn't start the analysis. Try again in a minute.", signIn: !!body?.error?.signInHelps || (guest && !!body?.error?.code?.startsWith("bot_check")) });
   };
+
+  useEffect(() => {
+    const consume = () => {
+      if (takeGenerate(pagePath) && phase === "idle") void start(false);
+    };
+    consume();
+    window.addEventListener("repo-generate", consume);
+    return () => window.removeEventListener("repo-generate", consume);
+  }, [pagePath, phase]);
 
   if (phase !== "idle") {
     return (
-      <div className="flex items-center gap-3 rounded-xl border border-border bg-muted/40 px-4 py-3 text-sm" role="status" aria-live="polite">
-        <Loader2 className="size-4 animate-spin text-primary" />
-        <span>{phase === "starting" ? "Starting…" : (progress ?? "Analysing…")}</span>
-        <span className="ml-auto text-xs text-muted-foreground">Usually under a minute</span>
+      <div className="space-y-2">
+        {guest && <div ref={turnstile.ref} />}
+        <div className="flex items-center gap-3 rounded-xl border border-border bg-muted/40 px-4 py-3 text-sm" role="status" aria-live="polite">
+          <Loader2 className="size-4 animate-spin text-primary" />
+          <span>{progress ?? "Starting..."}</span>
+          <span className="ml-auto text-xs text-muted-foreground">Usually under a minute</span>
+        </div>
       </div>
     );
   }
@@ -115,11 +137,11 @@ export function RepoActions({
     <div className="space-y-2">
       {guest && <div ref={turnstile.ref} />}
       {mode === "generate" ? (
-        <Button size="lg" onClick={start}>
+        <Button size="lg" onClick={() => void start()}>
           <Sparkles /> Generate diagram
         </Button>
       ) : (
-        <Button variant="outline" size="sm" onClick={start}>
+        <Button variant="outline" size="sm" onClick={() => void start()}>
           <RefreshCw /> {mode === "refresh" ? "Refresh" : "Regenerate"}
         </Button>
       )}

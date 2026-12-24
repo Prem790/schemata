@@ -3,7 +3,7 @@ import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
 import { RepoScreen } from "@/components/repo/RepoScreen";
-import { servedAnalysis } from "@/lib/db/repos";
+import { pageAnalysis } from "./state";
 import { dbEnabled } from "@/lib/db/pool";
 import { currentUser } from "@/lib/session";
 import { checkRepo } from "./check";
@@ -29,8 +29,8 @@ export async function repoPage(params: Params, via: "root" | "r") {
   const n = names(p.owner, p.repo, via);
   // "repo.git" → "repo"; /r/<owner>/<repo> for a normal owner → /<owner>/<repo>.
   if (n.name !== decodeURIComponent(p.repo) || (via === "r" && !isReservedOwner(n.owner))) redirect(repoPagePath(n.owner, n.name));
-  const user = await currentUser(new Request("http://localhost/", { headers: await headers() }));
-  return <RepoScreen check={await load(n.owner, n.name)} requested={{ ...n, via }} user={user} />;
+  const [user, check] = await Promise.all([currentUser(new Request("http://localhost/", { headers: await headers() })), load(n.owner, n.name)]);
+  return <RepoScreen check={check} requested={{ ...n, via }} user={user} />;
 }
 
 /** Extra GitHub path parts (/owner/repo/tree/main/src, /owner/repo/blob/...) open the repository's page. */
@@ -50,7 +50,7 @@ export async function repoMetadata(params: Params, via: "root" | "r"): Promise<M
   const check = await load(n.owner, n.name);
   if (!check.ok) return { title: `${n.owner}/${n.name}`, robots: { index: false, follow: false } };
   const repo = check.repo;
-  const analysis = await servedAnalysis(repo.id, repo.latestSha);
+  const analysis = await pageAnalysis(repo.id, repo.latestSha);
   const title = `${repo.owner}/${repo.name}: architecture diagram`;
   const description = (analysis?.graph.summary ?? repo.description ?? `How ${repo.owner}/${repo.name} is built: its parts, how they connect and how it works.`).slice(0, 200);
   const url = repoPagePath(repo.owner, repo.name);

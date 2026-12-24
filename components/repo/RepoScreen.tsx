@@ -1,3 +1,5 @@
+import { SiteFooter, SideAccess } from "@/components/landing/SiteNav";
+import { RepoGuide } from "./RepoGuide";
 import { ExternalLink, FileText, Folder, Star } from "lucide-react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -12,6 +14,7 @@ import type { RepoCheck } from "@/lib/repo/check";
 import { githubUrl, repoPagePath } from "@/lib/repo/names";
 import { type RepoState, repoState } from "@/lib/repo/state";
 import type { SessionUser } from "@/lib/session";
+import { RepoInput } from "./RepoInput";
 import { RepoActions } from "./RepoActions";
 import { layerForKind, TONES } from "@/lib/repo/palette";
 import { RepoDiagram } from "./RepoDiagram";
@@ -32,7 +35,7 @@ export async function RepoScreen({ check, requested, user }: { check: RepoCheck;
   const state = await repoState(repo);
   return (
     <RepoShell user={user} back={canonical}>
-      <RepoHeader repo={repo} />
+      {!state.analysis?.layout && <RepoHeader repo={repo} />}
       <Body repo={repo} state={state} user={user} admin={isAdminEmail(user?.email)} path={canonical} />
     </RepoShell>
   );
@@ -41,11 +44,12 @@ export async function RepoScreen({ check, requested, user }: { check: RepoCheck;
 export function RepoShell({ user, back, children }: { user: SessionUser | null; back: string; children: React.ReactNode }) {
   return (
     <div className="min-h-dvh bg-background text-foreground">
-      <header className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
-        <Link href="/" className="flex items-center gap-2 font-semibold tracking-tight" aria-label="Schemata home">
+      <header className="repo-top flex min-h-16 flex-wrap items-center justify-between gap-3 py-2 px-4 sm:px-6">
+        <SideAccess/><Link href="/" className="flex items-center gap-2 mr-auto font-semibold tracking-tight" aria-label="Schemata home">
           <Logo size={26} />
           <span>Schemata</span>
         </Link>
+        <RepoInput key={back} compact initial={back === "/" || back === "/repos" ? undefined : back.replace(/^\/(?:r\/)?/, "")} className="order-last w-full sm:order-none sm:w-auto sm:max-w-xl sm:flex-1" />
         <nav className="flex items-center gap-2" aria-label="Account">
           <Button asChild variant="ghost" size="sm" className="hidden sm:inline-flex">
             <Link href="/repos">Repositories</Link>
@@ -69,7 +73,7 @@ export function RepoShell({ user, back, children }: { user: SessionUser | null; 
           )}
         </nav>
       </header>
-      <main className="mx-auto max-w-6xl space-y-8 px-4 pb-16 pt-4 sm:px-6">{children}</main>
+      <main className="space-y-6 px-3 pb-16 pt-2 sm:px-5 [&>section]:mx-auto [&>section]:max-w-6xl">{children}</main><SiteFooter/>
     </div>
   );
 }
@@ -78,9 +82,9 @@ function RepoHeader({ repo }: { repo: RepoRow }) {
   return (
     <div className="space-y-2">
       <p className="text-sm text-muted-foreground">Architecture of</p>
-      <h1 className="text-3xl font-semibold tracking-tight break-all sm:text-4xl">
+      <h2 className="text-3xl font-semibold tracking-tight break-all sm:text-4xl">
         {repo.owner}/<span className="text-primary">{repo.name}</span>
-      </h1>
+      </h2>
       {repo.description && <p className="max-w-3xl text-muted-foreground">{repo.description}</p>}
       <p className="flex flex-wrap items-center gap-4 text-sm text-muted-foreground">
         <span className="inline-flex items-center gap-1">
@@ -126,6 +130,15 @@ function Body({ repo, state, user, admin, path }: { repo: RepoRow; state: RepoSt
   const label = (id: string) => g.parts.find((p) => p.id === id)?.label ?? id;
   return (
     <>
+      {a.layout ? (
+        <RepoViewer key={a.id + String(a.createdAt)} graph={g} layout={a.layout} owner={repo.owner} name={repo.name} sha={a.sha}>
+          <RepoDiagram graph={g} layout={a.layout} />
+        </RepoViewer>
+      ) : (
+        <Notice label="Diagram unavailable" text="The layout could not be generated. You can still browse the analysis below." />
+      )}
+
+      {a.layout && <section><RepoHeader repo={repo} /></section>}
       {/* Admins get one bar with a free Regenerate; the notices below then carry no button of their own. */}
       {admin && <AdminBar analysis={a}>{actions("admin")}</AdminBar>}
       {state.outdated ? (
@@ -138,33 +151,19 @@ function Body({ repo, state, user, admin, path }: { repo: RepoRow; state: RepoSt
         !admin && state.job && <div>{actions("refresh")}</div>
       )}
 
-      <section className="space-y-3">
-        <p className="max-w-3xl text-lg leading-relaxed">{g.summary}</p>
+      <RepoGuide key={a.id} owner={repo.owner} name={repo.name} sha={a.sha} signed={!!user} graph={g} facts={a.facts} notes={a.insights} />
+      {a.notes.length > 0 && <section className="space-y-3">
         {a.notes.map((n) => (
           <p key={n} className="text-sm text-muted-foreground">
             {n}
           </p>
         ))}
-      </section>
+      </section>}
 
-      {a.layout ? (
-        <RepoViewer graph={g} layout={a.layout} owner={repo.owner} name={repo.name} sha={a.sha}>
-          <RepoDiagram graph={g} layout={a.layout} />
-        </RepoViewer>
-      ) : null}
-
-      <section className="grid gap-10 lg:grid-cols-[1fr_20rem]">
-        <div className="space-y-4">
-          <h2 className="text-xl font-semibold tracking-tight">How this repository works</h2>
-          {g.howItWorks.map((p, i) => (
-            <p key={i} className="max-w-3xl leading-7 text-foreground/90">
-              {p}
-            </p>
-          ))}
-        </div>
+      <section>
         {g.edges.length > 0 && (
-          <div>
-            <h2 className="mb-3 text-sm font-medium text-muted-foreground">Connections</h2>
+          <details>
+            <summary className="cursor-pointer font-medium">Connections ({g.edges.length})</summary>
             <ul className="space-y-1.5 text-sm">
               {g.edges.map((e, i) => (
                 <li key={i}>
@@ -178,7 +177,7 @@ function Body({ repo, state, user, admin, path }: { repo: RepoRow; state: RepoSt
                 </li>
               ))}
             </ul>
-          </div>
+          </details>
         )}
       </section>
 
@@ -230,7 +229,7 @@ function Body({ repo, state, user, admin, path }: { repo: RepoRow; state: RepoSt
   );
 }
 
-function Notice({ label, text, children }: { label: string; text: string; children: React.ReactNode }) {
+function Notice({ label, text, children }: { label: string; text: string; children?: React.ReactNode }) {
   return (
     <div className="flex flex-wrap items-center gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
       <span>

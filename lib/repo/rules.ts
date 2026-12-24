@@ -10,7 +10,7 @@ import type { Understanding } from "./understand";
  * - an interface the project offers (CLI, HTTP API, MCP server) has an entry box when its files exist;
  * - each actor points at the entry that matches how it uses the project (API client -> API server...);
  * - every box has an arrow; outside services with none are connected to the module that names them, or dropped;
- * - at most 5 arrows leave a box, and only its 3 strongest are drawn until it is hovered or selected.
+ * - normally at most 5 arrows leave a box, and only its 3 strongest are drawn until it is hovered or selected.
  */
 
 export const RULES = { maxOut: 5, shownOut: 3 } as const;
@@ -51,11 +51,20 @@ export function moduleChannels(m: { label: string; main: string | null; paths: s
   return new Set(MODULE_CHANNELS.filter(([, re]) => re.test(text)).map(([c]) => c));
 }
 
-/** The module an actor should point at: the entry-layer module for its channel first, then any module for it. */
-export function entryFor(actor: { label: string; description: string }, modules: Understanding["modules"]): string | null {
+/**
+ * The module an actor should point at: a module the code signals prove serves its channel, else one whose names
+ * suggest it; the entry-layer one first.
+ */
+export function entryFor(
+  actor: { label: string; description: string },
+  modules: Understanding["modules"],
+  /** Engine v5: channels proven by code signals (the module that creates the HTTP server...), preferred over names. */
+  proven?: Map<string, Set<Channel>>,
+): string | null {
   const ch = actorChannel(actor);
   if (!ch) return null;
-  const fits = modules.filter((m) => moduleChannels(m).has(ch));
+  const sure = modules.filter((m) => proven?.get(m.id)?.has(ch));
+  const fits = sure.length ? sure : modules.filter((m) => moduleChannels(m).has(ch));
   return (fits.find((m) => m.layer === "entry") ?? fits[0])?.id ?? null;
 }
 
@@ -87,6 +96,7 @@ export function ensureInterfaces(u: Understanding, files: Iterable<string>, fact
 
   for (const ch of ["mcp", "http", "cli"] as const) {
     if (modules.length >= maxModules || covered(ch)) continue;
+    if (ch === "cli" && u.profile?.kind === "library" && !MENTIONS.cli.test(text)) continue;
     const fromFacts =
       ch === "http" ? (facts.routes[0]?.file ?? facts.entryPoints.find((e) => e.kind === "server")?.file) : ch === "cli" ? facts.entryPoints.find((e) => e.kind === "cli")?.file : undefined;
     if (!fromFacts && !MENTIONS[ch].test(text)) continue;
@@ -131,11 +141,25 @@ export function callerOf(external: { label: string; description: string }, modul
   return best?.id ?? null;
 }
 
+/** Keep directed runtime handoffs visible before ranking high-volume support imports.
+ * Only promote existing connections. A verb alone never creates a new edge. */
+export function protectHandoffs(edges: RepoEdge[], parts: RepoPart[]) {
+  const byId = new Map(parts.map((p) => [p.id, p]));
+  for (const e of edges) {
+    const target = byId.get(e.to);
+    if (!target || e.source !== "code") continue;
+    const action = e.label.trim();
+    const runtimeVerb = /^(?:dispatch(?:es)?|rout(?:e|es)|delegates?|forwards?|sends?|executes?|invokes?|runs?|handles?)\b/i;
+    const operation = /\b(?:dispatch|requests?|handler|routes?|router|routing|adapters?|transport|execution|send|actions?|steps?|middleware|pipeline|commands?)\b/i;
+    if (runtimeVerb.test(action) && operation.test(action + " " + target.label)) e.primary = true;
+  }
+}
+
 /** Strength of an arrow, for choosing which ones a box keeps and shows: imports first, then the model's order. */
-const strength = (e: RepoEdge) => (e.source === "code" ? 1000 + (e.weight ?? 1) : 0);
+const strength = (e: RepoEdge) => (e.primary ? 10000 : 0) + (e.source === "code" ? 1000 + (e.weight ?? 1) : 0);
 
 /**
- * At most RULES.maxOut arrows leave each box (weakest dropped), and only its RULES.shownOut strongest are drawn by
+ * Primary paths are always shown. Normally at most RULES.maxOut arrows leave each box (weakest dropped), and only its RULES.shownOut strongest are drawn by
  * default; the rest are marked secondary (shown on hover or selection). Every box keeps at least one drawn arrow.
  */
 export function capArrows(edges: RepoEdge[], actorIds: Set<string>): { edges: RepoEdge[]; dropped: number } {
@@ -145,8 +169,9 @@ export function capArrows(edges: RepoEdge[], actorIds: Set<string>): { edges: Re
   const shown = new Set<RepoEdge>();
   for (const [from, list] of byFrom) {
     const ranked = [...list].sort((a, b) => strength(b) - strength(a) || list.indexOf(a) - list.indexOf(b));
-    ranked.slice(0, RULES.maxOut).forEach((e) => keep.add(e));
-    ranked.slice(0, actorIds.has(from) ? RULES.maxOut : RULES.shownOut).forEach((e) => shown.add(e));
+    const protectedCount = ranked.filter((e) => e.primary).length;
+    ranked.slice(0, Math.max(protectedCount, RULES.maxOut)).forEach((e) => keep.add(e));
+    ranked.slice(0, Math.max(protectedCount, actorIds.has(from) ? RULES.maxOut : RULES.shownOut)).forEach((e) => shown.add(e));
   }
   const kept = edges.filter((e) => keep.has(e));
   // A box whose every arrow would be hidden shows its strongest one.

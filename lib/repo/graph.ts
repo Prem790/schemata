@@ -35,6 +35,7 @@ export type RepoPart = {
   /** Files in the part's paths. */
   fileCount?: number;
   /** For actors (engine v3+): a person, a program or a service, for its icon. */
+  boundary?: "environment" | "dependency" | "remote";
   actorKind?: "person" | "program" | "service";
 };
 export type RepoEdge = {
@@ -43,7 +44,10 @@ export type RepoEdge = {
   label: string;
   /** "code": the import graph shows it; "inferred": the model's reading. */
   source?: "code" | "inferred";
-  /** Imports behind a "code" arrow. */
+  /** One concrete source reference when the analyser captured it. */
+  evidence?: { kind: "import" | "call" | "interface"; file: string; line?: number; via?: string; target?: string };
+
+  primary?: boolean;
   weight?: number;
   /** Engine v3: drawn only when one of its ends is hovered or selected (each box shows its 3 strongest arrows). */
   secondary?: boolean;

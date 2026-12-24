@@ -11,7 +11,7 @@ import { paperCss } from "@/lib/repo/palette";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 
-type CanvasProps = { graph: RepoGraph; layout: RepoLayout; owner: string; name: string; sha: string };
+type CanvasProps = { embedded?: boolean; graph: RepoGraph; layout: RepoLayout; owner: string; name: string; sha: string };
 
 function save(filename: string, body: Blob) {
   const url = URL.createObjectURL(body);
@@ -98,14 +98,15 @@ export function RepoViewer({ children, ...props }: CanvasProps & { children: Rea
 
   return (
     <div className="space-y-2">
-      <div className="flex flex-wrap items-center justify-end gap-2">
-        <Button variant="outline" size="sm" onClick={copyLink}>
-          {copied ? <Check /> : <Link2 />} Copy link
+      <div className="flex items-center justify-end gap-2">
+        <h1 className="mr-auto min-w-0 truncate text-lg font-semibold tracking-tight">{props.owner}/{props.name}</h1>
+        <Button variant="outline" size="sm" onClick={copyLink} aria-label={copied ? "Copied" : "Copy link"}>
+          {copied ? <Check /> : <Link2 />} <span className="hidden sm:inline">Copy link</span>
         </Button>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="outline" size="sm">
-              <Download /> Download
+            <Button variant="outline" size="sm" aria-label="Download">
+              <Download /> <span className="hidden sm:inline">Download</span>
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
@@ -127,13 +128,13 @@ export function RepoViewer({ children, ...props }: CanvasProps & { children: Rea
       <style dangerouslySetInnerHTML={{ __html: paperCss() }} />
       <div
         ref={box}
-        className={`repo-paper overflow-hidden rounded-xl border border-border ${full ? "h-screen rounded-none" : "w-full"}`}
+        className={`repo-paper max-sm:[--repo-head:182px] overflow-hidden rounded-xl border border-border ${full ? "h-screen rounded-none" : "w-full"}`}
         // Reserve the same room before and after loading the interactive canvas.
         style={{
           background: "var(--rp-bg)",
-          backgroundImage: "radial-gradient(var(--rp-dot) 1.2px, transparent 1.3px)",
+          backgroundImage: "radial-gradient(var(--rp-dot) 1px, transparent 1.1px)",
           backgroundSize: "20px 20px",
-          ...(full ? {} : { height: `clamp(min(70svh, 560px), ${props.layout.height + frame.top + frame.bottom}px, 85svh)` }),
+          ...(full ? {} : { height: "max(420px, calc(100svh - var(--repo-head, 148px)))" }),
         }}
       >
         {Canvas ? <Canvas {...props} /> : <div className="flex h-full overflow-auto" style={{ containerType: "size", scrollbarWidth: "none", padding: `${frame.top}px ${frame.side}px ${frame.bottom}px` }}>{children}</div>}

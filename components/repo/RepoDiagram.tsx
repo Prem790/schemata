@@ -18,7 +18,7 @@ export function RepoDiagram({ graph, layout }: { graph: RepoGraph; layout: RepoL
       width={w}
       height={h}
       className="m-auto block h-auto max-w-none shrink-0"
-      style={{ width: `clamp(${w * frame.minimum}px, min(100%, ${100 * w / Math.max(1,h)}cqh), ${w}px)` }}
+      style={{ width: `clamp(${w * frame.minimum}px, min(100%, ${100 * w / Math.max(1,h)}cqh), ${w * frame.maximum}px)` }}
       role="img"
       aria-label="Architecture diagram"
       fontFamily={FONT}

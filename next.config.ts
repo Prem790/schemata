@@ -2,6 +2,8 @@ import { withSentryConfig } from "@sentry/nextjs/config";
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // Keep hot reload manifests separate from concurrent release builds.
+  distDir: process.env.NODE_ENV === "development" ? ".next-dev" : ".next",
   // Standalone output keeps the Docker image small.
   output: "standalone",
   // Browser-side keys, read at build time: the Sentry DSN and the PostHog project key are public by design.

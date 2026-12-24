@@ -1,2 +1,4 @@
 # Test fixtures are compared byte for byte: keep Unix line endings on every checkout (Windows included).
 *.puml text eol=lf
+# Shell entry points run on Linux, even when edited on Windows.
+*.sh text eol=lf

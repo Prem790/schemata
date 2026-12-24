@@ -27,3 +27,4 @@ __pycache__/
 bench-results/
 
 Claude outputs/
+.next-dev/

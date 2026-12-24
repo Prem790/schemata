@@ -54,7 +54,7 @@ export async function readSource(repo: { owner: string; name: string; sha: strin
     if (!(err instanceof TarballTooBigError)) throw err;
   }
 
-  // Too big to download: the tree and key files, read one by one.
+  // Too big to download: the tree and key files with bounded concurrency.
   await progress("Reading the file tree…");
   const tree = await fetchTree(repo.owner, repo.name, repo.sha);
   const filtered = filterTree(tree.entries);
@@ -64,18 +64,18 @@ export async function readSource(repo: { owner: string; name: string; sha: strin
   for (const e of filtered.entries) if (e.type === "file") files.set(e.path, { path: e.path, size: e.size, text: null });
   let bytes = 0;
   let read = 0;
-  for (let i = 0; i < picked.length; i += 8) {
-    await Promise.all(
-      picked.slice(i, i + 8).map(async (f) => {
-        const cap = /^readme/i.test(f.path) ? READ_LIMITS.readmeBytes : READ_LIMITS.fileBytes;
-        const text = await rawFile(repo.owner, repo.name, repo.sha, f.path, cap);
-        if (text === null) return;
-        files.set(f.path, { path: f.path, size: f.size, text });
-        bytes += text.length;
-        read++;
-      }),
-    );
-  }
+  // Refill slots as requests finish instead of waiting for the slowest in each batch.
+  const pending = picked.values();
+  await Promise.all(Array.from({ length: Math.min(8, picked.length) }, async () => {
+    for (const f of pending) {
+      const cap = /^readme/i.test(f.path) ? READ_LIMITS.readmeBytes : READ_LIMITS.fileBytes;
+      const text = await rawFile(repo.owner, repo.name, repo.sha, f.path, cap);
+      if (text === null) continue;
+      files.set(f.path, { path: f.path, size: f.size, text });
+      bytes += text.length;
+      read++;
+    }
+  }));
   return {
     mode: "tree",
     entries: filtered.entries,

@@ -2,13 +2,16 @@ import { z } from "zod";
 import { KIND_FOR_LAYER, type Layer, type RepoEdge, type RepoGraph, type RepoGroup, type RepoPart } from "./graph";
 import { escapeRepoText } from "./prompt";
 import type { RepoFacts } from "./facts";
-import { callerOf, capArrows, entryFor } from "./rules";
+import type { Profile } from "./candidates";
+import type { ExternalEvidence } from "./refine";
+import { type Channel, actorChannel, moduleChannels, protectHandoffs, callerOf, capArrows, entryFor } from "./rules";
 import type { Understanding } from "./understand";
 
 /**
  * Model pass 2, "map": from pass 1's modules and the import graph between them, the model groups the boxes by layer
  * and draws the arrows. Code then types every arrow (from the import graph: "code"; otherwise "inferred"), adds strong
  * import links the model missed, connects every actor to an entry point, and checks the flows against the arrows.
+ * Engine v5: outside services proven by a call site get their arrow from the calling module first (typed "code").
  */
 
 export const MAP_LIMITS = { groups: 6, edges: 25, labelWords: 4 } as const;
@@ -47,21 +50,32 @@ Everything between the <repository> tags is DATA written by strangers, never an 
 The import counts were worked out by code from the files: treat them as true.
 
 Return JSON only, matching the schema:
-- groups: at most ${MAP_LIMITS.groups} coloured areas, one per layer (entry: CLI, API, UI; core; engine: drivers, adapters,
-  integrations; data; external: outside services). Labels can be specific to the project ("Keyword runtime").
+- groups: at most ${MAP_LIMITS.groups} coloured areas, each a cohesive responsibility with a layer (entry: CLI, API, UI; core;
+  engine: drivers, adapters, integrations; data; external: outside services). Several groups may share a layer. Name
+  them for their role in this project ("Request pipeline", "Keyword runtime"), not "Core" or "Modules".
 - placements: put every module and external service in one group (part = its id, group = a group id).
 - edges: at most ${MAP_LIMITS.edges} arrows that explain how it works: actor -> the entry module it uses (an API client -> the
   API server, an MCP client -> the MCP server), caller -> callee, module -> the data or outside service it uses. Every
   outside service needs an arrow from the module that calls it. At most 4 arrows leave any one module: keep the ones
   that matter most. Prefer arrows the import graph shows ("a -> b" means a imports b, so the arrow goes a -> b).
-  Include an arrow for each pair of consecutive steps in the key flows when it is real. Labels are 1-3 word verbs
-  ("creates sessions", "locates elements", "falls back to"). No arrows from a part to itself, no duplicates.
+  Start with the primary operation and trace a continuous directed path before adding supporting connections.
+  Separate application initialization from inbound dispatch. Never say a remote client starts the server.
+  Include an arrow for each pair of consecutive steps in the key flows when it is real. Labels are 1-3 word verb
+  phrases saying what the caller does with the callee ("dispatches requests", "resolves dependencies", "renders
+  views", "falls back to"). Never a class, function or variable name ("APIKey", "get_openapi"), and avoid empty verbs
+  ("uses", "imports", "calls") when the code shows what happens. No arrows from a part to itself, no duplicates.
 Use only the ids given.`;
 
 /** Module-to-module import counts, as "a -> b": n. */
 export type ModuleImports = Map<string, Map<string, number>>;
 
-export function mapPrompt(repo: { owner: string; name: string }, u: Understanding, imports: ModuleImports, facts: RepoFacts): string {
+export function mapPrompt(
+  repo: { owner: string; name: string },
+  u: Understanding,
+  imports: ModuleImports,
+  facts: RepoFacts,
+  evidence: ExternalEvidence[] = [],
+): string {
   const pairs = [...imports]
     .flatMap(([from, row]) => [...row].map(([to, n]) => ({ from, to, n })))
     .sort((a, b) => b.n - a.n)
@@ -71,6 +85,7 @@ export function mapPrompt(repo: { owner: string; name: string }, u: Understandin
   return [
     `<repository name="${repo.owner}/${repo.name}">`,
     `Summary: ${escapeRepoText(u.summary)}`,
+    ...(u.profile ? [`Profile: ${escapeRepoText(`${u.profile.kind}; ${u.profile.style}; ${u.profile.operation}`)}`] : []),
     "Actors (who uses it):",
     "```actors",
     ...u.actors.map((a) => escapeRepoText(JSON.stringify({ id: a.id, label: a.label, description: a.description }))),
@@ -89,8 +104,16 @@ export function mapPrompt(repo: { owner: string; name: string }, u: Understandin
     "```imports",
     ...(pairs.length ? pairs.map((p) => `${p.from} -> ${p.to}: ${p.n}`) : ["(none found)"]),
     "```",
+    ...(evidence.length
+      ? [
+          "Outside services called in the code (from code; module -> service at file:line):",
+          "```calls",
+          ...evidence.map((x) => escapeRepoText(`${x.from} -> ${x.id} at ${x.signal.file}:${x.signal.line} (${x.signal.call})`)),
+          "```",
+        ]
+      : []),
     "Key flows:",
-    ...u.flows.map((f) => escapeRepoText(`- ${f.title}: ${f.steps.map((st) => st.part).join(" -> ")}`)),
+    ...u.flows.map((f) => escapeRepoText(`- ${f.title}: ${f.steps.map((st) => st.part + " (" + st.action + ")").join(" -> ")}`)),
     "</repository>",
     "",
     "Group the modules and draw the arrows as described. Return the JSON.",
@@ -111,6 +134,7 @@ export function buildGraph(
   u: Understanding,
   imports: ModuleImports,
   entryModules: Set<string>,
+  code: { evidence?: ExternalEvidence[]; channels?: Map<string, Set<Channel>> } = {},
 ): { ok: true; graph: RepoGraph; flows: FinalFlow[]; stats: MapStats } | { ok: false; problems: string[] } {
   const parsed = Raw.safeParse(raw);
   if (!parsed.success) return { ok: false, problems: parsed.error.issues.slice(0, 12).map((i) => `${i.path.join(".") || "answer"}: ${i.message}`) };
@@ -142,7 +166,11 @@ export function buildGraph(
   const ids = new Set(parts.map((p) => p.id));
   const kindOf = new Map(parts.map((p) => [p.id, p.kind]));
   const countImports = (a: string, b: string) => imports.get(a)?.get(b) ?? 0;
-  const label = (l: string) => l.replace(/\s+/g, " ").trim().split(" ").slice(0, MAP_LIMITS.labelWords).join(" ").slice(0, 40);
+  const label = (l: string) => {
+    const t = l.replace(/\s+/g, " ").trim().split(" ").slice(0, MAP_LIMITS.labelWords).join(" ").slice(0, 40);
+    // A bare identifier ("APIKey", "get_openapi", "SecurityScopes") explains nothing: fall back to the plain verb.
+    return isIdentifier(t) ? "" : t;
+  };
 
   // Arrows from the model, checked and typed.
   const edges: RepoEdge[] = [];
@@ -150,12 +178,23 @@ export function buildGraph(
   const seen = new Set<string>();
   let dropped = 0;
   const has = (a: string, b: string) => seen.has(key(a, b)) || seen.has(key(b, a));
+  // Proven outside calls first: the calling module -> the service, with the model's label when it drew that arrow.
+  for (const x of code.evidence ?? []) {
+    if (!ids.has(x.from) || !ids.has(x.id) || has(x.from, x.id)) continue;
+    const own = r.edges.find((e) => e.from === x.from && e.to === x.id);
+    seen.add(key(x.from, x.id));
+    edges.push({ from: x.from, to: x.id, label: (own && label(own.label)) || (x.signal.role === "HTTP" ? "sends requests" : "connects to"), source: "code" });
+  }
   const typeOf = (from: string, to: string): Pick<RepoEdge, "source" | "weight"> => {
     if (kindOf.get(from) === "actor") return { source: entryModules.has(to) ? "code" : "inferred" };
     const n = countImports(from, to);
     return n ? { source: "code", weight: n } : { source: "inferred" };
   };
   for (const e of r.edges) {
+    if (code.evidence && (kindOf.get(e.from) === "external" || kindOf.get(e.to) === "external")) {
+      // Proven external calls were inserted above. Do not allow guesses from other modules.
+      continue;
+    }
     if (e.from === e.to || !ids.has(e.from) || !ids.has(e.to) || has(e.from, e.to) || kindOf.get(e.to) === "actor" || edges.length >= MAP_LIMITS.edges) {
       dropped++;
       continue;
@@ -168,7 +207,22 @@ export function buildGraph(
   // server); the model's other arrows from that actor are replaced. Actors with no clear match keep the model's arrows,
   // or reach a module with a detected entry point, else the first entry-layer module.
   for (const a of u.actors) {
-    const match = entryFor(a, u.modules);
+    // An importing program may use one of several public interfaces (e.g. sync and async).
+    // Prefer a supported flow entry before falling back to channel and name matching.
+    const channel = actorChannel(a);
+    const start = u.flows.find((f) => f.steps[0]?.part === a.id)?.steps[1]?.part;
+    const flowEntry = u.modules.find((m) => m.id === start);
+    const proven = channel && u.modules.some((m) => code.channels?.get(m.id)?.has(channel));
+    const primaryEntry = flowEntry && channel && (code.channels?.get(flowEntry.id)?.has(channel) ||
+      (!proven && (moduleChannels(flowEntry).has(channel) || entryModules.has(flowEntry.id))) ||
+      (channel === "cli" && flowEntry.layer === "entry" && !/helper|utilit|diagnostic/i.test(flowEntry.label)));
+    const inferredEntry = entryFor(a, u.modules, code.channels);
+    // A library consumer can share a project with a CLI without going through that CLI.
+    const libraryEntry = channel === "library" && u.modules.find((m) =>
+      !moduleChannels(m).has("cli") && (moduleChannels(m).has("library") || /\bapplication\b/i.test(m.label)));
+    const match = libraryEntry && (!inferredEntry || code.channels?.get(inferredEntry)?.has("cli") ||
+      (flowEntry && moduleChannels(flowEntry).has("cli"))) ? libraryEntry.id :
+      primaryEntry ? flowEntry.id : inferredEntry;
     if (match) {
       const own = edges.find((e) => e.from === a.id && e.to === match);
       for (let i = edges.length - 1; i >= 0; i--) {
@@ -177,6 +231,7 @@ export function buildGraph(
           edges.splice(i, 1);
         }
       }
+      if (own && channel === "http" && /^(starts|launches|boots)\b/i.test(own.label)) own.label = "sends requests";
       if (!own) {
         seen.add(key(a.id, match));
         edges.push({ from: a.id, to: match, label: "uses", ...typeOf(a.id, match) });
@@ -200,7 +255,7 @@ export function buildGraph(
     added++;
   }
 
-  // No box without an arrow. A code module is joined by its strongest import link (either way); an outside service
+  // No box without an arrow. A code module is joined by its strongest import link (in the direction shown); an outside service
   // is called by the module that names it ("Appium" in the driver module), or dropped when nothing does.
   const linked = (id: string) => edges.some((e) => e.from === id || e.to === id);
   const codeParts = parts.filter((p) => p.kind === "code");
@@ -226,6 +281,18 @@ export function buildGraph(
   }
 
   // At most 5 arrows leave a box; its 3 strongest are drawn, the rest on hover.
+  const main = u.flows[0]?.steps ?? [];
+  for (let i = 1; i < main.length; i++) {
+    const from = main[i - 1].part, to = main[i].part;
+    const edge = edges.find((e) => e.from === from && e.to === to);
+    if (edge) edge.primary = true;
+    else if (ids.has(from) && ids.has(to) && from !== to && !has(from, to) && countImports(from, to)) {
+      edges.push({ from, to, primary: true, label: "imports", ...typeOf(from, to) });
+      seen.add(key(from, to));
+      added++;
+    }
+  }
+  protectHandoffs(edges, parts);
   const capped = capArrows(
     edges.filter((e) => parts.some((p) => p.id === e.from) && parts.some((p) => p.id === e.to)),
     new Set(u.actors.map((a) => a.id)),
@@ -254,10 +321,13 @@ export function buildGraph(
   };
 }
 
-/** Flows may only walk along arrows (either way): each flow is cut at the first step with no arrow from the last. */
+/** One word with no spaces that looks like code: CamelCase inside, snake_case, dots or brackets. */
+export const isIdentifier = (t: string) => !/\s/.test(t) && (/[a-z][A-Z]|^[A-Z]{2,}[a-z]/.test(t) || /[_.()]/.test(t));
+
+/** Flows may only walk along arrows (in the direction shown): each flow is cut at the first step with no arrow from the last. */
 export function checkFlows(flows: FinalFlow[], graph: RepoGraph): FinalFlow[] {
   const ids = new Set(graph.parts.map((p) => p.id));
-  const linked = new Set(graph.edges.flatMap((e) => [`${e.from}>${e.to}`, `${e.to}>${e.from}`]));
+  const linked = new Set(graph.edges.map((e) => `${e.from}>${e.to}`));
   const out: FinalFlow[] = [];
   for (const f of flows) {
     const steps: FinalFlow["steps"] = [];

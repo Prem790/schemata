@@ -74,7 +74,7 @@ export function useTurnstile(siteKey: string | null | undefined) {
 
     let api: TurnstileApi;
     try {
-      api = await loadTurnstile();
+      api = await Promise.race([loadTurnstile(), sleep(12000).then(() => { throw new Error("Verification timed out"); })]);
     } catch {
       return undefined;
     }

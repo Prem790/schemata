@@ -11,7 +11,7 @@ import { checkRepo } from "@/lib/repo/check";
 import { parseRepoName } from "@/lib/repo/names";
 import { isAdminEmail } from "@/lib/admin";
 import { analysisFor } from "@/lib/db/repos";
-import { ENGINE_VERSION } from "@/lib/repo/engine";
+import { ENGINE_VERSION, REPO_JOB_KIND } from "@/lib/repo/engine";
 import { repoJobKey } from "@/lib/repo/state";
 import { clientIp, currentUser } from "@/lib/session";
 
@@ -70,7 +70,7 @@ export async function POST(req: Request) {
   if (admin) {
     const eventId = await startUncountedRepoRun(userId, ip);
     const payload: RepoJobPayload = { repoId: repo.id, sha: repo.latestSha, distinctId, force, engineVersion: ENGINE_VERSION };
-    const job = await enqueue("repo_analysis", payload, { dedupeKey: key, eventId, maxAttempts: 3 });
+    const job = await enqueue(REPO_JOB_KIND, payload, { dedupeKey: key, eventId, maxAttempts: 3 });
     if (job.existing) {
       await deleteEvent(eventId);
       return NextResponse.json({ status: "running", jobId: job.id });
@@ -88,7 +88,7 @@ export async function POST(req: Request) {
     );
   }
   const payload: RepoJobPayload = { repoId: repo.id, sha: repo.latestSha, distinctId, engineVersion: ENGINE_VERSION };
-  const job = await enqueue("repo_analysis", payload, { dedupeKey: key, eventId: limit.eventId, maxAttempts: 3 });
+  const job = await enqueue(REPO_JOB_KIND, payload, { dedupeKey: key, eventId: limit.eventId, maxAttempts: 3 });
   if (job.existing) {
     // Someone started the same analysis a moment ago: share it, and give this allowance back.
     await deleteEvent(limit.eventId);

@@ -6,16 +6,34 @@ import { useState } from "react";
 import { parseRepoInput, repoPagePath } from "@/lib/repo/names";
 import { cn } from "@/lib/utils";
 
-/** "Paste a GitHub repository": opens its page on Schemata (nothing is analysed until someone asks for it there). */
-export function RepoInput({ className, compact = false }: { className?: string; compact?: boolean }) {
+// Single-use, in-memory intent. Links, reloads and browser history cannot start paid work.
+let request: { path: string; until: number } | null = null;
+export function takeGenerate(path: string) {
+  const pending = request;
+  if (!pending || pending.path !== path.toLowerCase()) return false;
+  request = null;
+  return pending.until > Date.now();
+}
+
+/** The landing page opens a preview. The populated workspace switcher requests generation. */
+export function RepoInput({ className, compact = false, initial }: { className?: string; compact?: boolean; initial?: string }) {
   const router = useRouter();
-  const [value, setValue] = useState("");
+  const [value, setValue] = useState(initial ?? "");
   const [error, setError] = useState(false);
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     const r = parseRepoInput(value);
     if (!r) return setError(true);
-    router.push(repoPagePath(r.owner, r.name));
+    const path = repoPagePath(r.owner, r.name);
+    if (initial) {
+      request = { path: path.toLowerCase(), until: Date.now() + 30_000 };
+      if (path.toLowerCase() === window.location.pathname.toLowerCase()) {
+        window.dispatchEvent(new Event("repo-generate"));
+        request = null;
+        return;
+      }
+    }
+    router.push(path);
   };
   return (
     <form onSubmit={submit} className={cn("w-full", className)}>
@@ -40,8 +58,8 @@ export function RepoInput({ className, compact = false }: { className?: string; 
           autoComplete="off"
           spellCheck={false}
         />
-        <button type="submit" className="send-btn inline-flex shrink-0 items-center gap-1 rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90" aria-label="Open repository">
-          {compact ? <ArrowRight className="size-4" /> : <>Map it <ArrowRight className="size-4" /></>}
+        <button type="submit" className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90" aria-label={initial ? "Generate diagram" : "Open repository"}>
+          {initial ? "Generate" : compact ? <ArrowRight className="size-4" /> : <>Map repo <ArrowRight className="size-4" /></>}
         </button>
       </div>
       {error && (

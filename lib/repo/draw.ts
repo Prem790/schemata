@@ -27,6 +27,7 @@ export type DiagramNode = {
   description: string;
 };
 export type DiagramEdge = {
+  primary: boolean;
   index: number;
   from: string;
   to: string;
@@ -59,13 +60,33 @@ export function diagramShapes(graph: RepoGraph, layout: RepoLayout): DiagramShap
   };
   const actorGroup = (id: string) => groupById.get(id)?.layer === "actor" || id === "actors";
 
+  // Keep the semantic layer for icons, vary repeated bands by proximity in the saved layout.
+  const tones = new Map<string, Layer>();
+  const available: Layer[] = ["entry", "core", "engine", "data", "external"];
+  for (const g of graph.groups) {
+    const b = layout.groups[g.id];
+    if (!b || actorGroup(g.id)) continue;
+    const base = layerOf(g.id);
+    const scores = available.map((tone) => {
+      let cost = tone === base ? 0 : 0.25;
+      for (const [id, other] of tones) {
+        if (tone !== other) continue;
+        const a = layout.groups[id];
+        const dx = Math.max(0, a.x - b.x - b.width, b.x - a.x - a.width);
+        const dy = Math.max(0, a.y - b.y - b.height, b.y - a.y - a.height);
+        cost += 300 / (100 + Math.hypot(dx, dy));
+      }
+      return { tone, cost };
+    });
+    tones.set(g.id, scores.sort((a,b) => a.cost - b.cost)[0].tone);
+  }
   const bands: DiagramBand[] = [];
   for (const g of graph.groups) {
     const b = layout.groups[g.id];
     // Layout v2 never has an area for actors; older layouts drew one, kept for them.
     if (!b || (layout.v === 2 && actorGroup(g.id))) continue;
     const text = clipText(g.label.toUpperCase(), Math.floor((b.width - 28) / TITLE_CHAR));
-    bands.push({ id: g.id, ...b, label: g.label, layer: layerOf(g.id), title: { x: b.x + 8, y: b.y + 6, width: Math.round(text.length * TITLE_CHAR + 14), height: 19, text } });
+    bands.push({ id: g.id, ...b, label: g.label, layer: tones.get(g.id) ?? layerOf(g.id), title: { x: b.x + 8, y: b.y + 6, width: Math.round(text.length * TITLE_CHAR + 14), height: 19, text } });
   }
 
   const nodes: DiagramNode[] = [];
@@ -78,7 +99,7 @@ export function diagramShapes(graph: RepoGraph, layout: RepoLayout): DiagramShap
       id: p.id,
       ...b,
       ...cardText(p, b.width, actor),
-      layer,
+      layer: tones.get(p.group) ?? layer,
       shape: actor ? "actor" : p.kind === "external" ? "external" : "part",
       icon: actor ? actorIcon(p.label, p.actorKind) : layer === "actor" ? "core" : layer,
       description: p.description,
@@ -102,7 +123,7 @@ export function diagramShapes(graph: RepoGraph, layout: RepoLayout): DiagramShap
     const cy = box ? box.y + box.height / 2 : 0;
     const under = box ? bands.find((b) => cx >= b.x && cx <= b.x + b.width && cy >= b.y && cy <= b.y + b.height) : undefined;
     const label: DiagramEdge["label"] = box ? { ...box, text, on: under?.layer ?? null } : null;
-    edges.push({ index, from: e.from, to: e.to, d: roundedPath(e.points), dashed: g?.source === "inferred", secondary: !!g?.secondary, label });
+    edges.push({ primary: !!g?.primary, index, from: e.from, to: e.to, d: roundedPath(e.points), dashed: g?.source === "inferred", secondary: !!g?.secondary, label });
   });
 
   // Titles: the top-left corner, unless an arrow crosses it; then the first free gap along the top edge.

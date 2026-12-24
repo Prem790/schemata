@@ -14,16 +14,16 @@ export type Tone = { area: string; border: string; title: string; box: string; b
 export type Sheet = { bg: string; dot: string; line: string; lineStrong: string; text: string; sub: string; label: string; shadow: string };
 
 export const SHEET: Record<Theme, Sheet> = {
-  light: { bg: "#f6f8fc", dot: "#dce3ee", line: "#647793", lineStrong: "#334155", text: "#1e293b", sub: "#4e6076", label: "#364963", shadow: "0 1px 2px rgba(15,23,42,0.07), 0 1px 1px rgba(15,23,42,0.04)" },
-  dark: { bg: "#0e1522", dot: "#222f43", line: "#91a5c0", lineStrong: "#e2e8f0", text: "#e5eaf1", sub: "#b7c6da", label: "#cedbea", shadow: "0 1px 2px rgba(0,0,0,0.35)" },
+  light: { bg: "#fcfbf8", dot: "#e6e4df", line: "#526680", lineStrong: "#334155", text: "#1e293b", sub: "#4e6076", label: "#364963", shadow: "0 3px 6px rgba(15,23,42,0.09), 0 1px 1px rgba(15,23,42,0.04)" },
+  dark: { bg: "#0e1522", dot: "#1b2939", line: "#a4b6d0", lineStrong: "#e2e8f0", text: "#e5eaf1", sub: "#b7c6da", label: "#cedbea", shadow: "0 1px 2px rgba(0,0,0,0.35)" },
 };
 
 export const TONES: Record<Theme, Record<Layer, Tone>> = {
   light: {
     actor: { area: "#e5ebf4", border: "#a8b5c7", title: "#334155", box: "#ffffff", boxBorder: "#a8b5c7" },
-    entry: { area: "#e6edff", border: "#b4c4ec", title: "#3552a0", box: "#f8faff", boxBorder: "#bccbef" },
-    core: { area: "#dcf4f0", border: "#a3d6cf", title: "#16695f", box: "#f5fcfb", boxBorder: "#acdcd5" },
-    engine: { area: "#e9e6fa", border: "#c4bce9", title: "#564196", box: "#fbfaff", boxBorder: "#c7bfec" },
+    entry: { area: "#e1eaff", border: "#b4c4ec", title: "#3552a0", box: "#f8faff", boxBorder: "#bccbef" },
+    core: { area: "#d9f1e7", border: "#a3d6cf", title: "#16695f", box: "#f5fcfb", boxBorder: "#acdcd5" },
+    engine: { area: "#ede6ff", border: "#c4bce9", title: "#564196", box: "#fbfaff", boxBorder: "#c7bfec" },
     data: { area: "#faefd9", border: "#e7cd98", title: "#855610", box: "#fffcf4", boxBorder: "#ead3a6" },
     external: { area: "#f9e4e8", border: "#ebb6c1", title: "#9b3149", box: "#fff6f7", boxBorder: "#eec1ca" },
   },

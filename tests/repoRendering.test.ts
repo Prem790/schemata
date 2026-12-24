@@ -45,7 +45,7 @@ describe("C+4 paper rendering", () => {
       }
   });
   it("preserves the reading size until the user explicitly fits a narrow viewport", () => {
-    expect(openingViewport(1100, 390, 820, 620)).toEqual({ x: frame.side, y: frame.top, zoom: frame.minimum });
+    expect(openingViewport(1100, 390, 820, 620)).toEqual({ x: frame.side, y: frame.mobileTop, zoom: frame.minimum });
     const fitted = openingViewport(1100, 390, 820, 620, true);
     expect(fitted.zoom * 1100 + 2 * frame.side).toBeLessThanOrEqual(391);
     expect(fitted.y + fitted.zoom * 820).toBeLessThanOrEqual(620 - frame.bottom);

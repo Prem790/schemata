@@ -36,7 +36,7 @@ export function diagramSvgBody(
   }
   const edges = s.edges.filter((e) => opts.allArrows || !e.secondary);
   for (const e of edges) {
-    out.push(`<path d="${e.d}" fill="none" stroke="${c.sheet("line")}" stroke-width="1.25"${e.dashed ? ` stroke-dasharray="4 4"` : ""} marker-end="url(#${id}-a)"/>`);
+    out.push(`<path d="${e.d}" fill="none" stroke="${c.sheet("line")}" stroke-width="${e.primary ? 1.85 : 1.3}"${e.dashed ? ` stroke-dasharray="4 4"` : ""} marker-end="url(#${id}-a)"/>`);
   }
   for (const e of edges) {
     if (!e.label || opts.schematic) continue;
@@ -60,15 +60,15 @@ export function diagramSvgBody(
     if (actor) {
       // Icon and name centred together.
       const label = n.label;
-      const left = n.x + (n.width - (ICON.size + ICON.gap + textWidth(label, 12.5))) / 2;
+      const left = n.x + (n.width - (ICON.size + ICON.gap + textWidth(label, 13))) / 2;
       const base = n.y + n.height / 2 + 4.3;
       out.push(iconSvg(n.icon, round(left), round(base - 10.8), ICON.size, icon));
-      out.push(`<text x="${round(left + ICON.size + ICON.gap)}" y="${base}" font-size="12.5" font-weight="600" fill="${c.sheet("text")}">${esc(label)}</text>`);
+      out.push(`<text x="${round(left + ICON.size + ICON.gap)}" y="${base}" font-size="13" font-weight="600" fill="${c.sheet("text")}">${esc(label)}</text>`);
       continue;
     }
     const base = n.sub ? n.y + n.height / 2 - 2.5 : n.y + n.height / 2 + 4.3;
     out.push(iconSvg(n.icon, n.x + BOX.pad, round(base - 10.8), ICON.size, icon));
-    out.push(`<text x="${n.x + BOX.textX}" y="${base}" font-size="12.5" font-weight="600" fill="${c.sheet("text")}">${esc(n.label)}</text>`);
+    out.push(`<text x="${n.x + BOX.textX}" y="${base}" font-size="13" font-weight="600" fill="${c.sheet("text")}">${esc(n.label)}</text>`);
     if (!n.sub) continue;
     const subBase = n.y + n.height / 2 + 13;
     const badge = n.badge;

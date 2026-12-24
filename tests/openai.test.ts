@@ -45,6 +45,13 @@ describe("OpenAI provider", () => {
     expect(bodies.map((b) => "temperature" in b)).toEqual([true, false, false]);
   });
 
+  it("adapts concurrent cold requests independently", async () => {
+    stubFetch(fail(400, "unsupported", "temperature"), fail(400, "unsupported", "temperature"));
+    const p = new OpenAIProvider();
+    await Promise.all([p.generateJson(req), p.generateJson(req)]);
+    expect(bodies.map((b) => "temperature" in b)).toEqual([true, true, false, false]);
+  });
+
   it("retries an overloaded model with back-off, then answers", async () => {
     vi.useFakeTimers();
     stubFetch(fail(503, "overloaded"));

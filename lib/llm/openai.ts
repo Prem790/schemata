@@ -68,6 +68,8 @@ export class OpenAIProvider implements LlmProvider {
 
   /** One call; if the model rejects an optional setting, drop it (and remember) and call again. */
   private async callAdapting(req: JsonRequest): Promise<JsonResponse> {
+    // Concurrent requests may both have sent the same parameter before either response arrived.
+    const retried = new Set<OptionalParam>();
     for (let i = 0; ; i++) {
       try {
         return await this.call(req);
@@ -76,7 +78,8 @@ export class OpenAIProvider implements LlmProvider {
         const rejected = e.status === 400 ? OPTIONAL.find((p) => e.param === p || e.message.includes(`'${p}'`)) : undefined;
         if (!rejected || i >= OPTIONAL.length) throw err;
         const set = unsupported.get(this.model) ?? new Set<OptionalParam>();
-        if (set.has(rejected)) throw err;
+        if (retried.has(rejected)) throw err;
+        retried.add(rejected);
         set.add(rejected);
         unsupported.set(this.model, set);
         console.warn(`[openai] ${this.model} does not accept "${rejected}"; not sending it again.`);

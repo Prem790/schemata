@@ -56,8 +56,22 @@ export async function rawFile(owner: string, name: string, sha: string, path: st
   try {
     const res = await fetch(url, { headers: { "User-Agent": "schemata.co.in" }, signal: AbortSignal.timeout(20_000) });
     if (!res.ok) return null;
-    const buf = new Uint8Array(await res.arrayBuffer());
-    const slice = buf.subarray(0, maxBytes);
+    const reader = res.body?.getReader();
+    if (!reader) return null;
+    const buf = new Uint8Array(maxBytes);
+    let used = 0;
+    try {
+      while (used < maxBytes) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        const chunk = value.subarray(0, maxBytes - used);
+        buf.set(chunk, used);
+        used += chunk.length;
+      }
+    } finally {
+      await reader.cancel().catch(() => {});
+    }
+    const slice = buf.subarray(0, used);
     // Binary files (a NUL byte early on) are skipped.
     if (slice.subarray(0, 8000).includes(0)) return null;
     return new TextDecoder("utf-8", { fatal: false }).decode(slice);

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { headers } from "next/headers";
 import Link from "next/link";
 import { Star } from "lucide-react";
-import { RepoInput } from "@/components/repo/RepoInput";
+
 import { RepoShell } from "@/components/repo/RepoScreen";
 import { listGallery } from "@/lib/db/repos";
 import { dbEnabled } from "@/lib/db/pool";
@@ -31,7 +31,7 @@ export default async function ReposPage({ searchParams }: { searchParams: Promis
           How open-source projects are built. Open any public repository by swapping <span className="font-mono">github.com</span> for{" "}
           <span className="font-mono">schemata.co.in</span> in its address, or paste it here.
         </p>
-        <RepoInput className="max-w-xl" />
+
       </div>
       {items.length === 0 ? (
         <p className="rounded-xl border border-dashed border-border px-6 py-10 text-center text-sm text-muted-foreground">No repositories here yet.</p>
@@ -39,7 +39,7 @@ export default async function ReposPage({ searchParams }: { searchParams: Promis
         <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {items.slice(0, PER_PAGE).map((r) => (
             <li key={`${r.owner}/${r.name}`}>
-              <Link href={repoPagePath(r.owner, r.name)} className="block h-full rounded-xl border border-border p-4 transition-colors hover:bg-accent/50">
+              <Link href={repoPagePath(r.owner, r.name)} className="block h-full rounded-2xl bg-card border border-border p-6 transition hover:-translate-y-1 hover:shadow-md hover:border-primary/40">
                 <span className="flex items-center gap-2">
                   <span className="min-w-0 flex-1 truncate font-medium">
                     {r.owner}/{r.name}
@@ -48,7 +48,7 @@ export default async function ReposPage({ searchParams }: { searchParams: Promis
                     <Star className="size-3.5" /> {r.stars.toLocaleString("en-IN")}
                   </span>
                 </span>
-                <span className="mt-1.5 line-clamp-3 block text-sm text-muted-foreground">{r.summary}</span>
+                <span className="mt-4 line-clamp-3 block text-sm text-muted-foreground">{r.summary}</span>
               </Link>
             </li>
           ))}

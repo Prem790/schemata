@@ -8,7 +8,7 @@ import type { RenderResult } from "@/lib/uml/render";
  */
 
 export type CallRecord = {
-  purpose: "requirements" | "spec" | "review" | "diagram" | "repair" | "route" | "intent" | "repo_understand" | "repo_map";
+  purpose: "requirements" | "spec" | "review" | "diagram" | "repair" | "route" | "intent" | "repo_understand" | "repo_map" | "repo_chat";
   diagramType?: string;
   /** Milliseconds since the request started, and how long the call took. */
   startMs: number;

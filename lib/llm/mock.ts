@@ -212,6 +212,13 @@ export class MockProvider implements LlmProvider {
       };
     }
     if (req.purpose === "repo_understand") return { data: mockUnderstanding(req.user), tokensIn: 2000, tokensOut: 600, ms: 300 };
+    if (req.purpose === "repo_chat") {
+      const { files } = JSON.parse(req.user);
+      const data = typeof files[0] === "string"
+        ? { paths: files.slice(0, 2) }
+        : { text: "Mock answer based on the selected source.", paths: files.map((f: {path: string}) => f.path) };
+      return { data, tokensIn: 150, tokensOut: 30, ms: 10 };
+    }
     if (req.purpose === "repo_map") return { data: mockMap(req.user), tokensIn: 800, tokensOut: 200, ms: 200 };
     if (req.purpose === "review") {
       return { data: { issues: [] }, tokensIn: 0, tokensOut: 0, ms: 100 };

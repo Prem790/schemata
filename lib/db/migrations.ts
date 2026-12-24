@@ -354,4 +354,19 @@ export const MIGRATIONS: { id: string; sql: string }[] = [
       ALTER TABLE repo_analyses ADD COLUMN facts jsonb, ADD COLUMN insights jsonb;
     `,
   },
+  {
+    id: "015_repository_questions",
+    sql: `
+      ALTER TABLE generation_events DROP CONSTRAINT generation_events_kind_check;
+      ALTER TABLE generation_events ADD CONSTRAINT generation_events_kind_check CHECK (kind IN ('design','repo','repo_chat'));
+      CREATE TABLE repo_answers (
+        event_id uuid PRIMARY KEY REFERENCES generation_events(id) ON DELETE CASCADE,
+        user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        repo_id uuid NOT NULL REFERENCES repos(id) ON DELETE CASCADE,
+        sha text NOT NULL, question text NOT NULL, answer jsonb NOT NULL,
+        created_at timestamptz NOT NULL DEFAULT now()
+      );
+      CREATE INDEX repo_answer_history ON repo_answers(user_id,repo_id,sha,created_at DESC);
+    `,
+  },
 ];

@@ -17,7 +17,17 @@ export type RepoRow = {
   lastCheckedAt: Date | null;
 };
 
+/** Plan the actual conflict target without executing a write. */
+export async function verifyAnalysisStorage() {
+  await (await db()).query("EXPLAIN INSERT INTO repo_analyses (repo_id, sha, engine_version) VALUES (NULL, NULL, NULL) ON CONFLICT (repo_id, sha, engine_version) DO NOTHING");
+}
+
 export type ReadStats = {
+  timings?: Record<string, number>;
+  repairs?: number;
+  unreachable?: string[];
+  primarySteps?: number;
+  worker?: string;
   treeEntries: number;
   treeSkipped: number;
   treeCut: number;
@@ -33,6 +43,10 @@ export type ReadStats = {
   inferredArrows?: number;
   addedArrows?: number;
   droppedArrows?: number;
+  droppedParts?: number;
+  /** Engine v5: code signals found, and outside services backed by a call site. */
+  signals?: number;
+  provenExternals?: number;
 };
 
 export type RepoAnalysis = {

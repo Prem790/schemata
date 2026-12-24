@@ -118,7 +118,7 @@ describe.skipIf(!url)("repository analysis (integration)", () => {
     await admin.end();
     const reset = new Pool({ connectionString: reposUrl.toString() });
     await reset.query(
-      "DROP TABLE IF EXISTS jobs, repo_analyses, repos, llm_calls, share_links, auth_verifications, auth_accounts, auth_sessions, generation_events, feedback, diagrams, versions, conversations, users, schema_migrations CASCADE",
+      "DROP TABLE IF EXISTS repo_answers, jobs, repo_analyses, repos, llm_calls, share_links, auth_verifications, auth_accounts, auth_sessions, generation_events, feedback, diagrams, versions, conversations, users, schema_migrations CASCADE",
     );
     await reset.end();
     Object.assign(process.env, { DATABASE_URL: reposUrl.toString(), LLM_PROVIDER: "mock", LLM_PRICES: "mock-model=1/2", RATE_REPO_USER_PER_DAY: "1", GITHUB_TOKEN: "test-token", ADMIN_EMAILS: "boss@example.com" });
@@ -188,6 +188,38 @@ describe.skipIf(!url)("repository analysis (integration)", () => {
     expect(apiCalls.length).toBe(before);
     expect((await q("SELECT count(*)::int AS n FROM generation_events WHERE kind = 'repo'"))[0].n).toBe(1);
   }, 30_000);
+
+  it("grounds questions at the stored commit, isolates history and limits guest calls", async () => {
+    const { POST } = await import("@/app/api/repos/ask/route");
+    const send = (question?: string, sha = SHA1) => POST(new Request("http://localhost/api/repos/ask", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ owner: "Acme", name: "shop", sha, question }),
+    }));
+    const original = signedIn;
+    try {
+      expect((await send("What runs?", SHA2)).status).toBe(404);
+      const response = await send("What runs?");
+      expect(response.status).toBe(200);
+      expect((await response.json()).answer.paths.length).toBeGreaterThan(0);
+      expect(await (await send()).json()).toHaveLength(1);
+      const clear = () => POST(new Request("http://localhost/api/repos/ask", {
+        method:"POST", headers:{"Content-Type":"application/json"},
+        body: JSON.stringify({owner:"Acme",name:"shop",sha:SHA1,clear:true})
+      }));
+      signedIn = null;
+      expect((await clear()).status).toBe(400);
+      expect(await (await send()).json()).toEqual([]);
+      signedIn = original;
+      expect((await clear()).status).toBe(200);
+      expect(await (await send()).json()).toEqual([]);
+      signedIn = null;
+      await q("INSERT INTO generation_events(ip,kind,status) VALUES ('unknown','repo_chat','failed')");
+
+      for (let i=0; i<3; i++) expect((await send("What runs?")).status).toBe(200);
+      expect((await send("What runs?")).status).toBe(429);
+      expect(await q("SELECT * FROM llm_calls WHERE purpose='repo_chat'")).toHaveLength(8);
+    } finally { signedIn = original; }
+  });
 
   it("asks GitHub at most every 10 minutes, with ETags, and shows a newer commit as outdated", async () => {
     head = SHA2;

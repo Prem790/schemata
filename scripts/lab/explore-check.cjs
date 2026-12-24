@@ -1,0 +1,87 @@
+// Local smoke test against a previously saved diagram. No generation or model calls.
+const { chromium } = require(process.env.PLAYWRIGHT_PATH || "playwright");
+const assert = require("node:assert/strict");
+const path = require("node:path");
+(async () => {
+  const browser = await chromium.launch({channel:"chrome"});
+  const page = await browser.newPage({viewport:{width:1440,height:940}});
+  const errors = [];
+  page.on("pageerror", e => errors.push(e.message));
+  const snap = async name => {
+    if(process.env.C5OUT) await page.screenshot({path:path.join(process.env.C5OUT,name+".png")});
+  };
+  try {
+    await page.goto("http://localhost:3000/"+process.argv[2],{timeout:90000,waitUntil:"domcontentloaded"});
+    const boxes=page.locator(".react-flow__node-box");
+    await boxes.first().waitFor({timeout:60000});
+    page.setDefaultTimeout(7000);
+    const count=await boxes.count();
+    const btn=name=>page.getByRole("button",{name,exact:true}).first();
+    const panel=page.getByLabel("Component inspector");
+    const search=page.getByLabel("Search components and files");
+    await boxes.first().focus();
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("Enter");
+    await panel.waitFor();
+    await page.keyboard.press("Escape");
+    await panel.waitFor({state:"hidden"});
+    await search.fill(".py");
+    await search.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    await panel.waitFor();
+    const href=await panel.locator("a").first().getAttribute("href");
+    assert.match(href,/github\.com\/.+\/blob\/[a-f0-9]{40}\//);
+    const loading=page.waitForResponse(res=>res.url().includes("/api/repos/preview"),{timeout:35000});
+    await btn("Preview code").click();
+    const response=await loading;
+    assert.equal(response.status(),200);
+    await panel.locator("pre").waitFor();
+    assert((await panel.locator("pre").innerText()).split("\n").length<=30);
+    await snap("explore-desktop");
+    await btn("Hide code").click();
+    await btn("Focus").click();
+    await page.waitForTimeout(400);
+    assert(await boxes.count()<count);
+    await panel.locator("summary").first().click();
+    await snap("explore-focus");
+    await panel.locator("section button:not([aria-expanded])").first().click();
+    await btn("Exit focus").click();
+    await btn("Close").click();
+    await btn("Groups").click();
+    await btn("Collapse all").click();
+    await page.waitForTimeout(350);
+    assert(await boxes.count()<count);
+    const compressed=await boxes.count();
+    const group=page.locator('.react-flow__node-box[data-id^="group:"]').first();
+    await group.focus();
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(400);
+    assert(await boxes.count()>=compressed);
+    await btn("Groups").click();
+    await btn("Expand all").click();
+    await btn("Zoom to 100%").click();
+    await page.waitForTimeout(400);
+    assert.equal(await boxes.count(),count);
+    for(let i=0;i<4;i++){await btn("Zoom out").click();await page.waitForTimeout(260);}
+    assert(await boxes.count()<count);
+    await btn("Zoom to 100%").click();
+    await page.waitForTimeout(400);
+    assert.equal(await boxes.count(),count);
+    await page.setViewportSize({width:390,height:844});
+    await page.evaluate(()=>document.documentElement.classList.add("dark"));
+    await search.fill(".py");
+    await search.press("Enter");
+    await panel.waitFor();
+    await page.waitForTimeout(500);
+    const sheet=await panel.boundingBox(),canvas=await page.locator(".repo-flow").boundingBox();
+    assert(Math.abs(sheet.y+sheet.height-canvas.y-canvas.height)<4);
+    assert(sheet.width<=390 && sheet.height<=canvas.height*.53);
+    await snap("explore-mobile");
+    assert.deepEqual(errors,[]);
+    console.log({count,href,sheet,preview:response.status(),errors});
+  } catch(e) {
+    await snap("explore-error");
+    console.error(e,errors,(await page.locator("body").innerText()).slice(0,250));
+    process.exitCode=1;
+  } finally { await browser.close(); }
+})();

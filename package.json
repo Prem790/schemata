@@ -8,6 +8,7 @@
     "build": "next build",
     "build:worker": "esbuild scripts/worker.ts --bundle --platform=node --target=node22 --format=cjs --outfile=dist/worker.js --external:pg-native --define:import.meta.url=__import_meta_url --banner:js=\"const __import_meta_url = require('node:url').pathToFileURL(__filename).href;\" --log-level=warning",
     "worker": "npm run build:worker && node --env-file=.env dist/worker.js",
+    "repo:benchmark": "node scripts/repo-benchmark.cjs",
     "repo:analyse": "esbuild scripts/repo-analyse.ts --bundle --platform=node --target=node22 --format=cjs --outfile=dist/repo-analyse.js --external:pg-native --define:import.meta.url=__import_meta_url --banner:js=\"const __import_meta_url = require('node:url').pathToFileURL(__filename).href;\" --log-level=warning && node --env-file=.env dist/repo-analyse.js",
     "repo:relayout": "esbuild scripts/repo-relayout.ts --bundle --platform=node --target=node22 --format=cjs --outfile=dist/repo-relayout.js --external:pg-native --define:import.meta.url=__import_meta_url --banner:js=\"const __import_meta_url = require('node:url').pathToFileURL(__filename).href;\" --log-level=warning && node --env-file=.env dist/repo-relayout.js",
     "start": "next start",

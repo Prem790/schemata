@@ -129,9 +129,9 @@ describe("pass 2: map", () => {
       ["pg", "layer-external", "external"],
     ]);
     expect(g.edges).toEqual([
-      { from: "cli", to: "core", label: "runs the core engine", source: "code", weight: 4 },
+      { from: "cli", to: "core", label: "runs the core engine", primary: true, source: "code", weight: 4 },
       { from: "core", to: "pg", label: "stores", source: "inferred" },
-      { from: "user", to: "cli", label: "uses", source: "code" },
+      { from: "user", to: "cli", label: "uses", primary: true, source: "code" },
       { from: "core", to: "db", label: "uses", source: "code", weight: 6 },
     ]);
     expect(r.stats).toEqual({ codeArrows: 3, inferredArrows: 1, addedArrows: 1, droppedArrows: 4, droppedParts: 0 });
@@ -152,7 +152,7 @@ describe("pass 2: map", () => {
     const graph = { summary: "", howItWorks: [], groups: [], parts: ["a", "b", "c"].map((id) => ({ id, label: id, group: "g", kind: "code", description: "", paths: [] })), edges: [{ from: "a", to: "b", label: "x" }] };
     const flows = checkFlows([{ title: "t", steps: ["a", "b", "c"].map((part) => ({ part, file: null, action: "x" })) }], graph);
     expect(flows[0].steps.map((s) => s.part)).toEqual(["a", "b"]);
-    expect(checkFlows([{ title: "t", steps: ["b", "a", "a"].map((part) => ({ part, file: null, action: "x" })) }], graph)[0].steps).toHaveLength(3);
+    expect(checkFlows([{ title: "t", steps: ["b", "a", "a"].map((part) => ({ part, file: null, action: "x" })) }], graph)).toEqual([]);
     expect(checkFlows([{ title: "t", steps: ["a", "c"].map((part) => ({ part, file: null, action: "x" })) }], graph)).toEqual([]);
   });
 });

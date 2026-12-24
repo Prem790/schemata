@@ -1,6 +1,6 @@
 import { captureServer } from "@/lib/analytics/server";
 import { config } from "@/lib/config";
-import { analysisFor, getRepoById, saveAnalysis } from "@/lib/db/repos";
+import { analysisFor, getRepoById, saveAnalysis, verifyAnalysisStorage } from "@/lib/db/repos";
 import { recordRun } from "@/lib/db/usageLog";
 import { GitHubBusyError, RepoUnavailableError } from "@/lib/github/client";
 import { getRepoProvider } from "@/lib/llm/provider";
@@ -36,12 +36,19 @@ export const repoAnalysisHandler: JobHandler = async (job, ctx) => {
     if (done) return { analysisId: done.id };
   }
 
+  const worker = `v${ENGINE_VERSION}/pid-${process.pid}`;
+  console.info("[repo] start", { worker, job: job.id, attempt: job.attempts });
+  await verifyAnalysisStorage();
   const llm = await getRepoProvider();
   const usage = recordCalls(llm, config.llmPrices);
   const started = Date.now();
   try {
     const result = await analyseRepo({ owner: repo.owner, name: repo.name, description: repo.description, sha: p.sha }, usage.llm, ctx.progress);
     const totalMs = Date.now() - started;
+    result.readStats.worker = worker;
+    const timings = result.readStats.timings ??= {};
+    timings.queue = Math.max(0, started - job.createdAt.getTime());
+    const saving = Date.now();
     const analysisId = await saveAnalysis(repo.id, p.sha, {
       ...result,
       engineVersion: ENGINE_VERSION,
@@ -49,6 +56,7 @@ export const repoAnalysisHandler: JobHandler = async (job, ctx) => {
       totalMs,
       costUsd: summarize(usage.calls).costUsd,
     });
+    console.info("[repo] complete", { worker, job: job.id, timings: { ...timings, save: Date.now() - saving }, calls: usage.calls.length });
     if (job.eventId) await recordRun(job.eventId, { status: "completed", totalMs, calls: usage.calls }, { accumulate: true });
     captureServer("repo_analysis_completed", p.distinctId, {
       repo: `${repo.owner}/${repo.name}`,
@@ -63,6 +71,7 @@ export const repoAnalysisHandler: JobHandler = async (job, ctx) => {
     });
     return { analysisId };
   } catch (err) {
+    console.error("[repo] failed", { worker, job: job.id, elapsed: Date.now() - started, calls: usage.calls.length });
     // The calls made so far still cost money: record them even when the attempt fails.
     if (job.eventId) await recordRun(job.eventId, { status: "failed", totalMs: Date.now() - started, calls: usage.calls }, { accumulate: true });
     if (err instanceof RepoUnavailableError || err instanceof RepoCheckError) throw new PermanentJobError(err.message);

@@ -8,5 +8,11 @@
  * 3: top-to-bottom layout by layer with labels on the arrows; actors matched to their entry, an entry module for each
  *    interface, no utility or unconnected boxes, at most 5 arrows per box (3 shown until hovered).
  * 4: ranked orthogonal layout candidates, compact cards and shared typography.
+ * 5: code intelligence around the model passes: candidate files, code signals and a module budget; capability files as
+ *    modules; one module per file; outside services backed by call sites; library overviews without docs and tooling.
+ * 6: versioned workers, runtime boundaries and directed primary flows.
+ * 7: protected dispatch edges, compatible runtime groups and application-aware host selection.
  */
-export const ENGINE_VERSION = 4;
+export const ENGINE_VERSION = 7;
+// Filtering at claim time protects new jobs even from binaries predating the payload guard.
+export const REPO_JOB_KIND = `repo_analysis_v${ENGINE_VERSION}`;

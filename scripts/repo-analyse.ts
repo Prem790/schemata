@@ -8,8 +8,9 @@ import { closeDb } from "@/lib/db/pool";
 import { enqueue, getJob } from "@/lib/jobs/queue";
 import type { RepoJobPayload } from "@/lib/jobs/repoAnalysis";
 import { checkRepo } from "@/lib/repo/check";
-import { ENGINE_VERSION } from "@/lib/repo/engine";
+import { ENGINE_VERSION, REPO_JOB_KIND } from "@/lib/repo/engine";
 import { parseRepoName, repoPagePath } from "@/lib/repo/names";
+import { layoutQuality } from "@/lib/repo/layout";
 import { repoJobKey } from "@/lib/repo/state";
 
 async function main() {
@@ -26,7 +27,7 @@ async function main() {
 
   const eventId = await startUncountedRepoRun(null, "cli");
   const payload: RepoJobPayload = { repoId: repo.id, sha: repo.latestSha, distinctId: "cli", force: true, engineVersion: ENGINE_VERSION };
-  const job = await enqueue("repo_analysis", payload, { dedupeKey: repoJobKey(repo.id, repo.latestSha), eventId, maxAttempts: 1 });
+  const job = await enqueue(REPO_JOB_KIND, payload, { dedupeKey: repoJobKey(repo.id, repo.latestSha), eventId, maxAttempts: 1 });
   console.log(`${job.existing ? "Already running" : "Queued"}: ${repo.owner}/${repo.name} @ ${repo.latestSha.slice(0, 7)}, engine v${ENGINE_VERSION} (job ${job.id})`);
   if (args.includes("--no-wait")) return;
 
@@ -40,8 +41,16 @@ async function main() {
     if (j.status === "failed") throw new Error(`Failed: ${j.error}`);
     if (j.status === "done") break;
   }
+  const lookup = Date.now();
   const a = await analysisFor(repo.id, repo.latestSha, ENGINE_VERSION);
   if (a) {
+    if (args.includes("--metrics")) console.log("METRICS " + JSON.stringify({
+      sha: repo.latestSha, engine: a.engineVersion, model: a.model, mock: a.isMock,
+      cost: a.costUsd, ms: a.totalMs, cacheLookup: Date.now() - lookup,
+      layout: !!a.layout, geometry: a.layout && layoutQuality(a.graph,a.layout),
+      stats: a.readStats, parts: a.graph.parts.map((p) => p.label), edges: a.graph.edges.length,
+      flows: a.insights?.flows.map((f) => f.steps.map((s) => s.part)),
+    }));
     const cost = a.costUsd === null ? "cost unknown (model not in LLM_PRICES)" : `$${a.costUsd.toFixed(4)}`;
     console.log(`Done: engine v${a.engineVersion} · ${a.model}${a.isMock ? " (mock)" : ""} · ${((a.totalMs ?? 0) / 1000).toFixed(1)} s · ${cost}`);
     console.log(`  ${a.graph.parts.length} parts, ${a.graph.groups.length} groups, ${a.graph.edges.length} arrows`);

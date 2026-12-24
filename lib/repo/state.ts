@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { type RepoAnalysis, type RepoRow, servedAnalysis } from "@/lib/db/repos";
 import { type Job, latestJob } from "@/lib/jobs/queue";
 import { ENGINE_VERSION } from "./engine";
@@ -19,13 +20,17 @@ export type RepoState = {
   job: Pick<Job, "id" | "status" | "progress" | "error"> | null;
 };
 
+export const pageAnalysis = cache(servedAnalysis);
+
 export async function repoState(repo: RepoRow): Promise<RepoState> {
-  const analysis = await servedAnalysis(repo.id, repo.latestSha);
+  const [analysis, job] = await Promise.all([
+    pageAnalysis(repo.id, repo.latestSha),
+    repo.latestSha ? latestJob(repoJobKey(repo.id, repo.latestSha)) : null,
+  ]);
   const outdated = !!analysis && !!repo.latestSha && analysis.sha !== repo.latestSha;
   const olderEngine = !!analysis && analysis.engineVersion < ENGINE_VERSION;
   const current = !!analysis && !outdated && !olderEngine;
   // A job is shown even beside a current analysis: an admin's regeneration is running.
-  const job = repo.latestSha ? await latestJob(repoJobKey(repo.id, repo.latestSha)) : null;
   // A failure shows when there's no current analysis, or when it's newer than the one shown (a failed regeneration).
   const showJob =
     job && (job.status === "queued" || job.status === "running" || (job.status === "failed" && (!current || job.createdAt > analysis!.createdAt)));

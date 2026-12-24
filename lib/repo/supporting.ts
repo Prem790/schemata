@@ -8,7 +8,7 @@ export type SupportKind = "tests" | "examples" | "docs" | "scripts" | "ci" | "do
 const DIRS: Record<string, SupportKind> = {};
 const add = (kind: SupportKind, names: string[]) => names.forEach((n) => (DIRS[n] = kind));
 add("tests", ["test", "tests", "__tests__", "testing", "testdata", "test-data", "test_data", "spec", "specs", "fixtures", "__fixtures__", "__mocks__", "mocks", "e2e", "integration-tests", "cypress", "benchmarks", "benchmark", "bench", "perf"]);
-add("examples", ["sample", "samples", "example", "examples", "demo", "demos", "playground", "sandbox", "stories", ".storybook", "cookbook", "tutorial", "tutorials"]);
+add("examples", ["sample", "samples", "example", "examples", "_example", "_examples", "demo", "demos", "playground", "sandbox", "stories", ".storybook", "cookbook", "tutorial", "tutorials"]);
 add("docs", ["docs", "doc", "documentation", "_docs", "man", "website-docs"]);
 add("scripts", ["scripts", "script", "hack"]);
 add("ci", [".github", ".circleci", ".gitlab", ".buildkite", ".azure-pipelines", "ci", ".ci", ".husky", ".devcontainer", ".vscode", ".idea"]);

@@ -28,7 +28,7 @@ export function cardText(part: RepoPart, width: number, actor: boolean) {
   const room = width - BOX.textX - BOX.pad;
   const chars = Array.from(part.label);
   let label = part.label;
-  while (chars.length && textWidth(label, 12.5) > room) {
+  while (chars.length && textWidth(label, 13) > room) {
     chars.pop();
     label = chars.join("") + "…";
   }

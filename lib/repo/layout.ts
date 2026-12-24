@@ -6,7 +6,7 @@ import { alternatives } from "./layoutSearch";
 export { LAYOUT, boxSize, titleWidth, placeLabels };
 const ROW: Record<Layer, number> = { actor: 0, entry: 1, core: 2, engine: 3, data: 4, external: 5 };
 
-async function layeredLayout(graph: RepoGraph): Promise<RepoLayout> {
+async function layeredLayout(graph: RepoGraph, constrained = true): Promise<RepoLayout> {
   const layerOf = new Map(graph.groups.map((g) => [g.id, g.layer ?? (g.id === "actors" ? "actor" : "core")] as const));
   // Groups in layer order (the model's order within a layer); each is a partition, actors first.
   const ordered = [...graph.groups].sort(
@@ -22,11 +22,11 @@ async function layeredLayout(graph: RepoGraph): Promise<RepoLayout> {
     id: p.id,
     ...boxSize(isActor(p) ? { ...p, kind: "actor" } : p),
     layoutOptions: {
-      "elk.partitioning.partition": String(partition.get(p.group) ?? ordered.length),
+      ...(!constrained ? {} : { "elk.partitioning.partition": String(partition.get(p.group) ?? ordered.length) }),
       // Every actor in the top row, every outside service in the bottom row.
-      ...(isActor(p)
+      ...(!constrained ? {} : isActor(p)
         ? { "elk.layered.layering.layerConstraint": "FIRST" }
-        : isExternal(p)
+        : isExternal(p) && !graph.edges.some((e) => e.from === p.id)
           ? { "elk.layered.layering.layerConstraint": "LAST" }
           : {}),
     },
@@ -39,7 +39,7 @@ async function layeredLayout(graph: RepoGraph): Promise<RepoLayout> {
     layoutOptions: {
       "elk.algorithm": "layered",
       "elk.direction": "DOWN",
-      "elk.partitioning.activate": "true",
+      "elk.partitioning.activate": String(constrained),
       // One diagram even when some parts aren't connected to the rest: laid out apart, they ignored the rows and their
       // group areas stretched across the whole diagram.
       "elk.separateConnectedComponents": "false",
@@ -217,7 +217,7 @@ function priorities(g: RepoGraph) {
   return g.edges.map((e) =>
     e.secondary
       ? 0.35
-      : 1 + (actors.has(e.from) ? 1 : 0) + Math.min(0.5, (inputs.get(e.to) ?? 0) / 10) + Math.min(0.6, Math.log2(1 + (e.weight ?? 0)) / 5),
+      : 1 + (e.primary ? 2.5 : 0) + (actors.has(e.from) ? 1 : 0) + Math.min(0.5, (inputs.get(e.to) ?? 0) / 10) + Math.min(0.6, Math.log2(1 + (e.weight ?? 0)) / 5),
   );
 }
 
@@ -232,8 +232,10 @@ function score(g: RepoGraph, l: RepoLayout, importance: number[]) {
   const areas = Object.values(l.groups);
   const collisions = areas.filter((a, i) => areas.slice(i + 1).some((b) => overlaps(a, b, 0))).length;
   const labels = l.edges.filter((e, i) => !e.label && g.edges[i].label && !g.edges[i].secondary).length;
-  const fit = Math.min(1, 1080 / l.width, 710 / l.height);
-  const imbalance = Math.max(0, Math.abs(Math.log(q.aspect / 1.32)) - 0.25);
+  // Score a shared stored layout across laptop, wide desktop and portrait workspaces.
+  const fit = [[1360, 720, 0.45], [1840, 880, 0.35], [720, 960, 0.2]]
+    .reduce((sum, [w, h, weight]) => sum + weight * Math.min(1.45, w / l.width, h / l.height), 0);
+  const imbalance = Math.max(0, Math.abs(Math.log(q.aspect / 1.55)) - 0.25);
   const group = new Map(g.parts.map((p) => [p.id, p.group]));
   let routes = 0;
   // A local relationship should read inside its band, clear of unrelated arrows.
@@ -263,7 +265,7 @@ function score(g: RepoGraph, l: RepoLayout, importance: number[]) {
   return (
     100000 * (collisions + q.throughBoxes) +
     6000 * wrapped +
-    Math.max(0, l.width - 1320) * 22 +
+    Math.max(0, l.width - 1420) * 22 +
     labels * 2500 +
     q.crossings * 220 +
     routes +
@@ -275,17 +277,60 @@ function score(g: RepoGraph, l: RepoLayout, importance: number[]) {
   );
 }
 
-/** Server-only. Keep ELK as a candidate for graphs outside the grid router's limits. */
+function complete(graph: RepoGraph, layout: RepoLayout) {
+  const positive = (n: number) => Number.isFinite(n) && n > 0;
+  const point = (p: Point) => Number.isFinite(p.x) && Number.isFinite(p.y);
+  const box = (b: Box) => b && point(b) && positive(b.width) && positive(b.height);
+  return positive(layout.width) && positive(layout.height) &&
+    graph.parts.every(p => box(layout.parts[p.id])) &&
+    Object.values(layout.groups).every(box) &&
+    layout.edges.length === graph.edges.length &&
+    graph.edges.every(({ from, to }, i) => {
+      const e = layout.edges[i];
+      return e?.from === from && e.to === to && e.points.length >= 2 &&
+        e.points.every(point) && (!e.label || box(e.label));
+    });
+}
+
+/** Independent routers. A rejected constraint or a failed search must not discard a usable diagram. */
 export async function layoutGraph(graph: RepoGraph): Promise<RepoLayout> {
-  let best = await layeredLayout(graph);
   const importance = priorities(graph);
-  let cost = score(graph, best, importance);
-  for (const candidate of alternatives(graph, importance)) {
+  let best: RepoLayout | undefined;
+  let cost = Infinity;
+  const failed = (source: string, error: unknown) =>
+    console.warn("[repo] layout candidate failed", source, error instanceof Error ? error.message : error);
+  function consider(candidate: RepoLayout) {
+    if (!complete(graph, candidate)) return;
     const value = score(graph, candidate, importance);
-    if (value < cost) {
+    if (Number.isFinite(value) && value < cost) {
       best = candidate;
       cost = value;
     }
   }
+  try {
+    consider(await layeredLayout(graph));
+  } catch (error) {
+    failed("layered", error);
+  }
+  try {
+    for (const candidate of alternatives(graph, importance)) {
+      try {
+        consider(candidate);
+      } catch (error) {
+        failed("grid", error);
+      }
+    }
+  } catch (error) {
+    failed("grid search", error);
+  }
+  // The grid search skips large graphs. Retry without row pins or partitions only as a last resort.
+  if (!best) {
+    try {
+      consider(await layeredLayout(graph, false));
+    } catch (error) {
+      failed("unconstrained", error);
+    }
+  }
+  if (!best) throw new Error("Could not lay out the repository diagram. Please try again.");
   return best;
 }

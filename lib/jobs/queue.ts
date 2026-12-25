@@ -1,3 +1,4 @@
+import { captureServer } from "@/lib/analytics/server";
 import type { PoolClient } from "pg";
 import { db } from "@/lib/db/pool";
 
@@ -141,6 +142,20 @@ export async function complete(id: string, result: unknown = null, workerId?: st
   }
 }
 
+type FailedJob = Pick<Job, "kind"|"payload">;
+function reportFailure(job:FailedJob, error:string){
+  const match = /^repo_analysis_v(\d+)$/.exec(job.kind);
+  if(!match)return;
+  const id=(job.payload as {distinctId?:unknown}|null)?.distinctId;
+  if(typeof id !== "string" || id==="cli")return;
+  const reason=/too (big|large)|size limit|exceeds|mb compressed/i.test(error)?"too_big":
+    /repository is private|doesn't exist|no longer known|not found|refused access|no commits|repository is empty/i.test(error)?"not_found":
+    /lay out|layout|router failed/i.test(error)?"layout":
+    /didn't check out|too few connected|validation|check failed|github/i.test(error)?"check_failed":
+    /model|gemini|openai|provider|rate limit|timeout|timed out|429|overloaded/i.test(error)?"provider":"other";
+  captureServer("repo_analysis_failed",id,{reason,engine:Number(match[1])});
+}
+
 /**
  * Records a failed attempt. The job goes back in the queue after retryDelaySec(attempts), or fails for good after
  * max_attempts (or at once when `final`, for errors a retry can't fix, such as a private repository).
@@ -149,19 +164,22 @@ export async function complete(id: string, result: unknown = null, workerId?: st
 export async function fail(id: string, error: string, opts: { final?: boolean; workerId?: string } = {}): Promise<boolean> {
   const client = await (await db()).connect();
   try {
-    const { rows } = await client.query<{ retry: boolean }>(
+    const { rows } = await client.query<FailedJob & { retry: boolean }>(
       `UPDATE jobs
           SET status = CASE WHEN NOT $3 AND attempts < max_attempts THEN 'queued' ELSE 'failed' END,
               run_after = now() + make_interval(secs => least(600, $4::int * power(2, greatest(attempts - 1, 0))::int)),
               error = $2, progress = NULL, locked_at = NULL, locked_by = NULL, updated_at = now(),
               finished_at = CASE WHEN NOT $3 AND attempts < max_attempts THEN NULL ELSE now() END
         WHERE id = $1 AND ($5::text IS NULL OR (status = 'running' AND locked_by = $5))
-        RETURNING status = 'queued' AS retry`,
+        RETURNING kind, payload, status = 'queued' AS retry`,
       [id, error.slice(0, 2000), opts.final ?? false, retryDelaySec(1), opts.workerId ?? null],
     );
     if (!rows[0]) return false; // another worker holds this job now
     const retry = rows[0].retry;
-    if (!retry) await closeEvent(client, id, "failed");
+    if (!retry) {
+      await closeEvent(client, id, "failed");
+      reportFailure(rows[0], error);
+    }
     return retry;
   } finally {
     client.release();
@@ -177,11 +195,11 @@ export async function requeueStuck(minutes = 10): Promise<number> {
   const client = await (await db()).connect();
   try {
     await client.query("BEGIN");
-    const failed = await client.query<{ id: string }>(
+    const failed = await client.query<FailedJob & { id: string }>(
       `UPDATE jobs SET status = 'failed', error = 'The worker stopped while running this job.', progress = NULL,
               locked_at = NULL, locked_by = NULL, finished_at = now(), updated_at = now()
         WHERE status = 'running' AND locked_at < now() - make_interval(mins => $1) AND attempts >= max_attempts
-        RETURNING id`,
+        RETURNING id,kind,payload`,
       [minutes],
     );
     for (const { id } of failed.rows) await closeEvent(client, id, "failed");
@@ -191,6 +209,7 @@ export async function requeueStuck(minutes = 10): Promise<number> {
       [minutes],
     );
     await client.query("COMMIT");
+    for (const job of failed.rows) reportFailure(job, "worker stopped");
     return rowCount ?? 0;
   } catch (err) {
     await client.query("ROLLBACK").catch(() => {});

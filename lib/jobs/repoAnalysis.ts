@@ -1,3 +1,4 @@
+import { TarballTooBigError } from "@/lib/github/tarball";
 import { captureServer } from "@/lib/analytics/server";
 import { config } from "@/lib/config";
 import { analysisFor, getRepoById, saveAnalysis, verifyAnalysisStorage } from "@/lib/db/repos";
@@ -16,6 +17,8 @@ export type RepoJobPayload = {
   distinctId: string;
   /** Run even if this commit already has an analysis by the current engine (an admin's Regenerate). */
   force?: boolean;
+  /** Gallery seeds stop at the archive limit instead of using the tree fallback. */
+  skipOversized?: boolean;
   /** The engine the job was queued for. A worker on an older engine leaves it for an up-to-date worker. */
   engineVersion?: number;
 };
@@ -43,7 +46,7 @@ export const repoAnalysisHandler: JobHandler = async (job, ctx) => {
   const usage = recordCalls(llm, config.llmPrices);
   const started = Date.now();
   try {
-    const result = await analyseRepo({ owner: repo.owner, name: repo.name, description: repo.description, sha: p.sha }, usage.llm, ctx.progress);
+    const result = await analyseRepo({ owner: repo.owner, name: repo.name, description: repo.description, sha: p.sha, skipOversized: p.skipOversized }, usage.llm, ctx.progress);
     const totalMs = Date.now() - started;
     result.readStats.worker = worker;
     const timings = result.readStats.timings ??= {};
@@ -71,6 +74,10 @@ export const repoAnalysisHandler: JobHandler = async (job, ctx) => {
     });
     return { analysisId };
   } catch (err) {
+    if (p.skipOversized && err instanceof TarballTooBigError) {
+      if (job.eventId) await recordRun(job.eventId, {status: "completed", totalMs: Date.now() - started, calls: []});
+      return { skipped: "too_big", reason: err.message };
+    }
     console.error("[repo] failed", { worker, job: job.id, elapsed: Date.now() - started, calls: usage.calls.length });
     // The calls made so far still cost money: record them even when the attempt fails.
     if (job.eventId) await recordRun(job.eventId, { status: "failed", totalMs: Date.now() - started, calls: usage.calls }, { accumulate: true });

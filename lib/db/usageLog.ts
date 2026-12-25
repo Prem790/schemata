@@ -1,6 +1,100 @@
 import { type LlmCall, summarize } from "@/lib/usage/cost";
 import { db } from "./pool";
 
+import { captureMessage } from "@sentry/node";
+import type { Pool, PoolClient } from "pg";
+import { config } from "@/lib/config";
+
+type Kind = keyof typeof config.spendEstimates;
+type Spend = Record<Kind | "total", number>;
+type Connection = Pool | PoolClient;
+
+// One snapshot for all kinds. A failed run can still have billable calls.
+async function snapshot(client: Connection) {
+  const estimates = config.spendEstimates;
+  const { rows } = await client.query<{
+    kind: Kind;
+    paid: string;
+    active: number;
+    median: number | null;
+    unpriced: number;
+  }>(`
+    SELECT kind,
+      coalesce(sum(cost_usd) FILTER (WHERE finished_at > now()-interval '24 hours'),0) AS paid,
+      count(*) FILTER (WHERE finished_at IS NULL)::int AS active,
+      count(*) FILTER (WHERE finished_at > now()-interval '24 hours' AND cost_usd IS NULL AND llm_calls > 0)::int AS unpriced,
+      percentile_cont(0.5) WITHIN GROUP (ORDER BY cost_usd)
+        FILTER (WHERE finished_at IS NOT NULL AND cost_usd > 0) AS median
+    FROM generation_events
+    WHERE finished_at > now()-interval '7 days'
+       OR (finished_at IS NULL AND started_at > now()-interval '30 minutes')
+    GROUP BY kind`);
+  const spend: Spend = { total: 0, design: 0, repo: 0, repo_chat: 0 };
+  for (const { kind, paid, active, unpriced, median } of rows) {
+    estimates[kind] = median ?? estimates[kind];
+    spend[kind] = Number(paid) + (active + unpriced) * estimates[kind];
+    spend.total += spend[kind];
+  }
+  return { spend, estimates };
+}
+
+/** Use the same positive 7-day median and cold-start estimate as reservations. */
+export async function estimatedRepoCost() {
+  return (await snapshot(await db())).estimates.repo;
+}
+
+export async function spendLast24h(kind?: Kind): Promise<number> {
+  return (await snapshot(await db())).spend[kind ?? "total"];
+}
+
+export const budgetDenied = {
+  ok: false,
+  code: "spend_daily",
+  message: "Schemata has reached its daily budget. Try again tomorrow.",
+  retryAfterSec: 86400,
+} as const;
+
+// All entry points take this lock after their fairness checks. Use a separate
+// statement so READ COMMITTED sees the preceding reservation after waiting.
+export async function checkBudget(client: PoolClient, kind: Kind) {
+  const caps = config.spendCaps;
+  if (!caps.total && !caps[kind]) return null;
+  await client.query("SELECT pg_advisory_xact_lock(4900016)");
+  const { spend, estimates } = await snapshot(client);
+  for (const key of ["total", kind] as const) {
+    if (
+      caps[key] &&
+      Math.round((spend[key] + estimates[kind]) * 1e9) >
+        Math.round(caps[key] * 1e9)
+    )
+      return budgetDenied;
+  }
+  return null;
+}
+
+// Run outside the reservation transaction. Alert delivery must never undo a run.
+export async function warnOnSpend(client: Connection) {
+  try {
+    const caps = config.spendCaps;
+    if (!Object.values(caps).some(Boolean)) return;
+    const { spend } = await snapshot(client);
+    const crossed = (Object.keys(caps) as (keyof Spend)[]).filter(
+      (key) => caps[key] > 0 && spend[key] >= 0.8 * caps[key],
+    );
+    if (!crossed.length) return;
+    const claim = await client.query(
+      "INSERT INTO spend_alerts(utc_day) VALUES ((now() AT TIME ZONE 'UTC')::date) ON CONFLICT DO NOTHING RETURNING utc_day",
+    );
+    if (claim.rowCount)
+      captureMessage("Schemata reached 80% of its rolling daily budget", {
+        level: "warning",
+        extra: { crossed, spend, caps },
+      });
+  } catch (error) {
+    console.error("[usage] budget warning unavailable", error);
+  }
+}
+
 export type RunStatus = "completed" | "partial" | "failed";
 
 /**
@@ -21,12 +115,24 @@ export async function recordRun(
       `UPDATE generation_events
           SET finished_at = now(), status = $2, total_ms = $3, llm_calls = $4, tokens_in = $5, tokens_out = $6, cost_usd = $7
         WHERE id = $1`,
-      [eventId, run.status, Math.round(run.totalMs), total.llmCalls, total.tokensIn, total.tokensOut, total.costUsd],
+      [
+        eventId,
+        run.status,
+        Math.round(run.totalMs),
+        total.llmCalls,
+        total.tokensIn,
+        total.tokensOut,
+        total.costUsd,
+      ],
     );
   } catch (err) {
     console.error("[usage] could not close event:", (err as Error).message);
     // At least mark it finished, so it stops counting as "in progress".
-    await pool.query("UPDATE generation_events SET finished_at = now() WHERE id = $1", [eventId]).catch(() => {});
+    await pool
+      .query("UPDATE generation_events SET finished_at = now() WHERE id = $1", [
+        eventId,
+      ])
+      .catch(() => {});
     return;
   }
   if (!run.calls.length) return;
@@ -59,6 +165,10 @@ export async function recordRun(
       );
     }
   } catch (err) {
-    console.error("[usage] could not save model calls:", (err as Error).message);
+    console.error(
+      "[usage] could not save model calls:",
+      (err as Error).message,
+    );
   }
+  await warnOnSpend(pool);
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Pause, Play } from "lucide-react";
 
 const layers = [
@@ -29,7 +29,15 @@ function Module({ x, y }: { x: number; y: number }) {
 
 export function StackPreview() {
   const [active, set] = useState(0);
-  const [playing, run] = useState(false);
+  const ref = useRef<HTMLElement>(null);
+  const [visible, show] = useState(false);
+  const [enabled, run] = useState(false);
+  const playing = enabled && visible;
+  useEffect(() => {
+    const observer = new IntersectionObserver(([entry]) => show(entry.isIntersecting));
+    observer.observe(ref.current!);
+    return () => observer.disconnect();
+  }, []);
   useEffect(() => {
     const motion = matchMedia("(prefers-reduced-motion: reduce)");
     const change = () => run(!motion.matches);
@@ -43,7 +51,7 @@ export function StackPreview() {
     return () => clearInterval(timer);
   }, [playing]);
   return (
-    <figure className="stack-preview" data-playing={playing}>
+    <figure ref={ref} className="stack-preview" data-playing={playing}>
       <svg viewBox="0 0 580 490" aria-hidden="true" fill="none">
         <defs>
           <linearGradient id="surface" x2=".86" y2=".6">

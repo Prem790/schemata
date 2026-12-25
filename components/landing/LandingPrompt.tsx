@@ -1,5 +1,7 @@
 "use client";
+import { track } from "@/lib/analytics/client";
 
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Composer } from "@/components/Composer";
 import { EXAMPLES } from "@/lib/examples";
@@ -14,9 +16,11 @@ export function LandingPrompt({ maxTypes }: { maxTypes: number }) {
   const [prompt, setPrompt] = useState("");
   const [types, setTypes] = useState<DiagramType[]>(["component", "sequence"]);
 
+  const router = useRouter();
   const send = () => {
+    track("landing_cta_clicked", { cta: "design_uml" });
     savePendingPrompt({ prompt: prompt.trim(), types });
-    window.location.assign("/chat");
+    router.push("/chat");
   };
 
   const pick = (p: string, t: string[]) => {

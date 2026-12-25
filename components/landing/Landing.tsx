@@ -1,3 +1,4 @@
+import { FunnelLink } from "@/components/FunnelLink";
 import Link from "next/link";
 import {
   ArrowUpRight,
@@ -7,13 +8,10 @@ import {
   Route,
   MessageSquareText,
 } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import type { SessionUser } from "@/lib/session";
-import { HeaderAccount } from "./HeaderAccount";
+import { LandingSession, LandingAccount, DesignPrompt } from "./LandingSession";
 import { RepoInput } from "@/components/repo/RepoInput";
-import { LandingPrompt } from "./LandingPrompt";
-import { StackPreview } from "./StackPreview";
-import { SideAccess, SiteFooter, Wordmark } from "./SiteNav";
+import { DeferredStack } from "./DeferredStack";
+import { SiteFeedback, SideAccess, SiteFooter, Wordmark } from "./SiteNav";
 
 const examples = [
   [
@@ -54,135 +52,141 @@ const questions = [
     "Copy the repository link, add a README badge or embed the interactive diagram. Download a map as SVG, PNG or Mermaid, or save the repository guide as Markdown.",
   ],
 ];
-export function Landing({
-  account,
-  accounts,
-  maxTypes,
-}: {
-  account: SessionUser | null;
-  accounts: boolean;
-  maxTypes: number;
-}) {
+export function Landing({ maxTypes }: { maxTypes: number }) {
   return (
-    <div className="launch">
-      <header className="site-header">
-        <div className="site-width">
-          <SideAccess />
-          <Wordmark />
-          <nav aria-label="Primary">
-            <Link href="/repos">Repositories</Link>
-            <a href="#design">UML designer</a>
-            <a href="#questions">FAQ</a>
-          </nav>
-          <div className="ml-auto flex items-center gap-2">
-            {account ? (
-              <>
-                <HeaderAccount user={account} />
-                <Button asChild>
-                  <Link href="/chat">Go to chats</Link>
-                </Button>
-              </>
-            ) : accounts ? (
-              <>
-                <Link href="/login?next=/" className="px-2">
-                  Log in
-                </Link>
-                <Button asChild>
-                  <Link href="/signup?next=/">
-                    Sign up <ArrowUpRight />
-                  </Link>
-                </Button>
-              </>
-            ) : (
-              <Link href="/chat">Open app</Link>
-            )}
+    <LandingSession>
+      <div className="launch">
+        <header className="site-header">
+          <div className="site-width">
+            <SideAccess />
+            <Wordmark />
+            <nav aria-label="Primary">
+              <Link href="/repos">Repositories</Link>
+              <FunnelLink intent="design_uml" href="#design">
+                UML designer
+              </FunnelLink>
+              <a href="#questions">FAQ</a>
+            </nav>
+            <div className="ml-auto flex items-center gap-2">
+              <SiteFeedback />
+              <LandingAccount />
+            </div>
           </div>
-        </div>
-      </header>
-      <main>
-        <section className="hero">
-          <div className="site-width hero-inner">
-            <div className="hero-copy">
-              <div className="eyebrow">
-                <GitBranch size={16} /> Repository explorer
+        </header>
+        <main>
+          <section className="hero">
+            <div className="site-width hero-inner">
+              <div className="hero-copy">
+                <div className="eyebrow">
+                  <GitBranch size={16} /> Repository explorer
+                </div>
+                <h1>
+                  See the system
+                  <br />
+                  <em>behind the code.</em>
+                </h1>
+                <p>
+                  Turn a public GitHub repository into an interactive
+                  architecture map. Trace execution paths and ask questions with
+                  links to the source.
+                </p>
+                <RepoInput className="hero-input" />
+                <div className="try-links">
+                  Try{" "}
+                  <FunnelLink intent="try_example" href="/psf/requests">
+                    psf/requests
+                  </FunnelLink>
+                  <FunnelLink intent="try_example" href="/fastapi/fastapi">
+                    fastapi/fastapi
+                  </FunnelLink>
+                </div>
               </div>
-              <h1>
-                See the system
-                <br />
-                <em>behind the code.</em>
-              </h1>
+              <DeferredStack>
+                <figure className="stack-preview" aria-hidden="true">
+                  <svg
+                    viewBox="0 0 580 490"
+                    fill="none"
+                    stroke="#27553e"
+                    strokeLinejoin="round"
+                  >
+                    {[365, 246, 127].map((y) => (
+                      <g key={y} transform={"translate(290 " + y + ")"}>
+                        <path
+                          d="M-166 0 0 88 166 0V14L0 102 -166 14Z"
+                          fill="#71997e"
+                        />
+                        <path d="M-166 0 0 -88 166 0 0 88Z" fill="#dcebd2" />
+                        <path d="M-49 0 0 -26 49 0 0 26Z" fill="#9dc28b" />
+                      </g>
+                    ))}
+                  </svg>
+                  <figcaption>
+                    <span>01 / 03</span>
+                    <span>The client sends an HTTP request.</span>
+                  </figcaption>
+                </figure>
+              </DeferredStack>
+            </div>
+          </section>
+          <section className="site-width catalog" id="explore">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2>Explore a codebase</h2>
+              <Link
+                className="inline-flex items-center gap-2 text-sm font-medium text-primary"
+                href="/repos"
+              >
+                View gallery <ArrowUpRight size={16} />
+              </Link>
+            </div>
+            <div className="sample-grid">
+              {examples.map(([slug, desc, lang], i) => {
+                const Icon = [Route, Workflow, FileCode2][i];
+                return (
+                  <FunnelLink intent="try_example" key={slug} href={"/" + slug}>
+                    <div className="flex items-center justify-between">
+                      <Icon size={25} strokeWidth={1.6} />
+                      <ArrowUpRight size={19} />
+                    </div>
+                    <h3>{slug}</h3>
+                    <p>{desc}</p>
+                    <small>{lang}</small>
+                  </FunnelLink>
+                );
+              })}
+            </div>
+          </section>
+          <section id="design" className="designer">
+            <div className="mx-auto max-w-3xl px-4 text-center">
+              <div className="eyebrow justify-center">
+                <Workflow size={17} /> UML designer
+              </div>
+              <h2>Design a system from scratch</h2>
               <p>
-                Turn a public GitHub repository into an interactive architecture
-                map. Trace execution paths and ask questions with links to the
-                source.
+                Describe your idea and choose the diagrams you need. Refine them
+                together in chat.
               </p>
-              <RepoInput className="hero-input" />
-              <div className="try-links">
-                Try <Link href="/psf/requests">psf/requests</Link>
-                <Link href="/fastapi/fastapi">fastapi/fastapi</Link>
+              <DesignPrompt maxTypes={maxTypes} />
+            </div>
+          </section>
+          <section className="site-width questions" id="questions">
+            <div>
+              <div className="eyebrow">
+                <MessageSquareText size={16} /> Help
               </div>
+              <h2>Common questions</h2>
             </div>
-            <StackPreview />
-          </div>
-        </section>
-        <section className="site-width catalog" id="explore">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2>Explore a codebase</h2>
-            <Link
-              className="inline-flex items-center gap-2 text-sm font-medium text-primary"
-              href="/repos"
-            >
-              View gallery <ArrowUpRight size={16} />
-            </Link>
-          </div>
-          <div className="sample-grid">
-            {examples.map(([slug, desc, lang], i) => {
-              const Icon = [Route, Workflow, FileCode2][i];
-              return (
-                <Link key={slug} href={"/" + slug}>
-                  <div className="flex items-center justify-between">
-                    <Icon size={25} strokeWidth={1.6} />
-                    <ArrowUpRight size={19} />
-                  </div>
-                  <h3>{slug}</h3>
-                  <p>{desc}</p>
-                  <small>{lang}</small>
-                </Link>
-              );
-            })}
-          </div>
-        </section>
-        <section id="design" className="designer">
-          <div className="mx-auto max-w-3xl px-4 text-center">
-            <div className="eyebrow justify-center">
-              <Workflow size={17} /> UML designer
+            <div>
+              {questions.map(([q, a]) => (
+                <details key={q}>
+                  <summary>{q}</summary>
+                  <p>{a}</p>
+                </details>
+              ))}
             </div>
-            <h2>Design a system from scratch</h2>
-            <p>
-              Describe your idea and choose the diagrams you need. Refine them
-              together in chat.
-            </p>
-            <LandingPrompt maxTypes={account ? maxTypes : 4} />
-          </div>
-        </section>
-        <section className="site-width questions" id="questions">
-          <div>
-            <div className="eyebrow">
-              <MessageSquareText size={16} /> Help
-            </div>
-            <h2>Common questions</h2>
-          </div>
-          <div>
-            {questions.map(([q, a]) => (
-              <details key={q}>
-                <summary>{q}</summary>
-                <p>{a}</p>
-              </details>
-            ))}
-          </div>
-        </section>
-      </main>
-      <SiteFooter />
-    </div>
+          </section>
+        </main>
+        <SiteFooter />
+      </div>
+    </LandingSession>
   );
 }

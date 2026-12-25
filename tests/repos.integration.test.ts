@@ -118,7 +118,7 @@ describe.skipIf(!url)("repository analysis (integration)", () => {
     await admin.end();
     const reset = new Pool({ connectionString: reposUrl.toString() });
     await reset.query(
-      "DROP TABLE IF EXISTS repo_answers, jobs, repo_analyses, repos, llm_calls, share_links, auth_verifications, auth_accounts, auth_sessions, generation_events, feedback, diagrams, versions, conversations, users, schema_migrations CASCADE",
+      "DROP TABLE IF EXISTS site_feedback, repo_feedback, spend_alerts, repo_answers, jobs, repo_analyses, repos, llm_calls, share_links, auth_verifications, auth_accounts, auth_sessions, generation_events, feedback, diagrams, versions, conversations, users, schema_migrations CASCADE",
     );
     await reset.end();
     Object.assign(process.env, { DATABASE_URL: reposUrl.toString(), LLM_PROVIDER: "mock", LLM_PRICES: "mock-model=1/2", RATE_REPO_USER_PER_DAY: "1", GITHUB_TOKEN: "test-token", ADMIN_EMAILS: "boss@example.com" });
@@ -287,6 +287,17 @@ describe.skipIf(!url)("repository analysis (integration)", () => {
     expect(versions.map((r) => r.engine_version)).toEqual([0, ENGINE_VERSION]);
     expect((await state.repoState(repo)).olderEngine).toBe(false);
   }, 30_000);
+
+  it("skips oversized gallery seeds before model calls", async () => {
+    const { seedRepos } = await import("@/lib/repo/seed");
+    const before = (await q("SELECT count(*)::int AS n FROM llm_calls"))[0].n;
+    const stop = new AbortController();
+    const running = worker.runWorker({id:"seed-test",handlers:handlers.HANDLERS,concurrency:1,pollMs:30,signal:stop.signal});
+    try {
+      expect(await seedRepos(["Acme/huge"],1)).toMatchObject([{status:"skipped",usd:0}]);
+      expect((await q("SELECT count(*)::int AS n FROM llm_calls"))[0].n).toBe(before);
+    } finally { stop.abort(); await running; }
+  }, 30000);
 
   it("reads repositories over 50 MB from the tree and key files, with a note", async () => {
     signedInEmail = "boss@example.com";

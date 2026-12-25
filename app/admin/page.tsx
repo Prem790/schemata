@@ -1,3 +1,5 @@
+import { mapAccuracy, siteFeedback } from "@/lib/feedback/site";
+import { spendLast24h } from "@/lib/db/usageLog";
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import Link from "next/link";
@@ -24,7 +26,7 @@ export default async function AdminPage() {
   const user = await currentUser(new Request("http://localhost/admin", { headers: await headers() }));
   if (!user || !config.adminEmails.includes(user.email.toLowerCase())) notFound();
 
-  const [s, analyses] = await Promise.all([adminStats(30), recentAnalyses(30)]);
+  const [s, analyses, spend, feedback, accuracy] = await Promise.all([adminStats(30), recentAnalyses(30), spendLast24h(), siteFeedback(), mapAccuracy()]);
   const maxCost = Math.max(...s.days.map((d) => d.costUsd), 0);
   const sentryOrg = process.env.SENTRY_ORG;
 
@@ -57,6 +59,7 @@ export default async function AdminPage() {
       <main className="mx-auto max-w-6xl space-y-8 px-4 py-8 sm:px-6">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Overview</h1>
+          <p className="mt-2 text-sm">Last 24 hours including estimated costs · {usd(spend)} {config.spendCaps.total ? "of " + usd(config.spendCaps.total) : "(total cap off)"}</p>
           <p className="mt-1 text-sm text-muted-foreground">
             {int(s.usersTotal)} accounts in total. Days are in {s.timeZone}. A design is one generation, follow-ups included; failed means no
             diagram could be made.
@@ -153,6 +156,22 @@ export default async function AdminPage() {
             ])}
             empty="No repositories analysed yet."
           />
+        </Panel>
+        <Panel title="Map accuracy by engine">
+          <Table head={["Engine", "Accurate", "Votes", "Accuracy"]} rows={accuracy.map(a => ["v" + a.engine_version, a.positive, a.total, pct(a.positive, a.total)])} empty="No map ratings yet." />
+        </Panel>
+        <Panel title="Site feedback">
+          <div className="mb-3 flex flex-wrap justify-between gap-2 text-sm">
+            <span>Latest 50 messages</span>
+            <a className="underline" href="/api/feedback/general/export" download>Download all feedback as CSV</a>
+          </div>
+          <div className="max-h-[32rem] divide-y overflow-y-auto">
+            {feedback.length === 0 && <p>No feedback yet.</p>}
+            {feedback.map((f,i) => <article key={i} className="space-y-1 break-words py-3 text-sm">
+              <p className="text-muted-foreground">{f.created_at.toISOString()} · {f.path} · {f.email || "Anonymous"} · {f.rating ? f.rating + "/5" : "No rating"}</p>
+              <p className="whitespace-pre-wrap">{f.message}</p>
+            </article>)}
+          </div>
         </Panel>
       </main>
     </div>

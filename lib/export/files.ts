@@ -1,3 +1,4 @@
+import { buildKit } from "./buildkit";
 import { strToU8, zipSync } from "fflate";
 import type { ExportDiagram, ExportVersion } from "@/lib/db/exports";
 import { renderPng } from "@/lib/uml/render";
@@ -8,11 +9,11 @@ import { toPdf } from "./pdf";
 import { slug } from "./slug";
 
 export const DIAGRAM_FORMATS = ["png", "svg", "puml", "mmd", "drawio"] as const;
-export const VERSION_FORMATS = ["pdf", "md", "zip"] as const;
+export const VERSION_FORMATS = ["pdf", "md", "zip", "buildkit"] as const;
 export type DiagramFormat = (typeof DIAGRAM_FORMATS)[number];
 export type VersionFormat = (typeof VERSION_FORMATS)[number];
 
-export type ExportFile = { body: Uint8Array | string; contentType: string; filename: string };
+export type ExportFile = { milestones?: number; body: Uint8Array | string; contentType: string; filename: string };
 
 const TYPES: Record<DiagramFormat | VersionFormat, string> = {
   png: "image/png",
@@ -23,6 +24,7 @@ const TYPES: Record<DiagramFormat | VersionFormat, string> = {
   pdf: "application/pdf",
   md: "text/markdown; charset=utf-8",
   zip: "application/zip",
+  buildkit: "application/zip",
 };
 
 /** Which per-diagram formats exist for this diagram (Mermaid and draw.io only for types they can express). */
@@ -72,6 +74,17 @@ async function pngsOf(diagrams: ExportDiagram[]): Promise<Map<string, Uint8Array
 /** A whole design version: the PDF, the Markdown design document, or a ZIP with the document and every diagram file. */
 export async function versionFile(v: ExportVersion, format: VersionFormat): Promise<ExportFile> {
   const name = slug(v.spec.title);
+  if (format === "buildkit") {
+    const root = name + "-build-kit";
+    const entries = buildKit(v);
+    const files = Object.fromEntries(entries.map(f => [f.path, strToU8(f.content)]));
+    return {
+      body: zipSync({ [root]: files }, { level: 6, mtime: new Date(2000, 0, 1) }),
+      contentType: TYPES.buildkit,
+      filename: root + ".zip",
+      milestones: entries.filter(f => f.path.startsWith("milestones/")).length,
+    };
+  }
   const drawn = v.diagrams.filter((d) => d.plantuml && d.status !== "failed");
   const doc = { spec: v.spec, originalPrompt: v.originalPrompt, versionNo: v.versionNo, createdAt: v.createdAt, diagrams: drawn };
   if (format === "md") return { body: toMarkdown(doc), contentType: TYPES.md, filename: `${name}.md` };

@@ -1,3 +1,4 @@
+import { captureServer, visitor } from "@/lib/analytics/server";
 import { NextResponse } from "next/server";
 import { versionForShareToken } from "@/lib/db/exports";
 import { currentUserId } from "@/lib/session";
@@ -19,7 +20,8 @@ export async function canRead(req: Request, version: { id: string; ownerId: stri
 }
 
 /** 429 for a visitor over the image-export limit. */
-export function tooMany(retryAfterSec: number) {
+export function tooMany(retryAfterSec: number, req: Request) {
+  captureServer("limit_hit", visitor(req, "api"), { kind: "design", limit: "export_rate" });
   const res = fail(429, "rate_limited", "Too many image exports. Wait a minute and try again.");
   res.headers.set("Retry-After", String(retryAfterSec));
   return res;

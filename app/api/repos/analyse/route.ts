@@ -1,6 +1,7 @@
+import { readJson } from "@/lib/http/json";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { captureServer } from "@/lib/analytics/server";
+import { captureServer, visitor } from "@/lib/analytics/server";
 import { dbEnabled } from "@/lib/db/pool";
 import { startRepoAnalysis, startUncountedRepoRun } from "@/lib/db/rateLimit";
 import { guestCookieHeader, guestIdentity } from "@/lib/guest/cookie";
@@ -35,11 +36,13 @@ const fail = (status: number, code: string, message: string, extra: Record<strin
  * automatically.
  * Answers: { status: "ready" } (already analysed by the current engine, nothing counted), { status: "running", jobId }
  * (an analysis of the same commit is under way, nothing counted), or 202 { status: "queued", jobId } (counted, except
- * for admins: their runs are free and count towards no limit).
+ * for admins: their runs only count towards the budget).
  */
 export async function POST(req: Request) {
   if (!dbEnabled()) return fail(503, "not_configured", "Repository analysis needs a database on this server.");
-  const parsed = Body.safeParse(await req.json().catch(() => null));
+  const json = await readJson(req);
+  if (json.tooLarge) return fail(413, "body_too_large", "Request body exceeds 8 KB.");
+  const parsed = Body.safeParse(json.value);
   const names = parsed.success ? parseRepoName(parsed.data.owner, parsed.data.name) : null;
   if (!parsed.success || !names) return fail(400, "invalid_repository", "That isn't a GitHub repository name.");
 
@@ -66,9 +69,14 @@ export async function POST(req: Request) {
 
   // A fresh analysis costs model time: guests prove they're a person, then everyone's daily allowance is checked.
   const ip = clientIp(req);
-  const distinctId = userId ?? `guest:${guest!.id}`;
+  const distinctId = userId ?? visitor(req, "guest:" + guest!.id);
   if (admin) {
-    const eventId = await startUncountedRepoRun(userId, ip);
+    const budget = await startUncountedRepoRun(userId, ip);
+    if (!budget.ok) {
+      captureServer("limit_hit", distinctId, { kind: "repo", limit: budget.code });
+      return fail(429, budget.code, budget.message);
+    }
+    const { eventId } = budget;
     const payload: RepoJobPayload = { repoId: repo.id, sha: repo.latestSha, distinctId, force, engineVersion: ENGINE_VERSION };
     const job = await enqueue(REPO_JOB_KIND, payload, { dedupeKey: key, eventId, maxAttempts: 3 });
     if (job.existing) {
@@ -83,8 +91,9 @@ export async function POST(req: Request) {
   }
   const limit = await startRepoAnalysis({ userId, guestId: guest?.id ?? null }, ip);
   if (!limit.ok) {
+    captureServer("limit_hit", distinctId, { kind: "repo", limit: limit.code });
     return withCookie(
-      fail(429, limit.code, limit.message, { retryAfterSec: limit.retryAfterSec, signInHelps: !userId && limit.code !== "repo_global_daily" }, { "Retry-After": String(limit.retryAfterSec) }),
+      fail(429, limit.code, limit.message, { retryAfterSec: limit.retryAfterSec, signInHelps: !userId && limit.code !== "repo_global_daily" && limit.code !== "spend_daily" }, { "Retry-After": String(limit.retryAfterSec) }),
     );
   }
   const payload: RepoJobPayload = { repoId: repo.id, sha: repo.latestSha, distinctId, engineVersion: ENGINE_VERSION };

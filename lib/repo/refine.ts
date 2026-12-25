@@ -21,11 +21,16 @@ export type ExternalEvidence = { id: string; from: string; signal: Signal };
  * it's a server. If it sits in a module whose main file is only a re-export (index, __init__) or a utility, it becomes
  * that module's main file. If no module owns it and there is room, it gets its own module, named after its roles.
  */
-export function refineModules(u: Understanding, signals: Signal[], limit: number): { modules: Understanding["modules"]; added: string[] } {
+export function refineModules(u: Understanding, signals: Signal[], limit: number, preserve = false): { modules: Understanding["modules"]; added: string[] } {
   const modules = u.modules.map((m) => ({ ...m, paths: [...m.paths] }));
   const added: string[] = [];
   const taken = new Set([...modules, ...u.actors, ...u.externals].map((p) => p.id));
-  for (const [file, roles] of anchors(signals)) {
+  const files = new Map(anchors(signals));
+  if (preserve) for (const signal of signals) {
+    if (!files.has(signal.file) && !isDocumentationSource(signal.file)) files.set(signal.file, [signal.role]);
+  }
+  const protectedFiles = new Set(signals.map((s) => s.file));
+  for (const [file, roles] of files) {
     const entry = roles.some((r) => r === "Protocol server" || r === "HTTP API" || r === "HTTP server" || r === "Command line");
     const mine = modules.find((m) => m.main === file);
     if (mine) {
@@ -34,7 +39,11 @@ export function refineModules(u: Understanding, signals: Signal[], limit: number
     }
     const ownerId = prefixAssigner(modules)(file);
     const owner = modules.find((m) => m.id === ownerId);
-    if (owner) {
+    if (preserve && isUtilityModule([file])) continue;
+    // Keep a signal-bearing main intact. An exact claim wins over directory ownership in assignModules.
+    const replaceable = owner?.main && !protectedFiles.has(owner.main) &&
+      (isUtilityModule([owner.main]) || /^(?:index|__init__|mod)\./.test(owner.main.split("/").pop()!));
+    if (owner && (!preserve || !owner.main || replaceable)) {
       const mainName = owner.main?.split("/").pop() ?? "";
       if (!owner.main || isUtilityModule([owner.main]) || /^(?:index|__init__|mod)\./.test(mainName)) owner.main = file;
       continue;
@@ -53,7 +62,7 @@ export function refineModules(u: Understanding, signals: Signal[], limit: number
     let id = `role-${modules.length + 1}`;
     while (taken.has(id)) id += "-x";
     taken.add(id);
-    const first = signals.find((s) => s.file === file && !s.remote)!;
+    const first = signals.find((s) => s.file === file && (preserve || !s.remote))!;
     modules.push({ id, label, layer: entry ? "entry" : "core", main: file, paths: [file], fileCount: 1, description: `${label}: found at ${first.call} in ${file}.` });
     added.push(label);
   }
@@ -127,20 +136,20 @@ const TEST_SUPPORT = /^(?:test runner|test client|testing adapter|test user|test
  * support, maintenance tools and generic helpers leave it (unless they are what the project is about), and so does
  * anything left without a drawn arrow. Nothing is removed if that would leave no actor or fewer than 3 code boxes.
  */
-export function pruneOverview(graph: RepoGraph, profile: Profile | null): { graph: RepoGraph; removed: { label: string; reason: string }[] } {
+export function pruneOverview(graph: RepoGraph, profile: Profile | null, signals?: Signal[]): { graph: RepoGraph; removed: { label: string; reason: string }[] } {
   if (!profile || !["library", "framework"].includes(profile.kind)) return { graph, removed: [] };
   const why = new Map<string, string>();
   const aboutMaintenance = MAINTENANCE.test(profile.operation);
   const aboutTesting = /\b(?:test|tests|testing|automation)\b/i.test(profile.operation);
   for (const p of graph.parts) {
-    if (p.kind === "external") continue;
+    if (p.kind === "external" || (p.main && signals?.some((s) => s.file === p.main))) continue;
     if (p.paths.length && p.paths.every(isDocumentationSource)) why.set(p.id, "Documentation examples");
     else if (!aboutTesting && TEST_SUPPORT.test(p.label)) why.set(p.id, "Testing support");
     else if (!aboutMaintenance && (MAINTENANCE.test(p.label) || (p.kind === "actor" && MAINTENANCE.test(p.description)))) why.set(p.id, "Maintenance or diagnostics");
     else if (p.kind === "code" && GENERIC_HELPER.test(p.label) && !/\b(?:utilities|helpers)\b/i.test(profile.operation)) why.set(p.id, "General support files");
   }
   const visible = new Set(graph.edges.filter((e) => !e.secondary && !why.has(e.from) && !why.has(e.to)).flatMap((e) => [e.from, e.to]));
-  for (const p of graph.parts) if (!why.has(p.id) && !visible.has(p.id)) why.set(p.id, "No visible connection");
+  for (const p of graph.parts) if (!(signals && p.kind === "code") && !why.has(p.id) && !visible.has(p.id)) why.set(p.id, "No visible connection");
   const parts = graph.parts.filter((p) => !why.has(p.id));
   if (!why.size || !parts.some((p) => p.kind === "actor") || parts.filter((p) => p.kind === "code").length < 3) return { graph, removed: [] };
   return {

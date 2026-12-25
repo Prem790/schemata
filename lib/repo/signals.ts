@@ -11,7 +11,7 @@ export type Signal = { file: string; line: number; role: string; call: string; r
 
 /** Documentation and tutorial sources: code, but never part of the running project. */
 export const isDocumentationSource = (p: string) =>
-  /(?:^|\/)(?:docs?[_-]src|tutorials?|_?examples?(?:[_-]src)?|mocks?|mock[_-][\w-]+|fakes?)(?:\/|$)/i.test(p);
+  /(?:^|\/)(?:doctests?|docs?[_-]src|tutorials?|_?examples?(?:[_-]src)?|mocks?|mock[_-][\w-]+|fakes?)(?:\/|$)/i.test(p);
 
 const ROLES: [string, RegExp][] = [
   ["ASGI", /\basync\s+def\s+__call__\s*\(\s*self,\s*scope\b|\bawait\s+super\(\)\.__call__\(\s*scope,\s*receive,\s*send/],
@@ -31,6 +31,10 @@ const ROLES: [string, RegExp][] = [
   ],
   ["Command line", /\bargparse\.ArgumentParser\s*\(|^@(?:click|app)\.(?:command|group)\b|\btyper\.Typer\s*\(|\bprogram\.command\s*\(|\byargs\s*\(|&cobra\.Command\s*\{/],
   ["Authentication", /\bclass\s+\w*(?:Auth|Authenticator|Authentication)\b/],
+  ["Session management", /\bclass\s+\w*Session(?:Interface|Mixin|Store)?\b|\bdef\s+(?:open_session|save_session)\s*\(/],
+  ["Delegation", /\bdelegat(?:e|es)\s*\(\s*(?:proto|this|exports)\b/],
+  ["Application factory", /\b(?:function|def)\s+(?:createApplication|create_app|createServer)\s*\(/],
+  ["Public interface", /^(?:module\.exports\s*=\s*require\(|__all__\s*=|from\s+\.\w+\s+import\s+)/],
   ["Cookie handling", /\bclass\s+\w*CookieJar\b|\bdef\s+(?:extract|merge)_cookies/],
   ["Dependency resolution", /\b(?:async\s+)?def\s+(?:solve_dependencies|get_dependant)\b/],
   ["Schema generation", /\bdef\s+(?:get_openapi|generate_schema)\b/],
@@ -70,6 +74,8 @@ export function collectSignals(src: Pick<RepoSource, "files">, paths: Iterable<s
     if (isDocumentationSource(file)) continue;
     const text = src.files.get(file)?.text;
     if (!text) continue;
+    const facade = /(?:^|\/)index\./.test(file) ||
+      (/(?:^|\/)__init__\.py$/.test(file) && !src.files.has(file.split("/").slice(0,-2).concat("__init__.py").join("/")));
     const found = new Set<string>();
     let quote = "";
     const lines = text.split(/\r?\n/);
@@ -83,9 +89,10 @@ export function collectSignals(src: Pick<RepoSource, "files">, paths: Iterable<s
         if (!s.slice(3).includes(s.slice(0, 3))) quote = s.slice(0, 3);
         continue;
       }
-      if (!s || /^(?:#(?!\[)|\/\/|\/\*|\*|['"`]|import |from |package )/.test(s)) continue;
+      if (!s || (!facade && s.startsWith("from ")) || /^(?:#(?!\[)|\/\/|\/\*|\*|['"`]|import |package )/.test(s)) continue;
       for (const [list, remote] of [[ROLES, false], [REMOTE, true]] as const) {
         for (const [role, re] of list) {
+          if (role === "Public interface" ? !facade : s.startsWith("from ")) continue;
           if (found.has(role)) continue;
           const hit = s.match(re);
           if (!hit) continue;

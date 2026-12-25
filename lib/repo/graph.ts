@@ -36,6 +36,8 @@ export type RepoPart = {
   fileCount?: number;
   /** For actors (engine v3+): a person, a program or a service, for its icon. */
   boundary?: "environment" | "dependency" | "remote";
+  /** No proven path from an actor. */
+  secondary?: boolean;
   actorKind?: "person" | "program" | "service";
 };
 export type RepoEdge = {

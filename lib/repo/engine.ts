@@ -12,7 +12,8 @@
  *    modules; one module per file; outside services backed by call sites; library overviews without docs and tooling.
  * 6: versioned workers, runtime boundaries and directed primary flows.
  * 7: protected dispatch edges, compatible runtime groups and application-aware host selection.
+ * 8: signal-backed modules, directed path recovery and density-aware layout.
  */
-export const ENGINE_VERSION = 7;
+export const ENGINE_VERSION = 8;
 // Filtering at claim time protects new jobs even from binaries predating the payload guard.
 export const REPO_JOB_KIND = `repo_analysis_v${ENGINE_VERSION}`;

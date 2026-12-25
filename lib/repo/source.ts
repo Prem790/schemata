@@ -24,7 +24,7 @@ const byDepth = (a: TreeEntry, b: TreeEntry) => a.path.split("/").length - b.pat
  * Reads a public repository at one commit: the whole repository as one tarball when it is under 50 MB compressed,
  * otherwise (with a note) the file tree and up to 40 key files, as the first version did.
  */
-export async function readSource(repo: { owner: string; name: string; sha: string }, progress: (text: string) => Promise<void>): Promise<RepoSource> {
+export async function readSource(repo: { owner: string; name: string; sha: string; skipOversized?: boolean }, progress: (text: string) => Promise<void>): Promise<RepoSource> {
   await progress("Downloading the code…");
   try {
     const tar = await fetchTarball(repo.owner, repo.name, repo.sha, { keep: (p) => !isSkipped(p) });
@@ -51,7 +51,7 @@ export async function readSource(repo: { owner: string; name: string; sha: strin
       },
     };
   } catch (err) {
-    if (!(err instanceof TarballTooBigError)) throw err;
+    if (repo.skipOversized || !(err instanceof TarballTooBigError)) throw err;
   }
 
   // Too big to download: the tree and key files with bounded concurrency.

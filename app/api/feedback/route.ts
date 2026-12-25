@@ -1,3 +1,4 @@
+import { readJson } from "@/lib/http/json";
 import { NextResponse } from "next/server";
 import { dbEnabled } from "@/lib/db/pool";
 import * as store from "@/lib/db/store";
@@ -16,7 +17,9 @@ export async function POST(req: Request) {
   if (!dbEnabled()) return fail(400, "history_disabled", "Saving is off on this server.");
   const userId = await currentUserId(req);
   if (!userId) return fail(401, "not_signed_in", "Sign in to give feedback.");
-  const parsed = FeedbackRequest.safeParse(await req.json().catch(() => null));
+  const json = await readJson(req);
+  if (json.tooLarge) return fail(413, "body_too_large", "Request body exceeds 8 KB.");
+  const parsed = FeedbackRequest.safeParse(json.value);
   if (!parsed.success) return fail(400, "invalid_request", parsed.error.issues[0]?.message ?? "Invalid request.");
   const { diagram_id, rating, tags, comment } = parsed.data;
   try {

@@ -1,6 +1,7 @@
 "use client";
 
 import { PanelLeft } from "lucide-react";
+import { SiteFeedback } from "./SiteFeedback";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { identify } from "@/lib/analytics/client";
@@ -11,13 +12,13 @@ import type { SessionUser } from "@/lib/session";
 import { useChat } from "@/lib/useGenerationStream";
 import type { DiagramType } from "@/lib/uml/types";
 import { BrandLoader } from "./BrandLoader";
-import { AssistantMessage } from "./AssistantMessage";
+import dynamic from "next/dynamic";
+const AssistantMessage = dynamic(() => import("./AssistantMessage").then(m => m.AssistantMessage));
 import { Composer } from "./Composer";
 import { EmptyState } from "./EmptyState";
 import { Sidebar } from "./Sidebar";
-import { SignInDialog } from "./SignInDialog";
-import { Button } from "./ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "./ui/dialog";
+const SignInDialog = dynamic(() => import("./SignInDialog").then(m => m.SignInDialog));
+const DeleteChatDialog = dynamic(() => import("./DeleteChatDialog").then((m) => m.DeleteChatDialog));
 import { useTurnstile } from "./Turnstile";
 import { UserMessage } from "./UserMessage";
 
@@ -98,8 +99,7 @@ function saveGuestChatsToAccount(): Promise<string | null> {
 
 type GuestInfo = { remaining: number; limit: number; maxDiagrams: number; siteKey: string | null };
 
-export function ChatApp() {
-  const [session, setSession] = useState<{ user: SessionUser | null; historyEnabled: boolean } | null>(null);
+export function ChatApp({session}:{session:{ user: SessionUser | null; historyEnabled:boolean }}) {
   const [conversations, setConversations] = useState<ConversationSummary[] | null>(null);
   const [notFound, setNotFound] = useState(false);
   // Guest mode: a visitor without an account on a server with accounts. Their chat stays in this tab.
@@ -155,10 +155,6 @@ export function ChatApp() {
 
   // Who is signed in; then their chats, and the chat named in the URL (if any).
   useEffect(() => {
-    fetch("/api/session")
-      .then((r) => r.json())
-      .then((s) => setSession({ user: s.user ?? null, historyEnabled: !!s.historyEnabled }))
-      .catch(() => setSession({ user: null, historyEnabled: false }));
     fetch("/api/health")
       .then((r) => r.json())
       .then(setHealth)
@@ -371,8 +367,6 @@ export function ChatApp() {
   const latestSpecTitle = [...turns].reverse().find((t) => t.stream.spec)?.stream.spec?.title;
   const title = latestSpecTitle ?? activeTitle ?? (turns.length ? "New design" : "New chat");
 
-  // Until we know who this is (signed in or a guest), and while guest chats are being saved, show the loader.
-  if (!session) return <BrandLoader label="Opening Schemata…" />;
   if (busy) return <BrandLoader label={busy} />;
 
   return (
@@ -400,6 +394,7 @@ export function ChatApp() {
             <PanelLeft size={18} />
           </button>
           <h1 className="truncate text-sm font-medium">{title}</h1>
+          <SiteFeedback />
         </header>
 
         {guest && (
@@ -450,33 +445,19 @@ export function ChatApp() {
         />
       </div>
 
-      <Dialog open={toDelete !== null} onOpenChange={(o) => !o && setToDelete(null)}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Delete this chat?</DialogTitle>
-            <DialogDescription>
-              “{toDelete?.title}” and its diagrams will be deleted{guest ? "" : ", and any share links to it will stop working"}. This can't be undone.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="ghost" onClick={() => setToDelete(null)}>
-              Cancel
-            </Button>
-            <Button
-              variant="destructive"
-              autoFocus
-              onClick={() => {
-                if (toDelete) remove(toDelete.id);
-                setToDelete(null);
-              }}
-            >
-              Delete
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {toDelete && (
+        <DeleteChatDialog
+          title={toDelete.title}
+          guest={guest}
+          onCancel={() => setToDelete(null)}
+          onConfirm={() => {
+            remove(toDelete.id);
+            setToDelete(null);
+          }}
+        />
+      )}
 
-      <SignInDialog
+      {signIn && <SignInDialog
         reason={signIn}
         onClose={() => {
           // Closed without signing in: put the waiting message back in the box instead of losing it.
@@ -487,7 +468,7 @@ export function ChatApp() {
           }
           setSignIn(null);
         }}
-      />
+      />}
     </div>
   );
 }

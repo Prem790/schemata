@@ -6,6 +6,10 @@ const nextConfig: NextConfig = {
   distDir: process.env.NODE_ENV === "development" ? ".next-dev" : ".next",
   // Standalone output keeps the Docker image small.
   output: "standalone",
+  async redirects() {
+    // Preserve old /?c=... conversation links without making the landing page dynamic.
+    return [{source:"/",has:[{type:"query",key:"c",value:"(?<conversation>.+)"}],destination:"/chat?c=:conversation",permanent:false}];
+  },
   // Browser-side keys, read at build time: the Sentry DSN and the PostHog project key are public by design.
   // Empty means that feature is off in the browser.
   env: {

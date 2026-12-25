@@ -24,7 +24,7 @@ export const hexColours = (theme: Theme = "light"): PaperColours => ({ sheet: (k
 export function diagramSvgBody(
   s: DiagramShapes,
   c: PaperColours,
-  opts: { idPrefix?: string; allArrows?: boolean; schematic?: boolean } = {},
+  opts: { interactive?: boolean; idPrefix?: string; allArrows?: boolean; schematic?: boolean } = {},
 ): string {
   const id = opts.idPrefix ?? "rp";
   const out: string[] = [
@@ -82,6 +82,9 @@ export function diagramSvgBody(
       out.push(`<path d="${FILE_GLYPH}" transform="translate(${round(bx + BOX.badgePad - 1)} ${round(by + 3)}) scale(0.333)" fill="none" stroke="${ink}" stroke-width="2.4" stroke-linejoin="round"/>`);
       out.push(`<text x="${round(bx + BOX.badgePad + BOX.badgeGlyph)}" y="${round(by + 10)}" font-size="${BOX.badgeFont}" font-weight="500" fill="${ink}">${esc(badge.text)}</text></g>`);
     }
+  }
+  if (opts.interactive) for (const n of s.nodes) {
+    out.push(`<rect data-repo-part="${esc(n.id)}" x="${n.x}" y="${n.y}" width="${n.width}" height="${n.height}" fill="transparent" cursor="pointer"/>`);
   }
   return out.join("\n");
 }

@@ -10,7 +10,7 @@ import type { DiagramType } from "@/lib/uml/types";
 import { track } from "@/lib/analytics/client";
 import { download } from "./shared";
 
-type Item = { label: string; hint: string; href?: string; onSelect?: () => void };
+type Item = { description?: string; label: string; hint: string; href?: string; onSelect?: () => void };
 
 /** A small dropdown of download choices. */
 function Menu({ items, label, title, compact = false }: { items: Item[]; label: string; title: string; compact?: boolean }) {
@@ -24,7 +24,7 @@ function Menu({ items, label, title, compact = false }: { items: Item[]; label: 
     const r = ref.current?.getBoundingClientRect();
     if (open || !r) return setAt(null);
     const vertical = r.bottom + 48 * items.length + 16 > window.innerHeight ? { bottom: window.innerHeight - r.top + 4 } : { top: r.bottom + 4 };
-    const horizontal = compact ? { right: window.innerWidth - r.right } : { left: r.left };
+    const horizontal = compact ? { right: window.innerWidth - r.right } : { left: Math.max(8, Math.min(r.left, window.innerWidth - 340)) };
     setAt({ ...vertical, ...horizontal });
   };
   const setOpen = (v: boolean) => !v && setAt(null);
@@ -61,7 +61,7 @@ function Menu({ items, label, title, compact = false }: { items: Item[]; label: 
         </button>
       )}
       {at && (
-        <div role="menu" style={at} className="fixed z-40 min-w-56 rounded-lg border border-zinc-200 bg-white p-1 shadow-lg dark:border-zinc-700 dark:bg-zinc-900">
+        <div role="menu" style={at} className="fixed z-40 min-w-56 max-w-[calc(100vw-1rem)] rounded-lg border border-zinc-200 bg-white p-1 shadow-lg dark:border-zinc-700 dark:bg-zinc-900">
           {items.map((it) =>
             it.href ? (
               <a
@@ -70,12 +70,13 @@ function Menu({ items, label, title, compact = false }: { items: Item[]; label: 
                 href={it.href}
                 className={row}
                 onClick={() => {
-                  track("export_downloaded", { format: it.hint });
+                  track("export_downloaded", { format: it.hint, surface: "design" });
+                  if (it.hint === ".md") track("markdown_exported");
                   setOpen(false);
                 }}
               >
-                <span>{it.label}</span>
-                <span className="text-xs text-zinc-400">{it.hint}</span>
+                <span>{it.label}{it.description && <span className="block text-xs text-muted-foreground">{it.description}</span>}</span>
+                <span className="text-xs text-zinc-500 dark:text-zinc-400">{it.hint}</span>
               </a>
             ) : (
               <button
@@ -84,12 +85,13 @@ function Menu({ items, label, title, compact = false }: { items: Item[]; label: 
                 className={row}
                 onClick={() => {
                   it.onSelect?.();
-                  track("export_downloaded", { format: it.hint });
+                  track("export_downloaded", { format: it.hint, surface: "design" });
+                  if (it.hint === ".md") track("markdown_exported");
                   setOpen(false);
                 }}
               >
                 <span>{it.label}</span>
-                <span className="text-xs text-zinc-400">{it.hint}</span>
+                <span className="text-xs text-zinc-500 dark:text-zinc-400">{it.hint}</span>
               </button>
             ),
           )}
@@ -141,6 +143,7 @@ export function VersionActions({ versionId }: { versionId: string }) {
         items={[
           { label: "PDF", hint: "summary + all diagrams", href: `${base}pdf` },
           { label: "Markdown design doc", hint: ".md", href: `${base}md` },
+          { label: "Export for coding agent", description: "Design, diagrams and step-by-step prompts", hint: ".zip", href: `${base}buildkit` },
           { label: "All files", hint: ".zip", href: `${base}zip` },
         ]}
       />

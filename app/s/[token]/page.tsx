@@ -77,6 +77,7 @@ export default async function SharedDesignPage({ params }: Props) {
           <a className={pill} href={`/api/versions/${v.id}/export?format=pdf&${q}`}>PDF</a>
           <a className={pill} href={`/api/versions/${v.id}/export?format=md&${q}`}>Markdown</a>
           <a className={pill} href={`/api/versions/${v.id}/export?format=zip&${q}`}>All files (ZIP)</a>
+          <a className={pill} href={`/api/versions/${v.id}/export?format=buildkit&${q}`} title="Download implementation prompts, design notes and diagrams">Export for coding agent</a>
         </div>
 
         <section className="mt-8 grid gap-6 rounded-xl border border-zinc-200 p-5 text-sm leading-6 md:grid-cols-2 dark:border-zinc-800">

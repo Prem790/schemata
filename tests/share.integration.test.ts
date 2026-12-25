@@ -53,7 +53,7 @@ describe.skipIf(!url)("exports and share links (integration)", () => {
     await admin.end();
     const reset = new Pool({ connectionString: shareUrl.toString() });
     await reset.query(
-      "DROP TABLE IF EXISTS repo_answers, jobs, repo_analyses, repos, llm_calls, share_links, auth_verifications, auth_accounts, auth_sessions, generation_events, feedback, diagrams, versions, conversations, users, schema_migrations CASCADE",
+      "DROP TABLE IF EXISTS site_feedback, repo_feedback, spend_alerts, repo_answers, jobs, repo_analyses, repos, llm_calls, share_links, auth_verifications, auth_accounts, auth_sessions, generation_events, feedback, diagrams, versions, conversations, users, schema_migrations CASCADE",
     );
     await reset.end();
     process.env.DATABASE_URL = shareUrl.toString();
@@ -114,7 +114,7 @@ describe.skipIf(!url)("exports and share links (integration)", () => {
     expect(svg.headers.get("content-disposition")).toMatch(/^inline/);
     expect(svg.headers.get("content-security-policy")).toContain("sandbox");
     expect((await get(diagramRoute, comp1, "format=exe")).status).toBe(400);
-    for (const format of ["pdf", "md", "zip"]) expect((await get(versionRoute, v1, `format=${format}`)).status, format).toBe(200);
+    for (const format of ["pdf", "md", "zip", "buildkit"]) expect((await get(versionRoute, v1, `format=${format}`)).status, format).toBe(200);
     expect(await (await get(versionRoute, v1, "format=md")).text()).toContain("> Build a cab-booking platform.");
   });
 
@@ -137,6 +137,8 @@ describe.skipIf(!url)("exports and share links (integration)", () => {
     as(null);
     expect(await shares.versionForShareToken(token)).toBe(v1);
     expect((await get(diagramRoute, comp1, `format=svg&share=${token}`)).status).toBe(200);
+    expect((await get(versionRoute, v1, `format=buildkit&share=${token}`)).status).toBe(200);
+    expect((await get(versionRoute, v2, `format=buildkit&share=${token}`)).status).toBe(404);
     expect((await get(versionRoute, v1, `format=pdf&share=${token}`)).status).toBe(200);
     // The same link doesn't open the other version of the chat.
     expect((await get(diagramRoute, comp2, `format=svg&share=${token}`)).status).toBe(404);
@@ -184,6 +186,7 @@ describe.skipIf(!url)("exports and share links (integration)", () => {
     expect(Number(over.headers.get("retry-after"))).toBeGreaterThan(0);
     // PDF and ZIP count against the same allowance; SVG, PlantUML, Mermaid, draw.io and Markdown don't.
     expect((await get(versionRoute, v1, "format=pdf", ip)).status).toBe(429);
+    expect((await get(versionRoute, v1, "format=buildkit", ip)).status).toBe(200);
     for (const f of ["svg", "puml", "mmd", "drawio"]) expect((await get(diagramRoute, comp1, `format=${f}`, ip)).status, f).toBe(200);
     expect((await get(versionRoute, v1, "format=md", ip)).status).toBe(200);
     // Another visitor is unaffected.

@@ -23,7 +23,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
   // PNG is rendered by the PlantUML server: limited per visitor. The other formats are stored text.
   if (format === "png") {
     const limit = takeRender(clientIp(req));
-    if (!limit.ok) return tooMany(limit.retryAfterSec);
+    if (!limit.ok) return tooMany(limit.retryAfterSec, req);
   }
   try {
     const diagram = await getExportDiagram(id);

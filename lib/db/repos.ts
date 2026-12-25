@@ -25,6 +25,7 @@ export async function verifyAnalysisStorage() {
 export type ReadStats = {
   timings?: Record<string, number>;
   repairs?: number;
+  unreachableParts?: number;
   unreachable?: string[];
   primarySteps?: number;
   worker?: string;
@@ -47,6 +48,8 @@ export type ReadStats = {
   /** Engine v5: code signals found, and outside services backed by a call site. */
   signals?: number;
   provenExternals?: number;
+  /** Seeding: analyses made for this commit and engine (the best one is kept). */
+  seedRuns?: number;
 };
 
 export type RepoAnalysis = {
@@ -111,22 +114,31 @@ export async function touchRepo(id: string): Promise<void> {
   await (await db()).query("UPDATE repos SET last_checked_at = now() WHERE id = $1", [id]);
 }
 
-export type GalleryItem = { owner: string; name: string; stars: number; summary: string; analysedAt: Date };
+export type GalleryItem = { owner: string; name: string; stars: number; summary: string; analysedAt: Date; language: string | null };
 
-/**
- * Analysed repositories with at least `minStars` stars (the indexable ones), most recently analysed first: for the
- * /repos gallery and the sitemap.
- */
-export async function listGallery(limit: number, offset = 0, minStars = 10): Promise<GalleryItem[]> {
+// Keep gallery cards and filters on the same saved analysis as the public page.
+const galleryRows = `
+  FROM repos r
+  JOIN LATERAL (
+    SELECT graph->>'summary' AS summary, created_at, facts->'languages'->0->>'name' AS language
+    FROM repo_analyses WHERE repo_id = r.id AND ($1 OR NOT is_mock)
+    ORDER BY is_mock, (sha = coalesce(r.latest_sha,'')) DESC, engine_version DESC, created_at DESC LIMIT 1
+  ) a ON true
+  WHERE r.stars >= $2`;
+
+export async function galleryLanguages(minStars = 10): Promise<string[]> {
+  const {rows} = await (await db()).query<{language: string}>(
+    `SELECT DISTINCT a.language ${galleryRows} AND a.language IS NOT NULL ORDER BY a.language`, [showMock(), minStars]);
+  return rows.map(r => r.language);
+}
+
+export async function listGallery(limit: number, offset = 0, minStars = 10, language?: string): Promise<GalleryItem[]> {
   const { rows } = await (await db()).query<GalleryItem>(
-    `SELECT r.owner, r.name, r.stars, a.graph->>'summary' AS summary, a.created_at AS "analysedAt"
-       FROM repos r
-       JOIN LATERAL (SELECT graph, created_at FROM repo_analyses WHERE repo_id = r.id AND ($4 OR NOT is_mock)
-                      ORDER BY is_mock, created_at DESC LIMIT 1) a ON true
-      WHERE r.stars >= $3
-      ORDER BY a.created_at DESC
-      LIMIT $1 OFFSET $2`,
-    [limit, offset, minStars, showMock()],
+    `SELECT r.owner, r.name, r.stars, a.summary, a.language, a.created_at AS "analysedAt"
+       ${galleryRows} AND ($3::text IS NULL OR a.language = $3)
+      ORDER BY r.stars DESC, a.created_at DESC, r.owner, r.name
+      LIMIT $4 OFFSET $5`,
+    [showMock(), minStars, language || null, limit, offset],
   );
   return rows;
 }

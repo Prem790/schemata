@@ -2,9 +2,35 @@
 # Caddy gets and renews the HTTPS certificates from Let's Encrypt by itself.
 schemata.co.in {
 	encode gzip
+	# Next.js owns the component stream and keeps it private. Only successful
+	# anonymous HTML documents with an up-to-date analysis can be shared.
+	@anonymousMap {
+		method GET
+		header Accept *text/html*
+		not header Cookie *
+		not header Authorization *
+		not header RSC *
+		not header Next-Action *
+		not header Next-Router-Prefetch *
+		not header Next-Router-State-Tree *
+	}
 	# Long streaming responses (SSE): send events as they come, never buffer.
 	reverse_proxy app:3000 {
 		flush_interval -1
+		@completed {
+			status 200
+			header X-Schemata-Public-Map 1
+			header Content-Type text/html*
+			header !Set-Cookie
+		}
+		handle_response @completed {
+			header @anonymousMap {
+				defer
+				Cache-Control "public, max-age=0, s-maxage=60, stale-while-revalidate=120"
+				+Vary "Cookie, Authorization, Accept, RSC, Next-Action, Next-Router-Prefetch, Next-Router-State-Tree"
+			}
+			copy_response
+		}
 		# The visitor's IP as Caddy saw it (replaces any X-Real-IP the client sent). The app's rate limits read it.
 		header_up X-Real-IP {remote_host}
 	}

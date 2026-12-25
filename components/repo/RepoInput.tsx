@@ -1,7 +1,8 @@
 "use client";
+import { track } from "@/lib/analytics/client";
 
 import { ArrowRight, Github } from "lucide-react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 import { parseRepoInput, repoPagePath } from "@/lib/repo/names";
 import { cn } from "@/lib/utils";
@@ -18,12 +19,15 @@ export function takeGenerate(path: string) {
 /** The landing page opens a preview. The populated workspace switcher requests generation. */
 export function RepoInput({ className, compact = false, initial }: { className?: string; compact?: boolean; initial?: string }) {
   const router = useRouter();
+  const pathname = usePathname();
   const [value, setValue] = useState(initial ?? "");
   const [error, setError] = useState(false);
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     const r = parseRepoInput(value);
     if (!r) return setError(true);
+    if (pathname === "/") track("landing_cta_clicked", { cta: "map_repo" });
+    track("repo_submitted", { source: pathname === "/repos" ? "gallery" : pathname === "/" ? "home" : "repo_page" });
     const path = repoPagePath(r.owner, r.name);
     if (initial) {
       request = { path: path.toLowerCase(), until: Date.now() + 30_000 };

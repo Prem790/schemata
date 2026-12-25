@@ -1,5 +1,9 @@
-import { SiteFooter, SideAccess } from "@/components/landing/SiteNav";
-import { RepoGuide } from "./RepoGuide";
+import "./repo.css";
+import { captureServer } from "@/lib/analytics/server";
+import { RepoVisit } from "./RepoVisit";
+import { RepoFeedback } from "./RepoFeedback";
+import { SiteFeedback, SiteFooter, SideAccess } from "@/components/landing/SiteNav";
+import { DeferredGuide } from "./DeferredGuide";
 import { ExternalLink, FileText, Folder, Star } from "lucide-react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -33,8 +37,17 @@ export async function RepoScreen({ check, requested, user }: { check: RepoCheck;
   if (here !== canonical) redirect(canonical);
 
   const state = await repoState(repo);
+  const engine = state.analysis?.engineVersion;
+  const account = user?.id;
+  // Confirm the cached page mounted, avoiding speculative Next link prefetches.
+  async function recordHit(anonymous: string) {
+    "use server";
+    if (engine == null || typeof anonymous !== "string" || !/^guest:[a-f0-9-]{36}$/i.test(anonymous)) return;
+    captureServer("repo_cached_hit", account ?? anonymous, {engine});
+  }
   return (
     <RepoShell user={user} back={canonical}>
+      <RepoVisit path={canonical} recordHit={engine != null && process.env.POSTHOG_KEY ? recordHit : undefined} />
       {!state.analysis?.layout && <RepoHeader repo={repo} />}
       <Body repo={repo} state={state} user={user} admin={isAdminEmail(user?.email)} path={canonical} />
     </RepoShell>
@@ -51,6 +64,7 @@ export function RepoShell({ user, back, children }: { user: SessionUser | null; 
         </Link>
         <RepoInput key={back} compact initial={back === "/" || back === "/repos" ? undefined : back.replace(/^\/(?:r\/)?/, "")} className="order-last w-full sm:order-none sm:w-auto sm:max-w-xl sm:flex-1" />
         <nav className="flex items-center gap-2" aria-label="Account">
+          <SiteFeedback />
           <Button asChild variant="ghost" size="sm" className="hidden sm:inline-flex">
             <Link href="/repos">Repositories</Link>
           </Button>
@@ -151,7 +165,8 @@ function Body({ repo, state, user, admin, path }: { repo: RepoRow; state: RepoSt
         !admin && state.job && <div>{actions("refresh")}</div>
       )}
 
-      <RepoGuide key={a.id} owner={repo.owner} name={repo.name} sha={a.sha} signed={!!user} graph={g} facts={a.facts} notes={a.insights} />
+      <RepoFeedback key={"rating-" + a.id} analysisId={a.id} />
+      <DeferredGuide key={a.id} owner={repo.owner} name={repo.name} sha={a.sha} signed={!!user} siteKey={user ? null : config.turnstileSiteKey ?? null} allowance={user ? config.askLimits.user : config.askLimits.guest} graph={g} facts={a.facts} notes={a.insights} />
       {a.notes.length > 0 && <section className="space-y-3">
         {a.notes.map((n) => (
           <p key={n} className="text-sm text-muted-foreground">
@@ -201,7 +216,7 @@ function Body({ repo, state, user, admin, path }: { repo: RepoRow; state: RepoSt
                         return (
                           <li key={path}>
                             <a
-                              className="inline-flex items-center gap-1.5 font-mono text-muted-foreground hover:text-foreground"
+                              className="inline-flex min-h-6 items-center gap-1.5 font-mono text-muted-foreground hover:text-foreground"
                               href={githubUrl(repo.owner, repo.name, a.sha, path.replace(/\/$/, ""), isDir)}
                               target="_blank"
                               rel="noopener noreferrer nofollow"

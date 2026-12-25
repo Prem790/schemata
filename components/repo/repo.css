@@ -1,0 +1,101 @@
+.repo-top {
+  background: var(--background);
+  border-bottom: 1px solid var(--border);
+  position: relative;
+  z-index: 15;
+}
+section[aria-label="Repository guide"] {
+  background: var(--card);
+  box-shadow: 0 6px 24px #0d302305;
+  overflow-wrap: anywhere;
+}
+.guide-nav {
+  gap: 4px;
+}
+.guide-nav button {
+  transition:
+    background 0.2s,
+    color 0.2s;
+}
+@media (min-width: 1050px) {
+  section[aria-label="Repository guide"] {
+    position: relative;
+    padding-left: 214px;
+    min-height: 304px;
+  }
+  .guide-nav {
+    display: flex;
+    position: absolute;
+    left: 20px;
+    top: 24px;
+    width: 165px;
+    flex-direction: column;
+    border: 0;
+  }
+  .guide-nav button {
+    text-align: left;
+    padding: 12px 16px;
+  }
+}
+.repo-top + main > section:first-child {
+  padding-top: 12px;
+}
+
+@media (max-width: 900px) {
+  .repo-top {
+    gap: 7px;
+    padding-inline: 10px;
+  }
+  .repo-top nav {
+    gap: 2px;
+  }
+  .repo-top nav a {
+    padding-inline: 8px;
+  }
+}
+@media (max-width: 550px) {
+  .guide-nav {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+    gap: 0;
+  }
+  .guide-nav button {
+    padding: 8px 2px;
+    font-size: 12px;
+  }
+}
+@media (max-width: 410px) {
+  .repo-top a[aria-label="Schemata home"] span {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .guide-nav button {
+    transition: none !important;
+  }
+}
+/* Repository diagram: the arrows of a hovered or selected box flow in their direction. */
+@media (prefers-reduced-motion: no-preference) {
+  .repo-edge-on {
+    animation: repo-edge-flow 0.9s linear infinite;
+  }
+}
+@keyframes repo-edge-flow {
+  to {
+    stroke-dashoffset: -20;
+  }
+}
+
+/* Keep card hit targets independent of highlight state and the SVG stroke width. */
+.repo-flow .react-flow__edge,
+.repo-flow .react-flow__edge *,
+.repo-flow .react-flow__node-band,
+.repo-flow .react-flow__node-title,
+.repo-flow .react-flow__node-box * {
+  pointer-events: none !important;
+}
+.repo-flow .react-flow__node-box {
+  pointer-events: auto !important;
+  cursor: pointer;
+}

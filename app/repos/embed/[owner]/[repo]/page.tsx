@@ -1,3 +1,6 @@
+import { createHash, randomUUID } from "node:crypto";
+import { captureServer } from "@/lib/analytics/server";
+import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { RepoDiagram } from "@/components/repo/RepoDiagram";
 import { RepoViewer } from "@/components/repo/RepoViewer";
@@ -16,6 +19,10 @@ export default async function Embed({
   const row = await getRepo(names.owner, names.name);
   const a = row && (await servedAnalysis(row.id, row.latestSha));
   if (!a?.layout) notFound();
+  const h=await headers();
+  if(!h.has("next-router-prefetch") && h.get("purpose")!=="prefetch") captureServer("embed_viewed", "guest:"+randomUUID(), {
+    owner_repo:createHash("sha256").update((names.owner+"/"+names.name).toLowerCase()).digest("hex")
+  });
   return (
     <main className="p-2">
       <a

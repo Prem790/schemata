@@ -1,5 +1,7 @@
 "use client";
+import { track } from "@/lib/analytics/client";
 
+import { useEffect, useRef } from "react";
 import { AuthCard } from "./AuthCard";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "./ui/dialog";
 
@@ -16,6 +18,11 @@ const COPY = {
 
 /** Sign-in inside the app, for guests: when the free designs run out, or to save the chat. */
 export function SignInDialog({ reason, onClose }: { reason: "limit" | "save" | null; onClose: () => void }) {
+  const shown = useRef<typeof reason>(null);
+  useEffect(() => {
+    if (reason && reason !== shown.current) track("signup_prompt_shown", {trigger:reason});
+    shown.current = reason;
+  }, [reason]);
   const copy = COPY[reason ?? "save"];
   return (
     <Dialog open={reason !== null} onOpenChange={(open) => !open && onClose()}>
@@ -24,7 +31,7 @@ export function SignInDialog({ reason, onClose }: { reason: "limit" | "save" | n
           <DialogTitle>{copy.title}</DialogTitle>
           <DialogDescription>{copy.body}</DialogDescription>
         </DialogHeader>
-        <AuthCard initial="signup" embedded />
+        <AuthCard initial="signup" embedded onContinue={() => reason && track("signup_prompt_clicked", {trigger:reason})} />
       </DialogContent>
     </Dialog>
   );

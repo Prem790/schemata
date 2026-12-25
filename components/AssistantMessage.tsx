@@ -139,16 +139,16 @@ function SpecBlock({ turn, elapsed }: { turn: Turn; elapsed: number }) {
           <span className="shrink-0 text-amber-600">· unrelated to v{s.parentVersionNo}</span>
         )}
         {s.relation === "update" && s.parentVersionNo && (
-          <span className="shrink-0 text-zinc-400">
+          <span className="shrink-0 text-zinc-500 dark:text-zinc-400">
             · {s.specChanges.length ? `${s.specChanges.length} change${s.specChanges.length > 1 ? "s" : ""}` : "no design changes"} from v{s.parentVersionNo}
           </span>
         )}
-        <span className="shrink-0 text-zinc-400">· {fmtSeconds(s.specMs ?? 0)}</span>
+        <span className="shrink-0 text-zinc-500 dark:text-zinc-400">· {fmtSeconds(s.specMs ?? 0)}</span>
         {statusOf(s) && (
           <span className={`shrink-0 ${statusOf(s)!.className}`}>· {statusOf(s)!.label}</span>
         )}
         {(s.specFixed || s.specIssues.length > 0) && (
-          <span className={`hidden shrink-0 sm:inline ${s.specIssues.length ? "text-amber-600" : "text-zinc-400"}`}>
+          <span className={`hidden shrink-0 sm:inline ${s.specIssues.length ? "text-amber-600" : "text-zinc-500 dark:text-zinc-400"}`}>
             · {s.specIssues.length ? `${s.specIssues.length} open issue${s.specIssues.length > 1 ? "s" : ""}` : "auto-corrected"}
           </span>
         )}

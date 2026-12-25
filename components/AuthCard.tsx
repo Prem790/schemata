@@ -1,6 +1,7 @@
 "use client";
 
 import { AlertCircle, ArrowLeft, Eye, EyeOff, Info, Loader2 } from "lucide-react";
+import { identify } from "@/lib/analytics/client";
 import { useEffect, useState } from "react";
 import { authClient, authErrorMessage } from "@/lib/auth/client";
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from "@/lib/auth/rules";
@@ -25,7 +26,7 @@ const textLink = "font-medium text-foreground underline-offset-2 hover:underline
  * emailed 6-digit code); plus "forgot password" with a code. `initial` picks the tab (/login or /signup).
  * `embedded` renders just the form, for the sign-in dialog inside the app (no page frame, the address stays put).
  */
-export function AuthCard({ initial, embedded = false }: { initial: "login" | "signup"; embedded?: boolean }) {
+export function AuthCard({ initial, embedded = false, onContinue }: { initial: "login" | "signup"; embedded?: boolean; onContinue?: () => void }) {
   const [step, setStep] = useState<Step>(initial);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -145,7 +146,11 @@ export function AuthCard({ initial, embedded = false }: { initial: "login" | "si
 
   const verify = async () => {
     // Verifying signs the user in.
-    if (await run("verify", () => authClient.emailOtp.verifyEmail({ email, otp: code }))) enterApp();
+    if (await run("verify", async () => {
+      const result = await authClient.emailOtp.verifyEmail({ email, otp: code });
+      if (result.data?.user?.id) identify(result.data.user.id);
+      return result;
+    })) enterApp();
   };
 
   const resendVerification = async () => {
@@ -186,6 +191,7 @@ export function AuthCard({ initial, embedded = false }: { initial: "login" | "si
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (step === "login" || step === "signup") onContinue?.();
     ({ login: logIn, signup: signUp, verify, forgot: requestReset, reset: resetPassword })[step]();
   };
 
@@ -305,7 +311,7 @@ export function AuthCard({ initial, embedded = false }: { initial: "login" | "si
           <>
             <div className={cn("grid gap-2", !embedded && "mt-6")}>
               {providers.map((p) => (
-                <Button key={p} type="button" variant="outline" size="lg" className="w-full" onClick={() => social(p)} disabled={busy !== null}>
+                <Button key={p} type="button" variant="outline" size="lg" className="w-full" onClick={() => { onContinue?.(); void social(p); }} disabled={busy !== null}>
                   {busy === p ? <Loader2 className="animate-spin" /> : p === "google" ? <GoogleMark /> : <GitHubMark />}
                   {p === "google" ? "Continue with Google" : "Continue with GitHub"}
                 </Button>

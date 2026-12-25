@@ -110,7 +110,7 @@ export function Composer({
                 aria-expanded={pickerOpen}
               >
                 <LayoutGrid size={15} /> Diagrams
-                <span className="text-zinc-400">
+                <span className="text-zinc-500 dark:text-zinc-400">
                   {types.length}/{max}
                 </span>
               </button>
@@ -147,7 +147,7 @@ export function Composer({
                       })}
                     </div>
                   ))}
-                  <p className="px-2 pb-1 pt-2 text-[11px] text-zinc-400">Up to {max} diagrams per message.</p>
+                  <p className="px-2 pb-1 pt-2 text-[11px] text-zinc-500 dark:text-zinc-400">Up to {max} diagrams per message.</p>
                 </div>
               )}
             </div>
@@ -163,7 +163,7 @@ export function Composer({
             )}
           </div>
         </div>
-        <p className="mt-2 h-4 text-center text-[11px] text-zinc-400">{hint ?? "Enter to send · Shift + Enter for a new line"}</p>
+        <p className="mt-2 h-4 text-center text-[11px] text-zinc-500 dark:text-zinc-400">{hint ?? "Enter to send · Shift + Enter for a new line"}</p>
       </form>
     </div>
   );

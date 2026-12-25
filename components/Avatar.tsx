@@ -1,3 +1,4 @@
+import Image from "next/image";
 import { initials } from "./Logo";
 import { cn } from "@/lib/utils";
 
@@ -25,8 +26,7 @@ export function Avatar({
       aria-hidden
     >
       {image ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={image} alt="" className="h-full w-full object-cover" referrerPolicy="no-referrer" />
+        <Image unoptimized width={size} height={size} sizes={size+"px"} src={image} alt="" className="h-full w-full object-cover" referrerPolicy="no-referrer" />
       ) : (
         initials(name || email)
       )}

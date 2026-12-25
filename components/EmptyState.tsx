@@ -9,7 +9,7 @@ export function EmptyState({ onPick }: { onPick: (prompt: string, types: Diagram
   return (
     <div className="mx-auto flex h-full max-w-3xl flex-col items-center justify-center px-4 py-12">
       <h2 className="text-2xl font-semibold tracking-tight">What system should we diagram?</h2>
-      <p className="mt-2 text-center text-sm text-zinc-500">
+      <p className="mt-2 text-center text-sm text-muted-foreground">
         Describe it in plain words, pick the UML diagrams you need, and get validated PlantUML back.
       </p>
       <div className="mt-8 grid w-full gap-3 sm:grid-cols-3">
@@ -26,14 +26,14 @@ export function EmptyState({ onPick }: { onPick: (prompt: string, types: Diagram
                 <span className="text-sm font-medium">{ex.title}</span>
                 <ArrowUpRight size={14} className="shrink-0 text-zinc-400 group-hover:text-zinc-600" />
               </div>
-              <p className="mt-1 line-clamp-3 text-xs text-zinc-500">{ex.prompt}</p>
-              <p className="mt-3 text-[11px] text-zinc-400">{types.map((t) => DIAGRAM_LABELS[t]).join(" · ")}</p>
+              <p className="mt-1 line-clamp-3 text-xs text-muted-foreground">{ex.prompt}</p>
+              <p className="mt-3 text-[11px] text-muted-foreground">{types.map((t) => DIAGRAM_LABELS[t]).join(" · ")}</p>
             </button>
           );
         })}
       </div>
       <div className="mt-8 w-full max-w-md">
-        <p className="mb-2 text-center text-xs text-zinc-500">Or map an existing GitHub repository</p>
+        <p className="mb-2 text-center text-xs text-muted-foreground">Or map an existing GitHub repository</p>
         <RepoInput compact />
       </div>
     </div>

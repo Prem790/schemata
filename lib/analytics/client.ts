@@ -1,5 +1,7 @@
 "use client";
 
+import { safeProperties, scrubSdkProperties, scrubUrl } from "./privacy";
+export { scrubUrl };
 import type { PostHog } from "posthog-js";
 
 // Product analytics in the browser (PostHog), only when a project key was set at build time. Cookieless: nothing is
@@ -16,13 +18,19 @@ const queue: ((ph: PostHog) => void)[] = [];
 
 function run(fn: (ph: PostHog) => void) {
   if (!key) return;
-  if (posthog) fn(posthog);
+  if (posthog) { try { fn(posthog); } catch { /* Analytics must not interrupt the user. */ } }
   else queue.push(fn);
 }
 
-/** Share links carry their access token in the address: keep it out of analytics. */
-export function scrubUrl(url: string): string {
-  return url.replace(/\/s\/[^/?#]+/, "/s/[token]");
+// An anonymous document id joins browser interactions to API events. Never used for authorization.
+let visitor:string|undefined;
+export function visitorId(){
+  if(!key||typeof window==="undefined"||!window.crypto?.randomUUID)return undefined;
+  return visitor??="guest:"+window.crypto.randomUUID();
+}
+export function visitorHeaders():Record<string,string>{
+  const id=visitorId();
+  return id?{"x-schemata-visitor":id}:{};
 }
 
 export function startAnalytics() {
@@ -35,18 +43,17 @@ export function startAnalytics() {
           api_host: host,
           persistence: "memory",
           person_profiles: "identified_only",
-          capture_pageview: "history_change",
+          bootstrap: { distinctID: visitorId(), isIdentifiedID: false },
+          capture_pageview: false,
           capture_pageleave: true,
           autocapture: false,
+          save_campaign_params: false,
           disable_session_recording: true,
           disable_surveys: true,
           advanced_disable_feature_flags: true,
           before_send: (event) => {
             if (!event) return event;
-            for (const k of ["$current_url", "$pathname", "$referrer"]) {
-              const v = event.properties?.[k];
-              if (typeof v === "string") event.properties[k] = scrubUrl(v);
-            }
+            scrubSdkProperties(event as unknown as Record<string, unknown>);
             return event;
           },
         });
@@ -72,11 +79,13 @@ export function startAnalytics() {
 
 /** Records a product event, e.g. track("export_downloaded", { format: ".png" }). */
 export function track(event: string, properties?: Record<string, unknown>) {
-  run((ph) => ph.capture(event, properties));
+  const clean = safeProperties(event, properties);
+  run((ph) => ph.capture(event, clean));
 }
 
 /** Links this browser's events to a signed-in account (by its id). */
 export function identify(userId: string) {
+  if (!userId || /[@?]/.test(userId)) return;
   run((ph) => {
     if (ph.get_distinct_id() !== userId) ph.identify(userId);
   });
@@ -84,5 +93,6 @@ export function identify(userId: string) {
 
 /** After signing out: later events are anonymous again. */
 export function resetAnalytics() {
-  run((ph) => ph.reset());
+  visitor = undefined;
+  run((ph) => { ph.reset(); });
 }

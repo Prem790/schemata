@@ -10,8 +10,8 @@ describe("analytics", () => {
   });
 
   it("keeps share-link tokens out of page addresses", () => {
-    expect(scrubUrl("https://schemata.co.in/s/abc123XYZ?x=1")).toBe("https://schemata.co.in/s/[token]?x=1");
-    expect(scrubUrl("https://schemata.co.in/chat?c=1")).toBe("https://schemata.co.in/chat?c=1");
+    expect(scrubUrl("https://schemata.co.in/s/abc123XYZ?x=1")).toBe("https://schemata.co.in/s/[token]");
+    expect(scrubUrl("https://schemata.co.in/chat?c=1")).toBe("https://schemata.co.in/chat");
   });
 
   it("sends nothing from the server without a PostHog key", () => {

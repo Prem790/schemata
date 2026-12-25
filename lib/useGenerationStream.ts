@@ -1,5 +1,6 @@
 "use client";
 
+import { visitorHeaders } from "@/lib/analytics/client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { DiagramResult } from "@/lib/generation/orchestrator";
 import type { DesignSpec } from "@/lib/schemas";
@@ -201,7 +202,7 @@ export function useChat({ onSaved, guest = false, getBotToken, onGuestState, onS
           : {};
         return fetch("/api/generate", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { ...visitorHeaders(), "Content-Type": "application/json" },
           body: JSON.stringify({
             prompt,
             diagram_types: types,

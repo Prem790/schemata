@@ -20,5 +20,5 @@ export async function GET(req: Request) {
     historyEnabled: true,
     providers: enabledSocialProviders(),
     emailCodesInLog: !emailConfigured() && process.env.NODE_ENV !== "production",
-  });
+  }, { headers: { 'Cache-Control': 'private, max-age=0, must-revalidate', Vary: 'Cookie' } });
 }

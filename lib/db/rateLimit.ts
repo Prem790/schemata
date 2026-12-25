@@ -1,3 +1,4 @@
+import { checkBudget, warnOnSpend } from "@/lib/db/usageLog";
 import type { PoolClient } from "pg";
 import { config } from "@/lib/config";
 import { db } from "./pool";
@@ -8,6 +9,7 @@ import { db } from "./pool";
  */
 
 export type LimitCode =
+  | "spend_daily"
   | "busy"
   | "user_burst"
   | "user_daily"
@@ -66,7 +68,7 @@ async function withEvent(
   try {
     await client.query("BEGIN");
     await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [lockKey]);
-    const denied = await check(client);
+    const denied = (await check(client)) ?? (await checkBudget(client, row.kind ?? "design"));
     if (denied) {
       await client.query("ROLLBACK");
       return denied;
@@ -76,6 +78,7 @@ async function withEvent(
       [row.userId, row.guestId, row.ip, row.viaApiKey, row.kind ?? "design", row.uncounted ?? false],
     );
     await client.query("COMMIT");
+    await warnOnSpend(client);
     return { ok: true, eventId: rows[0].id };
   } catch (err) {
     await client.query("ROLLBACK").catch(() => {});
@@ -249,13 +252,11 @@ export async function startRepoAnalysis(who: { userId: string | null; guestId: s
 }
 
 /**
- * A repository run that counts towards no limit (an admin's regeneration, or a test run from the command line). It is
+ * A repository run subject only to the spend cap (an admin's regeneration, or a test run from the command line). It is
  * still recorded, so its time and model cost show on the admin page.
  */
-export async function startUncountedRepoRun(userId: string | null, ip: string): Promise<string> {
-  const r = await withEvent(`repo-free:${userId ?? ip}`, async () => null, { userId, guestId: null, ip, viaApiKey: false, kind: "repo", uncounted: true });
-  if (!r.ok) throw new Error(r.message);
-  return r.eventId;
+export async function startUncountedRepoRun(userId: string | null, ip: string): Promise<LimitResult> {
+  return withEvent(`repo-free:${userId ?? ip}`, async () => null, { userId, guestId: null, ip, viaApiKey: false, kind: "repo", uncounted: true });
 }
 
 export type UserUsage = { limit: number; used: number; remaining: number };

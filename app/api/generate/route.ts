@@ -1,6 +1,6 @@
 import * as Sentry from "@sentry/nextjs";
 import { NextResponse } from "next/server";
-import { captureServer } from "@/lib/analytics/server";
+import { captureServer, visitor } from "@/lib/analytics/server";
 import { config } from "@/lib/config";
 import { dbEnabled } from "@/lib/db/pool";
 import * as store from "@/lib/db/store";
@@ -48,7 +48,8 @@ function error(status: number, code: string, message: string) {
   return NextResponse.json({ error: { code, message } }, { status });
 }
 
-function limitError(limit: Exclude<LimitResult, { ok: true }>) {
+function limitError(distinctId: string, limit: Exclude<LimitResult, { ok: true }>) {
+  captureServer("limit_hit", distinctId, { kind: "design", limit: limit.code });
   const res = error(429, limit.code, limit.message);
   res.headers.set("Retry-After", String(limit.retryAfterSec));
   return res;
@@ -170,7 +171,7 @@ async function prepareSave(
         ),
       };
     }
-    if (!limit.ok) return { response: limitError(limit) };
+    if (!limit.ok) return { response: limitError(userId ?? "api", limit) };
     eventId = limit.eventId;
 
     // A follow-up in an existing chat updates one of its designs (case 2) instead of starting over.
@@ -277,7 +278,7 @@ async function prepareGuest(
     console.error("[generate] could not check guest limits:", (err as Error).message);
     return { response: error(503, "limits_unavailable", "Can't check usage limits right now. Try again in a minute.") };
   }
-  if (!limit.ok) return { response: limitError(limit) };
+  if (!limit.ok) return { response: limitError(visitor(req, "guest:" + guest.id), limit) };
 
   // A follow-up builds on the designs in the guest's chat, exactly like a saved chat.
   const lines = guestDesignLines(state);
@@ -410,7 +411,7 @@ export async function POST(req: Request) {
   const usage = recordCalls(llm, config.llmPrices);
   const startedAt = Date.now();
   const who: Who = {
-    distinctId: guestId ? `guest:${guestId.id}` : (userId ?? "api"),
+    distinctId: guestId ? visitor(req, "guest:" + guestId.id) : (userId ?? "api"),
     kind: guestId ? "guest" : userId ? "user" : "api",
     diagramTypes: normalized.types.length,
     followUp: !!(body.conversation_id || body.guest_state),

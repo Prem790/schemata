@@ -1,24 +1,32 @@
 "use client";
+import { askBody } from "@/lib/repo/askContext";
+import { track, visitorHeaders } from "@/lib/analytics/client";
 
 import { useEffect, useRef, useState } from "react";
 import { moduleWords, proseTokens } from "@/lib/repo/display";
 import type { RepoAnalysis } from "@/lib/db/repos";
 import { githubUrl, repoPagePath } from "@/lib/repo/names";
 
-type Props = Pick<RepoAnalysis, "graph" | "facts" | "sha"> & {
+import { RepoFeedback } from "./RepoFeedback";
+import { useTurnstile } from "@/components/Turnstile";
+
+export type GuideProps = Pick<RepoAnalysis, "graph" | "facts" | "sha"> & {
   notes: RepoAnalysis["insights"];
   owner: string;
   name: string;
   signed: boolean;
+  siteKey: string | null;
+  allowance: number;
+  requestPart?: {label:string};
 };
-type Turn = { question: string; answer: { text: string; paths: string[] } };
+type Turn = { proof?: string; eventId?: string; question: string; answer: { text: string; paths: string[] } };
 const sections = ["Overview", "Structure", "Flows", "Ask", "Share"] as const;
 type Section = (typeof sections)[number];
 const action =
   "rounded-lg border px-3 py-2 text-sm hover:bg-muted disabled:opacity-50";
 const heading = "mt-5 mb-2 text-base font-semibold";
 
-function Copy({ text, label }: { text: string; label: string }) {
+function Copy({ text, label, badge }: { text: string; label: string; badge?: boolean }) {
   const [status, set] = useState("");
   return (
     <button
@@ -26,6 +34,7 @@ function Copy({ text, label }: { text: string; label: string }) {
       onClick={async () => {
         try {
           await navigator.clipboard.writeText(text);
+          if (badge) track("badge_copied");
           set("Copied");
         } catch {
           set("Copy unavailable");
@@ -50,8 +59,17 @@ export function RepoGuide({
   name,
   sha,
   signed,
-}: Props) {
+  siteKey,
+  allowance, requestPart,
+}: GuideProps) {
   const [section, setSection] = useState<Section>("Overview");
+  const viewed = useRef<Section | null>(null);
+  useEffect(() => {
+    if (viewed.current === section) return;
+    viewed.current = section;
+    if (section !== "Share") track("guide_tab_viewed", { tab: section.toLowerCase() });
+    if (section === "Ask" && !signed) track("signup_prompt_shown", {trigger:"ask_history"});
+  }, [section, signed]);
   const [folded, fold] = useState<string[]>([]);
   const [query, search] = useState("");
   const [index, choose] = useState(0);
@@ -66,11 +84,12 @@ export function RepoGuide({
   const host = useRef<HTMLElement>(null);
   const flow = notes?.flows[index];
   const storage = "repo-ask:" + owner + "/" + name + "@" + sha;
-  const request = (question?: string) =>
+  const { ref, getToken } = useTurnstile(section === "Ask" ? siteKey : null);
+  const request = (question?: string, turnstile_token?: string) =>
     fetch("/api/repos/ask", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ owner, name, sha, question }),
+      headers: { ...visitorHeaders(), "Content-Type": "application/json" },
+      body: askBody({ owner, name, sha, question, turnstile_token }, turns, signed),
     });
   useEffect(() => {
     setOrigin(location.origin);
@@ -84,6 +103,7 @@ export function RepoGuide({
       );
     }
     const openFragment = () => {
+      if (location.hash === "#ask") { setSection("Ask"); return; }
       const part = graph.parts.find(
         (p) => location.hash === "#ask=" + encodeURIComponent(p.id),
       );
@@ -91,14 +111,17 @@ export function RepoGuide({
     };
     openFragment();
     window.addEventListener("hashchange", openFragment);
-    window.addEventListener("repo-ask", focus);
+    if (requestPart) focus(new CustomEvent("repo-ask", {detail:requestPart.label}));
     return () => {
-      window.removeEventListener("repo-ask", focus);
+
       window.removeEventListener("hashchange", openFragment);
     };
-  }, []);
+  }, [requestPart]);
+  const asking = section === "Ask";
   useEffect(() => {
+    if (!asking) return;
     let active = true;
+    history([]);
     if (signed) {
       wait(true);
       request()
@@ -120,7 +143,7 @@ export function RepoGuide({
     return () => {
       active = false;
     };
-  }, [storage, signed]);
+  }, [storage, signed, asking]);
   useEffect(() => {
     if (section !== "Flows" || !flow?.steps[step]) return;
     inspect(flow.steps[step].part);
@@ -261,7 +284,9 @@ export function RepoGuide({
     wait(true);
     report("");
     try {
-      const r = await request(question);
+      const token = signed ? undefined : await getToken();
+      if (!signed && siteKey && !token) return report("Verification failed. Reload and try again.");
+      const r = await request(question, token);
       const result = await r.json();
       if (!r.ok) {
         report(result.error);
@@ -500,6 +525,7 @@ export function RepoGuide({
                 className={action}
                 onClick={() => {
                   if (!playing && step === flow.steps.length - 1) jump(0);
+                  if (!playing) track("flow_played", { steps: flow.steps.length });
                   play(!playing);
                 }}
               >
@@ -537,8 +563,9 @@ export function RepoGuide({
           <p className="mb-3 text-muted-foreground">
             Answers use source excerpts at {sha.slice(0, 7)}.{" "}
             {signed
-              ? "20 questions per day. History is saved to your account."
-              : "3 questions per network per day. History stays in this browser."}
+              ? allowance + " questions per day. History is saved to your account."
+              : allowance + " questions per network per day. History stays in this browser."}
+            {!signed && <>{" "}<a className="underline" href={"/signup?next=" + encodeURIComponent(repoPagePath(owner,name) + "#ask")} onClick={() => track("signup_prompt_clicked", {trigger:"ask_history"})}>Sign up to save future answers</a></>}
           </p>
           <p className="text-xs text-muted-foreground mb-3">
             Each question is answered independently from public source excerpts.{" "}
@@ -574,13 +601,15 @@ export function RepoGuide({
                 Clear history
               </button>
             ))}
-          {turns.map(({ question: q, answer: a }, i) => (
-            <article className="mb-4 border-b pb-3" key={i}>
+          {!signed && <div ref={ref} />}
+          {turns.map(({ question: q, answer: a, eventId }, i) => (
+            <article className="mb-4 border-b pb-3" key={eventId ?? i}>
               <h3 className="font-semibold">{q}</h3>
               <p className="my-2 whitespace-pre-wrap">{a.text}</p>
               {a.paths.map((p) => (
                 <div key={p}>{link(p)}</div>
               ))}
+              {eventId && <RepoFeedback eventId={eventId} />}
             </article>
           ))}
           {notes?.flows.slice(0, 2).map((f) => (
@@ -621,6 +650,7 @@ export function RepoGuide({
         <div className="flex flex-wrap items-center gap-3">
           <Copy label="Copy repository link" text={url} />
           <Copy
+            badge
             label="Copy README badge"
             text={
               "[![View architecture on Schemata](https://img.shields.io/badge/architecture-Schemata-5746df)](" +
@@ -642,6 +672,7 @@ export function RepoGuide({
           />
           <a
             className={action}
+            onClick={() => track("markdown_exported")}
             download={name + ".md"}
             href={"data:text/markdown;charset=utf-8," + encodeURIComponent(md)}
           >

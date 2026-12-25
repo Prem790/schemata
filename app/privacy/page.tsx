@@ -14,8 +14,9 @@ export default function PrivacyPage() {
       intro={`${LEGAL.product} (${LEGAL.site}) maps public GitHub repositories and creates software designs and UML diagrams. It is run by ${LEGAL.operator}, an individual developer in India ("we", "us"). This policy explains what we collect when you use ${LEGAL.product}, why, who else processes it, and how you can have it removed.`}
     >
       <Section title="Repository Ask">
-        <p>We send each question, repository context and selected excerpts of public files at the analysed commit to our AI provider to answer it. Avoid sharing credentials or personal information. We record usage, including IP address, time and cost, to apply limits.</p>
+        <p>We send each question, repository context and selected excerpts of public files at the analysed commit to our AI provider to answer it. Your recent questions and answers about the same repository and commit are sent with your next question so answers can follow up. Avoid sharing credentials or personal information. We record usage, including IP address, time and cost, to apply limits.</p>
         <p>Guest questions and answers are kept in this browser’s local storage (up to 20 per repository and commit). Anyone using this browser profile may see them. Signed-in history is stored in your account until you clear it or delete the account. The last 20 answers appear on the page.</p>
+        <p>When you send feedback, we store your message, optional rating, page path, browser information and account email or optional guest email. We use a hashed network address to limit submissions. We link map and answer ratings to your account or guest cookie. Guest answer ratings reference a usage event without storing your question or answer text.</p>
         <p>Use Clear history in Ask to remove history for the displayed commit. Clearing site data removes all guest history in that browser. Clearing answers does not reset usage limits or delete usage records. Backups expire on the schedule below.</p>
       </Section>
       <Section title="What we collect">

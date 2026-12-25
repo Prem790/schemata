@@ -57,7 +57,7 @@ export function ContactLink() {
 /** Small "Privacy · Terms" links for the sign-in card and the sidebar. */
 export function LegalLinks({ className = "" }: { className?: string }) {
   return (
-    <p className={cn("text-[11px] text-zinc-500", className)}>
+    <p className={cn("text-[11px] text-muted-foreground", className)}>
       <Link href="/privacy" className="hover:text-zinc-900 hover:underline dark:hover:text-zinc-100">Privacy</Link>
       <span aria-hidden> · </span>
       <Link href="/terms" className="hover:text-zinc-900 hover:underline dark:hover:text-zinc-100">Terms</Link>

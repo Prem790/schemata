@@ -24,7 +24,8 @@ import { type DiagramEdge, type DiagramNode, diagramShapes } from "@/lib/repo/dr
 import { openingViewport } from "@/lib/repo/viewport";
 import { FONT, MONO } from "@/lib/repo/export";
 import type { Layer, RepoGraph, RepoLayout } from "@/lib/repo/graph";
-import { PartInspector } from "./PartInspector";
+import dynamic from "next/dynamic";
+const PartInspector = dynamic(() => import("./PartInspector").then(m => m.PartInspector), {ssr:false});
 import { exploreShapes, findParts } from "@/lib/repo/explore";
 import { FILE_GLYPH, ICON, ICON_PATHS, type IconKind } from "@/lib/repo/icons";
 import { BOX } from "@/lib/repo/layoutText";
@@ -211,8 +212,8 @@ function Toolbar({ viewport, fit }: { viewport: ReturnType<typeof openingViewpor
  * default); selecting it animates them and opens a panel with its files. Positions and arrow routes come from the
  * layout computed once by the worker. Every link is built by code.
  */
-export default function RepoCanvas({ graph, layout, owner, name, sha, embedded }: { embedded?:boolean; graph: RepoGraph; layout: RepoLayout; owner: string; name: string; sha: string }) {
-  const [selected, setSelected] = useState<string | null>(null);
+export default function RepoCanvas({ graph, layout, owner, name, sha, embedded, initialPart }: { initialPart?:string; embedded?:boolean; graph: RepoGraph; layout: RepoLayout; owner: string; name: string; sha: string }) {
+  const [selected, setSelected] = useState<string | null>(initialPart ?? null);
   const [hovered, setHovered] = useState<string | null>(null);
   const base = useMemo(() => diagramShapes(graph, layout), [graph, layout]);
   const rf = useRef<ReactFlowInstance | null>(null);

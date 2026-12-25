@@ -1,4 +1,5 @@
 "use client";
+import { track, visitorHeaders } from "@/lib/analytics/client";
 
 import { takeGenerate } from "./RepoInput";
 import { Loader2, RefreshCw, Sparkles } from "lucide-react";
@@ -38,7 +39,7 @@ export function RepoActions({
   const router = useRouter();
   const [phase, setPhase] = useState<"idle" | "starting" | "running">(initial && initial.status !== "failed" ? "running" : "idle");
   const [progress, setProgress] = useState<string | null>(initial?.progress ?? null);
-  const [error, setError] = useState<{ message: string; signIn?: boolean } | null>(initial?.status === "failed" ? { message: friendly(initial.error) } : null);
+  const [error, setError] = useState<{ message: string; signIn?: boolean; limited?: boolean } | null>(initial?.status === "failed" ? { message: friendly(initial.error) } : null);
   // The bot check's script loads only when a guest clicks, so viewing a repository page never downloads it.
   const [armed, setArmed] = useState(false);
   const turnstile = useTurnstile(guest ? (armed ? turnstileSiteKey : undefined) : null);
@@ -98,7 +99,7 @@ export function RepoActions({
     setProgress("Starting analysis...");
     const res = await fetch("/api/repos/analyse", {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { ...visitorHeaders(), "content-type": "application/json" },
       body: JSON.stringify({ owner, name, turnstile_token: token, regenerate: force || undefined }),
     }).catch(() => null);
     const body = await res?.json().catch(() => null);
@@ -108,7 +109,9 @@ export function RepoActions({
       return setPhase("running");
     }
     setPhase("idle");
-    setError({ message: body?.error?.message ?? "Couldn't start the analysis. Try again in a minute.", signIn: !!body?.error?.signInHelps || (guest && !!body?.error?.code?.startsWith("bot_check")) });
+    const limited = res?.status === 429 && !!body?.error?.signInHelps;
+    if (limited) track("signup_prompt_shown", {trigger:"limit"});
+    setError({ limited, message: body?.error?.message ?? "Couldn't start the analysis. Try again in a minute.", signIn: !!body?.error?.signInHelps || (guest && !!body?.error?.code?.startsWith("bot_check")) });
   };
 
   useEffect(() => {
@@ -158,7 +161,7 @@ export function RepoActions({
         <p role="alert" className="text-sm text-destructive">
           {error.message}{" "}
           {error.signIn && (
-            <Link className="font-medium underline underline-offset-2" href={`/login?next=${encodeURIComponent(pagePath)}`}>
+            <Link onClick={() => error.limited && track("signup_prompt_clicked", {trigger:"limit"})} className="font-medium underline underline-offset-2" href={`/login?next=${encodeURIComponent(pagePath)}`}>
               Sign in
             </Link>
           )}

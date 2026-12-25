@@ -5,13 +5,12 @@ import { type ComponentType, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { track } from "@/lib/analytics/client";
 import { frame } from "@/lib/repo/viewport";
-import { repoMermaid, repoSvg } from "@/lib/repo/export";
 import type { RepoGraph, RepoLayout } from "@/lib/repo/graph";
 import { paperCss } from "@/lib/repo/palette";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 
-type CanvasProps = { embedded?: boolean; graph: RepoGraph; layout: RepoLayout; owner: string; name: string; sha: string };
+type CanvasProps = { initialPart?:string; embedded?: boolean; graph: RepoGraph; layout: RepoLayout; owner: string; name: string; sha: string };
 
 function save(filename: string, body: Blob) {
   const url = URL.createObjectURL(body);
@@ -50,6 +49,7 @@ async function toPng(svg: string): Promise<Blob> {
  * (`children`) shows first; the interactive canvas replaces it once the page is idle, so it never slows the first view.
  */
 export function RepoViewer({ children, ...props }: CanvasProps & { children: React.ReactNode }) {
+  const pendingPart = useRef<string | undefined>(undefined);
   const box = useRef<HTMLDivElement>(null);
   const [Canvas, setCanvas] = useState<ComponentType<CanvasProps> | null>(null);
   const [full, setFull] = useState(false);
@@ -57,17 +57,44 @@ export function RepoViewer({ children, ...props }: CanvasProps & { children: Rea
   const slug = `${props.owner}-${props.name}`.replace(/[^A-Za-z0-9._-]/g, "-");
 
   useEffect(() => {
-    track("repo_viewed", { repo: `${props.owner}/${props.name}` });
+    if (!props.embedded) track("repo_viewed", { repo: `${props.owner}/${props.name}` });
     let cancelled = false;
-    const load = () => import("./RepoCanvas").then((m) => !cancelled && setCanvas(() => m.default));
-    const w = window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number; cancelIdleCallback?: (id: number) => void };
-    const idle = w.requestIdleCallback ? w.requestIdleCallback(load, { timeout: 2500 }) : setTimeout(load, 1200);
+    const region = box.current!;
+    let loading = false;
+    let idle: number | undefined;
+    const load = () => {
+      if (loading) return;
+      loading = true;
+      import("./RepoCanvas").then(m => {
+        if (!cancelled) setCanvas(() => m.default);
+      }).catch(() => { loading = false; });
+    };
+    // Give the SVG a paint and avoid competing with initial hydration.
+    const touch = window.matchMedia("(hover: none) and (pointer: coarse)").matches;
+    const timer = touch ? undefined : window.setTimeout(() => {
+      if (window.requestIdleCallback) idle = window.requestIdleCallback(load, {timeout:3000});
+      else load();
+    }, 1800);
+    // On touch devices wait for intent. Keep the first requested part across the import.
+    const inspect = (event: Event) => {
+      if (!region.querySelector("svg[aria-label='Architecture diagram']")) return;
+      const id = (event as CustomEvent<string>).detail;
+      if (props.graph.parts.some(p=>p.id===id)) pendingPart.current=id;
+      load();
+    };
+    window.addEventListener("repo-inspect",inspect);
+    const events = touch ? ["focusin"] : ["pointerenter","focusin","wheel"];
+    for (const event of events) region.addEventListener(event, load, {passive:true});
+    window.addEventListener("keydown",load);
     return () => {
       cancelled = true;
-      if (w.cancelIdleCallback) w.cancelIdleCallback(idle as number);
-      else clearTimeout(idle as ReturnType<typeof setTimeout>);
+      window.clearTimeout(timer);
+      if (idle !== undefined) window.cancelIdleCallback(idle);
+      for (const event of events) region.removeEventListener(event,load);
+      window.removeEventListener("keydown",load);
+      window.removeEventListener("repo-inspect",inspect);
     };
-  }, [props.owner, props.name]);
+  }, [props.owner, props.name, props.embedded, props.graph]);
 
   useEffect(() => {
     const onChange = () => setFull(document.fullscreenElement === box.current);
@@ -78,11 +105,12 @@ export function RepoViewer({ children, ...props }: CanvasProps & { children: Rea
   const title = `${props.owner}/${props.name}`;
   const download = async (format: "png" | "svg" | "mmd") => {
     try {
+      const {repoSvg,repoMermaid}=await import("@/lib/repo/export");
       const svg = repoSvg(props.graph, props.layout, title, { theme: box.current?.closest(".dark") ? "dark" : "light" });
       if (format === "svg") save(`${slug}.svg`, new Blob([svg], { type: "image/svg+xml" }));
       else if (format === "png") save(`${slug}.png`, await toPng(svg));
       else save(`${slug}.mmd`, new Blob([repoMermaid(props.graph)], { type: "text/plain" }));
-      track("export_downloaded", { format: `.${format}`, source: "repo" });
+      track("export_downloaded", { format: `.${format}`, surface: "repo" });
     } catch {
       toast.error("Couldn't make that file. Try another format.");
     }
@@ -137,7 +165,12 @@ export function RepoViewer({ children, ...props }: CanvasProps & { children: Rea
           ...(full ? {} : { height: "max(420px, calc(100svh - var(--repo-head, 148px)))" }),
         }}
       >
-        {Canvas ? <Canvas {...props} /> : <div className="flex h-full overflow-auto" style={{ containerType: "size", scrollbarWidth: "none", padding: `${frame.top}px ${frame.side}px ${frame.bottom}px` }}>{children}</div>}
+        {Canvas ? <Canvas {...props} initialPart={pendingPart.current} /> : <div
+          onClick={event=>{
+            const part=(event.target as Element).closest("[data-repo-part]")?.getAttribute("data-repo-part");
+            window.dispatchEvent(new CustomEvent("repo-inspect",{detail:part}));
+          }}
+          className="flex h-full overflow-auto" style={{ containerType: "size", scrollbarWidth: "none", padding: `${frame.top}px ${frame.side}px ${frame.bottom}px` }}>{children}</div>}
       </div>
     </div>
   );

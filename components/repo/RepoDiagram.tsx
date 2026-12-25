@@ -23,7 +23,7 @@ export function RepoDiagram({ graph, layout }: { graph: RepoGraph; layout: RepoL
       aria-label="Architecture diagram"
       fontFamily={FONT}
       // Built from the analysis with every text escaped (see diagramSvgBody and its tests).
-      dangerouslySetInnerHTML={{ __html: diagramSvgBody(s, cssColours, { idPrefix: "rps" }) }}
+      dangerouslySetInnerHTML={{ __html: diagramSvgBody(s, cssColours, { idPrefix: "rps", interactive: true }) }}
     />
   );
 }

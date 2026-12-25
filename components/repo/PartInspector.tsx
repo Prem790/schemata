@@ -1,4 +1,5 @@
 "use client";
+import { track } from "@/lib/analytics/client";
 
 import { useEffect, useRef, useState } from "react";
 import { ArrowDownLeft, ArrowUpRight, Code2, FileText, Folder, Focus, X } from "lucide-react";
@@ -13,6 +14,12 @@ type Props = { embedded?: boolean;
 export function PartInspector({embedded,owner,name,sha,graph,part,focused,toggleFocus,close,navigate}: Props) {
   const [preview,setPreview] = useState(false);
   const [code,setCode] = useState<string|null>();
+  const opened = useRef<string | null>(null);
+  useEffect(() => {
+    if (opened.current === part.id) return;
+    opened.current = part.id;
+    track("inspector_opened", {has_evidence: graph.edges.some(e => (e.from === part.id || e.to === part.id) && !!e.evidence)});
+  }, [part.id, graph]);
   const panel = useRef<HTMLElement>(null);
   useEffect(() => { panel.current?.focus({preventScroll:true}); },[]);
   useEffect(() => {

@@ -6,8 +6,8 @@ import type { RepoGraph, RepoLayout } from "./graph";
 import { aggregate, buildImportGraph, importedBy, prefixAssigner } from "./imports";
 import { layoutGraph, layoutQuality } from "./layout";
 import { type FinalFlow, MAP_SYSTEM, MapJsonSchema, buildGraph, checkFlows, mapPrompt } from "./map";
-import { externalEvidence, provenChannels, pruneOverview, refineModules, restoreInputs } from "./refine";
-import { auditRuntime, connectRuntime, hostedFlows, runtimeGraph } from "./runtime";
+import { externalEvidence, provenChannels, pruneOverview, refineModules } from "./refine";
+import { auditRuntime, connectRuntime, reachEntries, hostedFlows, runtimeFlows, runtimeGraph } from "./runtime";
 import { ensureInterfaces } from "./rules";
 import { collectSignals } from "./signals";
 import { readSource } from "./source";
@@ -46,7 +46,7 @@ export type AnalysisResult = {
  * documentation, test and maintenance parts out of the overview.
  */
 export async function analyseRepo(
-  repo: { owner: string; name: string; description: string | null; sha: string },
+  repo: { owner: string; name: string; description: string | null; sha: string; skipOversized?: boolean },
   llm: LlmProvider,
   progress: (text: string) => Promise<void>,
 ): Promise<AnalysisResult> {
@@ -87,8 +87,7 @@ export async function analyseRepo(
   let understanding = u.value.understanding;
 
   // Capabilities found in the code become main files or modules; then each runtime file belongs to one module.
-  const limit = Math.min(UNDERSTAND_LIMITS.modules, Math.max(candidates.budget, understanding.modules.length));
-  const refined = refineModules(understanding, signals, limit);
+  const refined = refineModules(understanding, signals, UNDERSTAND_LIMITS.modules, true);
   const owned = assignModules(refined.modules, [...tree.files].filter(runtime), popularity);
   if (owned.length >= UNDERSTAND_LIMITS.minModules) understanding = { ...understanding, modules: owned };
   // An interface the project offers (MCP, HTTP API, CLI) but no module covers gets its entry module (engine v3).
@@ -114,11 +113,10 @@ export async function analyseRepo(
   stage("map");
   const { stats } = mapped.value;
   const enriched = runtimeGraph(mapped.value.graph, understanding, signals, src);
-  const connected = connectRuntime(restoreInputs(enriched, imports), moduleImports, runtimeEdges);
+  const pruned = pruneOverview(enriched, understanding.profile ?? null, signals);
+  const connected = connectRuntime(reachEntries(pruned.graph, moduleImports), moduleImports, runtimeEdges);
   if (connected.parts.filter((p) => p.kind === "code").length < 2) throw new RepoCheckError("Too few connected runtime components.");
-  const pruned = pruneOverview(connected, understanding.profile ?? null);
-  const graph = pruned.graph;
-  const flows = checkFlows(hostedFlows(graph, understanding.flows), graph);
+  const graph = connected;
   // Store paths and line numbers only. Fetch source text on explicit request.
   const byPair = new Map(graph.edges.map((e) => [e.from + ">" + e.to, e]));
   for (const [file, target] of runtimeEdges) {
@@ -129,7 +127,7 @@ export async function analyseRepo(
     const e = byPair.get(x.from + ">" + x.id);
     if (e) e.evidence = { kind: "call", file: x.signal.file, line: x.signal.line };
   }
-  const audit = auditRuntime(graph, flows);
+
   stats.droppedParts += enriched.parts.length - graph.parts.length;
   stats.addedArrows += graph.edges.filter((e) => (e.label === "imports" || e.label === "indirect import") && !mapped.value.graph.edges.some((a) => a.from === e.from && a.to === e.to)).length;
   stats.codeArrows = graph.edges.filter((e) => e.source === "code").length;
@@ -140,7 +138,10 @@ export async function analyseRepo(
   );
 
   await progress("Laying out the diagram…");
-  const layout = await layoutGraph(graph);
+  const layout = await layoutGraph(graph, true);
+  const visible = { ...graph, edges: graph.edges.filter(e => !e.secondary) };
+  const flows = runtimeFlows(visible, checkFlows(hostedFlows(visible, understanding.flows), visible));
+  const audit = auditRuntime(graph, flows);
   const q = layoutQuality(graph, layout);
   console.info(`[repo] ${repo.owner}/${repo.name} layout ${layout.width}x${layout.height} aspect ${q.aspect.toFixed(2)} crossings ${q.crossings} through-boxes ${q.throughBoxes}`);
   stage("layout");

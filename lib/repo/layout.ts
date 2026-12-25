@@ -148,11 +148,12 @@ function straight(a: Box | undefined, b: Box | undefined): Point[] {
  * Readability checks used by the tests (and logged by the worker): how wide the diagram is for its height, arrows
  * passing through a box that isn't one of their ends, and arrow crossings.
  */
-export function layoutQuality(graph: RepoGraph, layout: RepoLayout) {
+export function layoutQuality(graph: RepoGraph, layout: RepoLayout, allArrows = false) {
   const boxes = graph.parts.map((p) => ({ id: p.id, b: layout.parts[p.id] })).filter((x) => x.b);
   let throughBoxes = 0;
   const segments: { a: Point; b: Point; edge: number }[] = [];
   layout.edges.forEach((e, i) => {
+    if (!allArrows && graph.edges[i]?.secondary) return;
     for (let k = 0; k + 1 < e.points.length; k++) {
       const a = e.points[k];
       const b = e.points[k + 1];
@@ -221,8 +222,16 @@ function priorities(g: RepoGraph) {
   );
 }
 
+/** Weights for hover-only arrows: a third of a visible crossing; a box hit costs like a few visible crossings. */
+export const HIDDEN_CROSSING = 150;
+export const HIDDEN_THROUGH = 4000;
+
 function score(g: RepoGraph, l: RepoLayout, importance: number[]) {
   const q = layoutQuality(g, l);
+  // Arrows shown only on hover still have routes: count their crossings and box hits too, at a lower weight, so
+  // hovering a box doesn't reveal a tangle the chosen layout never paid for.
+  const all = g.edges.some((e) => e.secondary) ? layoutQuality(g, l, true) : q;
+  const hidden = { crossings: all.crossings - q.crossings, through: all.throughBoxes - q.throughBoxes };
   // Preserve a single row for the people and services framing the diagram when space permits.
   const wrapped = g.groups.filter((group) => {
     if (group.layer !== "actor" && group.layer !== "external") return false;
@@ -265,12 +274,14 @@ function score(g: RepoGraph, l: RepoLayout, importance: number[]) {
   return (
     100000 * (collisions + q.throughBoxes) +
     6000 * wrapped +
-    Math.max(0, l.width - 1420) * 22 +
+    Math.max(0, l.width - 1352) * 46 +
     labels * 2500 +
-    q.crossings * 220 +
+    q.crossings * 1200 +
+    hidden.crossings * HIDDEN_CROSSING +
+    hidden.through * HIDDEN_THROUGH +
     routes +
     q.longest / 3 +
-    Math.max(0, q.aspect - 1.6, 0.5 - q.aspect) * 9000 +
+    Math.max(0, q.aspect - 1.6, 0.5 - q.aspect) * 95000 +
     imbalance * 2100 -
     fit * 2300 +
     Math.max(0, l.height - 1120) * 2
@@ -293,16 +304,90 @@ function complete(graph: RepoGraph, layout: RepoLayout) {
 }
 
 /** Independent routers. A rejected constraint or a failed search must not discard a usable diagram. */
-export async function layoutGraph(graph: RepoGraph): Promise<RepoLayout> {
+/** Hide redundant relationships only. Preserve every visible actor path destination and
+ * each connected component, even when a spanning tree alone exceeds the budget. */
+export function simplifyCandidate(graph:RepoGraph, layout:RepoLayout) {
+  const edges = graph.edges.map(e=>({...e}));
+  const candidate = {...graph,edges};
+  let count = edges.filter(e=>!e.secondary).length;
+  let crossings = layoutQuality(candidate,layout).crossings;
+  if(count<=26 && crossings<=12) return candidate;
+  const reach = (roots:string[], undirected=false) => {
+    const seen=new Set(roots);
+    for(const id of seen) for(const e of edges) if(!e.secondary){
+      if(e.from===id) seen.add(e.to);
+      if(undirected && e.to===id) seen.add(e.from);
+    }
+    return seen;
+  };
+  const actors=graph.parts.filter(p=>p.kind==="actor").map(p=>p.id);
+  const size=reach(actors).size;
+  const weak=edges.filter(e=>!e.secondary).sort((a,b)=>
+    Number(!!a.primary)-Number(!!b.primary) || Number(a.source==="code")-Number(b.source==="code") || (a.weight??1)-(b.weight??1));
+  for(const e of weak){
+    if(count<=26 && crossings<=12) break;
+    e.secondary=true;
+    if(reach(actors).size!==size || !reach([e.from],true).has(e.to)){
+      e.secondary=false;
+      continue;
+    }
+    const next=layoutQuality(candidate,layout).crossings;
+    if(count<=26 && next>=crossings){e.secondary=false;continue;}
+    count--;
+    crossings=next;
+  }
+  return candidate;
+}
+
+/** Compare fixed visibility, including hover routes. Never trade an actor path or
+ * a label for fewer crossings. The search reuses routes already computed. */
+export function refineRoutes(graph: RepoGraph, original: RepoLayout, candidates: Iterable<RepoLayout>): RepoLayout {
+  function metrics(layout:RepoLayout){
+    const visible=layoutQuality(graph,layout);
+    const all=layoutQuality(graph,layout,true);
+    const groups=Object.values(layout.groups);
+    return {
+      visible:visible.crossings, all:all.crossings,
+      hits:all.throughBoxes, visibleHits:visible.throughBoxes,
+      missing:layout.edges.filter((edge,i)=>!edge.label && graph.edges[i].label && !graph.edges[i].secondary).length,
+      overlap:groups.filter((b,i)=>groups.slice(i+1).some(other=>overlaps(b,other,0))).length,
+      wraps:graph.groups.filter(g=>g.layer==="actor"||g.layer==="external").reduce((n,g)=>n+new Set(graph.parts.filter(p=>p.group===g.id).map(p=>layout.parts[p.id].y)).size,0),
+      length:all.totalLength,
+      cost:visible.crossings*3+all.crossings
+    };
+  }
+  let best=original;
+  const initial=metrics(original);
+  let value=initial.cost;
+  if(!value)return best;
+  for(const layout of candidates){
+    if(layout===original || layout.width>original.width*1.1 || layout.height>original.height*1.1 || !complete(graph,layout))continue;
+    const q=metrics(layout);
+    if(q.cost>=value || q.visible>initial.visible || q.all>initial.all || q.hits>initial.hits ||
+      q.visibleHits>initial.visibleHits || q.missing>initial.missing || q.overlap>initial.overlap ||
+      q.wraps>initial.wraps || q.length>initial.length*1.15)continue;
+    best=layout;
+    value=q.cost;
+  }
+  return best;
+}
+
+export async function layoutGraph(graph: RepoGraph, selectVisibility=false): Promise<RepoLayout> {
   const importance = priorities(graph);
   let best: RepoLayout | undefined;
   let cost = Infinity;
+  let selected = graph;
+  const candidates: RepoLayout[] = [];
   const failed = (source: string, error: unknown) =>
     console.warn("[repo] layout candidate failed", source, error instanceof Error ? error.message : error);
   function consider(candidate: RepoLayout) {
     if (!complete(graph, candidate)) return;
-    const value = score(graph, candidate, importance);
+    if (selectVisibility) candidates.push(candidate);
+    const view = selectVisibility ? simplifyCandidate(graph,candidate) : graph;
+    const hidden = view.edges.filter((e,i)=>e.secondary && !graph.edges[i].secondary).length;
+    const value = score(view, candidate, importance) + hidden * 650;
     if (Number.isFinite(value) && value < cost) {
+      selected = view;
       best = candidate;
       cost = value;
     }
@@ -332,5 +417,7 @@ export async function layoutGraph(graph: RepoGraph): Promise<RepoLayout> {
     }
   }
   if (!best) throw new Error("Could not lay out the repository diagram. Please try again.");
-  return best;
+  if (!selectVisibility) return best;
+  graph.edges = selected.edges;
+  return refineRoutes(graph, best, candidates);
 }

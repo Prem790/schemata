@@ -153,7 +153,63 @@ export function auditRuntime(graph: RepoGraph, flows: FinalFlow[]) {
     }
   }
   const unreachable = graph.parts.filter((p) => p.kind === "code" && !reached.has(p.id)).map((p) => p.id);
-  return { unreachable, primarySteps: flows[0]?.steps.length ?? 0 };
+  return { unreachable, unreachableParts: unreachable.length, primarySteps: flows[0]?.steps.length ?? 0 };
+}
+
+const ENTRY_FILE = /(^|\/)(index|__init__|main|mod|lib)\.[a-z]+$/i;
+
+/**
+ * Connect boxes nothing reaches, without inventing calls (applied before connectRuntime):
+ * 1. A package entry the actor skips (a facade or factory with arrows into the module the actor points at) is put
+ *    back on the path: actor → entry → module. The actor's direct arrow stays, shown on hover.
+ * 2. An adapter that only calls outside services and that no import reaches (loaded dynamically, by name) is used by
+ *    its nearest reachable sibling: same group first, then the longest shared folder. The arrow is "inferred"
+ *    (dashed), never "code". Imports win: a box any reachable module imports is left to connectRuntime.
+ */
+export function reachEntries(graph: RepoGraph, imports: Map<string, Map<string, number>> = new Map()): RepoGraph {
+  const edges = graph.edges.map((e) => ({ ...e }));
+  const parts = new Map(graph.parts.map((p) => [p.id, p]));
+  const groups = new Map(graph.groups.map((g) => [g.id, g]));
+  const reach = () => {
+    const seen = new Set(graph.parts.filter((p) => p.kind === "actor").map((p) => p.id));
+    for (const id of seen) for (const e of edges) if (!e.secondary && e.from === id) seen.add(e.to);
+    return seen;
+  };
+  const out = (id: string) => edges.filter((e) => e.from === id && !e.secondary).length;
+  let reached = reach();
+  const stranded = () => graph.parts.filter((p) => p.kind === "code" && !reached.has(p.id) && !edges.some((e) => e.to === p.id && !e.secondary));
+
+  for (const u of stranded()) {
+    const entry = groups.get(u.group)?.layer === "entry" || ENTRY_FILE.test(u.main ?? "") || /\b(facade|factory|entry|public api)\b/i.test(u.label);
+    if (!entry) continue;
+    const targets = new Set(edges.filter((e) => e.from === u.id && !e.secondary).map((e) => e.to));
+    const skip = edges.find((e) => !e.secondary && parts.get(e.from)?.kind === "actor" && targets.has(e.to));
+    if (!skip) continue;
+    edges.push({ from: skip.from, to: u.id, label: skip.label || "uses", source: skip.source ?? "inferred" });
+    skip.secondary = true;
+    reached = reach();
+  }
+
+  const dirs = (p: { main?: string | null }) => (p.main ?? "").split("/").slice(0, -1);
+  const shared = (a: string[], b: string[]) => {
+    let n = 0;
+    while (n < a.length && n < b.length && a[n] === b[n]) n++;
+    return n;
+  };
+  const imported = (id: string) => [...imports].some(([from, row]) => reached.has(from) && (row.get(id) ?? 0) > 0);
+  for (const u of stranded()) {
+    const calls = edges.filter((e) => e.from === u.id && !e.secondary);
+    if (!calls.length || !calls.every((e) => parts.get(e.to)?.kind === "external") || imported(u.id)) continue;
+    const near = graph.parts
+      .filter((p) => p.kind === "code" && p.id !== u.id && reached.has(p.id) && out(p.id) < RULES.maxOut)
+      .map((p) => ({ p, group: p.group === u.group ? 1 : 0, depth: shared(dirs(p), dirs(u)) }))
+      .filter((x) => x.group || x.depth >= 2)
+      .sort((a, b) => b.group - a.group || b.depth - a.depth || out(a.p.id) - out(b.p.id) || a.p.id.localeCompare(b.p.id))[0];
+    if (!near) continue;
+    edges.push({ from: near.p.id, to: u.id, label: "uses", source: "inferred" });
+    reached = reach();
+  }
+  return { ...graph, edges };
 }
 
 /** Recover reachable paths from actual module imports only. An import is a dependency, not a call. */
@@ -174,20 +230,26 @@ export function connectRuntime(
     }
   };
   visit();
-  const links = [...imports].flatMap(([from, row]) => [...row].map(([to,n]) => ({ from, to, n })))
-    .filter(({from,to}) => parts.has(from) && parts.has(to))
-    .sort((a,b) => b.n - a.n);
-  for (;;) {
-    const hidden = edges.find((e) => e.secondary && reached.has(e.from) && !reached.has(e.to));
-    if (hidden) hidden.secondary = false;
-    else {
-      const link = links.find(({from,to}) => reached.has(from) && !reached.has(to) &&
-        !edges.some((e) => e.to === from && e.from === to) && edges.filter((e) => e.from === from).length < RULES.maxOut);
-      if (!link) break;
-      edges.push({from: link.from, to: link.to, weight: link.n, label: "imports", source: "code"});
+  const links = [...imports].flatMap(([from, row]) => [...row].map(([to, n]) => ({ from, to, n })))
+    .filter(({from,to}) => parts.has(from) && parts.has(to));
+  for (const e of edges) if (e.secondary && e.source === "code")
+    links.push({from:e.from, to:e.to, n:e.weight ?? 1});
+  links.sort((a,b) => b.n - a.n);
+  function direct() {
+    for (;;) {
+      const link = links.find(({from,to}) => reached.has(from) && !reached.has(to));
+      if (!link) return;
+      const existing = edges.find(e => e.from === link.from && e.to === link.to);
+      const edge: RepoEdge = {from:link.from,to:link.to,weight:link.n,label:"imports",source:"code"};
+      if (!existing) edges.push(edge);
+      else {
+        if (existing.source !== "code") Object.assign(existing,edge);
+        existing.secondary = false;
+      }
+      visit();
     }
-    visit();
   }
+  direct();
   // A small intermediary file may be absent from the overview. Preserve a two-hop
   // import chain as indirect evidence, without claiming a direct runtime call.
   const owner = prefixAssigner(graph.parts);
@@ -195,20 +257,59 @@ export function connectRuntime(
   if (files.length && graph.parts.some((p) => p.kind === "code" && !reached.has(p.id))) {
     for (const [file,via] of files) {
       const from = owner(file);
-      if (from && reached.has(from) && !owner(via) && !incoming.has(via) &&
-          edges.filter((e) => e.from === from).length < RULES.maxOut) incoming.set(via,{from,file});
+      if (from && reached.has(from) && !owner(via) && !incoming.has(via)) incoming.set(via,{from,file});
     }
     for (const [via,target] of files) {
       const first = incoming.get(via);
       if (!first) continue;
       const to = owner(target);
-      if (!to || reached.has(to) || edges.some((e) => e.from === to && e.to === first.from) ||
-          edges.filter((e) => e.from === first.from).length >= RULES.maxOut) continue;
+      if (!to || reached.has(to)) continue;
       edges.push({from:first.from,to,label:"indirect import",source:"code",
         evidence:{kind:"import",file:first.file,via,target}});
       visit();
+      direct();
     }
   }
-  const kept = graph.parts.filter((p) => edges.some((e) => e.from === p.id || e.to === p.id));
-  return {...graph, parts: kept, groups: graph.groups.filter((g) => kept.some((p) => p.group === g.id)), edges};
+  const kept = graph.parts.filter((p) => p.kind === "code" || edges.some((e) => e.from === p.id || e.to === p.id));
+  let group = "supporting";
+  while (graph.groups.some(g => g.id === group) || parts.has(group)) group += "-x";
+  const result = kept.map(p => p.kind === "code" && !reached.has(p.id) ? {...p, secondary:true, group} : p);
+  const groups = graph.groups.filter(g => result.some(p => p.group === g.id));
+  if (result.some(p => p.group === group)) groups.push({id:group,label:"Supporting",layer:"data",kind:"other"});
+  return {...graph, parts:result, groups, edges};
+}
+
+/** Prefer dispatch over incidental dependencies. Walk simple paths only, bounded by the flow schema. */
+export function runtimeFlows(graph: RepoGraph, checked: FinalFlow[]): FinalFlow[] {
+  const long = checked.find(f => new Set(f.steps.map(s=>s.part)).size >= 3);
+  if (long) return [long,...checked.filter(f=>f!==long)];
+  const parts = new Map(graph.parts.map(p=>[p.id,p]));
+  const rank = (e:RepoEdge) => (e.primary ? 12 : 0) + (e.source==="code"?2:0)
+    + (/dispatch|rout|handle|respond|middleware|invoke|execute|send/i.test(e.label)?7:0)
+    + (parts.get(e.to)?.boundary==="environment"?10:0)
+    - (/import|config|log|util/i.test(e.label)?8:0);
+  let best:RepoEdge[] = [], score = -Infinity;
+  for(const actor of graph.parts.filter(p=>p.kind==="actor")){
+    let paths: RepoEdge[][] = [[]];
+    for(let depth=1;depth<8 && paths.length;depth++){
+      paths = paths.flatMap(path=>graph.edges.filter(e=>!e.secondary &&
+        e.from===(path.at(-1)?.to ?? actor.id) && e.to!==actor.id && parts.has(e.to) &&
+        !path.some(x=>x.to===e.to)).map(e=>[...path,e]));
+      const value=(path:RepoEdge[])=>path.reduce((n,e)=>n+rank(e)+3,0);
+      paths.sort((a,b)=>value(b)-value(a));
+      paths=paths.slice(0,32);
+      for(const path of paths) if(depth>=2 && path.some(e=>parts.get(e.to)?.kind==="code") && value(path)>score){
+        best=path;
+        score=value(path);
+      }
+    }
+  }
+  if(!best.length) return checked;
+  const start=parts.get(best[0].from)!;
+  const steps=[{part:start.id,file:null,action:start.description || start.label},
+    ...best.map(e=>{
+      const p=parts.get(e.to)!;
+      return {part:p.id,file:p.main ?? null,action:parts.get(e.from)!.label+" "+e.label+" "+p.label+"."};
+    })];
+  return [{title:start.label+" to "+parts.get(best.at(-1)!.to)!.label,steps},...checked].slice(0,4);
 }

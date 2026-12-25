@@ -369,4 +369,47 @@ export const MIGRATIONS: { id: string; sql: string }[] = [
       CREATE INDEX repo_answer_history ON repo_answers(user_id,repo_id,sha,created_at DESC);
     `,
   },
+  {
+    id: "015b_spend_alerts",
+    sql: `
+      CREATE INDEX generation_events_finished ON generation_events (finished_at);
+      CREATE TABLE IF NOT EXISTS spend_alerts (utc_day date PRIMARY KEY);
+    `,
+  },
+  {
+    id: "016_feedback",
+    sql: `
+      CREATE TABLE site_feedback (
+        id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        user_id uuid REFERENCES users(id) ON DELETE CASCADE,
+        guest_id uuid,
+        email text,
+        rating smallint CHECK (rating BETWEEN 1 AND 5),
+        message text NOT NULL CHECK (length(message) BETWEEN 1 AND 2000),
+        path text NOT NULL, user_agent text, ip_hash text NOT NULL,
+        created_at timestamptz NOT NULL DEFAULT now(),
+        CHECK (num_nonnulls(user_id, guest_id) = 1)
+      );
+      CREATE INDEX site_feedback_recent ON site_feedback(created_at DESC);
+      CREATE INDEX site_feedback_rate ON site_feedback(ip_hash, created_at DESC);
+
+      -- An analysis is unique by (repo_id, sha, engine_version). Regeneration updates it in place.
+      CREATE TABLE repo_feedback (
+        id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        analysis_id uuid REFERENCES repo_analyses(id) ON DELETE CASCADE,
+        answer_id uuid UNIQUE REFERENCES repo_answers(event_id) ON DELETE CASCADE,
+        event_id uuid UNIQUE REFERENCES generation_events(id) ON DELETE CASCADE,
+        user_id uuid REFERENCES users(id) ON DELETE CASCADE,
+        guest_id uuid,
+        rating smallint NOT NULL CHECK (rating IN (-1, 1)),
+        tags text[] NOT NULL DEFAULT '{}', comment text,
+        updated_at timestamptz NOT NULL DEFAULT now(),
+        CHECK (num_nonnulls(user_id, guest_id) = 1),
+        CHECK (num_nonnulls(analysis_id, answer_id, event_id) = 1),
+        CHECK (answer_id IS NULL OR user_id IS NOT NULL),
+        CHECK (event_id IS NULL OR guest_id IS NOT NULL),
+        UNIQUE (analysis_id, user_id), UNIQUE (analysis_id, guest_id)
+      );
+    `,
+  },
 ];

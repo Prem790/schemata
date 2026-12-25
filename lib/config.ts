@@ -8,6 +8,14 @@ function int(name: string, fallback: number): number {
   return Number.isFinite(n) && n > 0 ? n : fallback;
 }
 
+function usd(name: string, fallback: number): number {
+  const raw = process.env[name]?.trim();
+  if (!raw) return fallback;
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value < 0) throw new Error("Invalid USD setting: " + name);
+  return value;
+}
+
 const CODE_DRAWN_DEFAULT =
   "component,sequence,usecase,class,state,communication,activity,interaction-overview,package,deployment,composite-structure,timing,profile";
 
@@ -167,6 +175,27 @@ export const config = {
   get turnstileSiteKey(): string | undefined {
     const name = "NEXT_PUBLIC_TURNSTILE_SITE_KEY";
     return process.env[name] || undefined;
+  },
+  get spendCaps() {
+    return {
+      total: usd("SPEND_CAP_USD_PER_DAY", 10),
+      design: usd("SPEND_CAP_DESIGN_USD_PER_DAY", 0),
+      repo: usd("SPEND_CAP_REPO_USD_PER_DAY", 0),
+      repo_chat: usd("SPEND_CAP_ASK_USD_PER_DAY", 0),
+    };
+  },
+  get spendEstimates() {
+    return { design: 0.10, repo: 0.05, repo_chat: 0.005 };
+  },
+  get askLimits() {
+    const cap = Number(process.env.REPO_CHAT_DAILY_CAP ?? 100);
+    return {
+      global: Number.isSafeInteger(cap) && cap >= 0 ? cap : 0,
+      guest: int("RATE_ASK_GUEST_PER_DAY", 3),
+      user: int("RATE_ASK_USER_PER_DAY", 20),
+      guestAttempts: int("RATE_ASK_GUEST_ATTEMPTS_PER_DAY", 6),
+      userAttempts: int("RATE_ASK_USER_ATTEMPTS_PER_DAY", 40),
+    };
   },
   /** Generation limits (rolling windows; 0 = unlimited). */
   get rateLimits() {

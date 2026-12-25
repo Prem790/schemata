@@ -1,3 +1,5 @@
+import { FunnelLink } from "@/components/FunnelLink";
+export { SiteFeedback } from "@/components/SiteFeedback";
 import Link from "next/link";
 import { Menu, ArrowUpRight } from "lucide-react";
 import { Logo } from "@/components/Logo";
@@ -27,7 +29,7 @@ export function SideAccess() {
         <strong>Workspace</strong>
         <Link href="/">Map a repository</Link>
         <Link href="/repos">Repository gallery</Link>
-        <Link href="/#design">Design a system</Link>
+        <FunnelLink intent="design_uml" href="/#design">Design a system</FunnelLink>
         <Link href="/chat">Design chats</Link>
         <Link href="/#questions">Help</Link>
         <ThemeToggle />
@@ -41,7 +43,7 @@ export function SiteFooter() {
       <div className="site-width">
         <Wordmark />
         <Link href="/repos">Repositories</Link>
-        <Link href="/#design">UML designer</Link>
+        <FunnelLink intent="design_uml" href="/#design">UML designer</FunnelLink>
         <Link href="/#questions">Help</Link>
         <LegalLinks className="text-sm" />
         <ThemeToggle />

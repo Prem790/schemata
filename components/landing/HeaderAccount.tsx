@@ -1,5 +1,6 @@
 "use client";
 
+import { identify } from "@/lib/analytics/client";
 import { useEffect, useState } from "react";
 import type { SessionUser } from "@/lib/session";
 import type { AccountMenu as AccountMenuType } from "../AccountMenu";
@@ -11,6 +12,7 @@ import { Avatar } from "../Avatar";
  * same avatar shows in its place.
  */
 export function HeaderAccount({ user }: { user: SessionUser }) {
+  useEffect(() => identify(user.id), [user.id]);
   const [Menu, setMenu] = useState<typeof AccountMenuType | null>(null);
   useEffect(() => {
     let live = true;

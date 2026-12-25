@@ -2,8 +2,7 @@
   width: min(1220px, 90%);
   margin-inline: auto;
 }
-.site-header,
-.repo-top {
+.site-header {
   background: var(--background);
   border-bottom: 1px solid var(--border);
   position: relative;
@@ -114,7 +113,6 @@
 }
 .hero-copy {
   z-index: 1;
-  animation: appear 0.72s ease-out;
 }
 .eyebrow,
 .callout,
@@ -216,6 +214,10 @@
   text-underline-offset: 3px;
   text-decoration-color: #84a794;
 }
+/* Keep the static preview in the grid until the dynamic chunk has mounted. */
+.stack-slot { width: 100%; min-width: 0; display: grid; }
+.stack-slot > figure { grid-area: 1 / 1; }
+.stack-slot > figure:first-child:not(:last-child) { visibility: hidden; }
 .stack-preview {
   position: relative;
   width: 100%;
@@ -397,39 +399,6 @@
   padding-top: 12px;
   animation: appear 0.25s ease-out;
 }
-section[aria-label="Repository guide"] {
-  background: var(--card);
-  box-shadow: 0 6px 24px #0d302305;
-  overflow-wrap: anywhere;
-}
-.guide-nav {
-  gap: 4px;
-}
-.guide-nav button {
-  transition:
-    background 0.2s,
-    color 0.2s;
-}
-@media (min-width: 1050px) {
-  section[aria-label="Repository guide"] {
-    position: relative;
-    padding-left: 214px;
-    min-height: 304px;
-  }
-  .guide-nav {
-    display: flex;
-    position: absolute;
-    left: 20px;
-    top: 24px;
-    width: 165px;
-    flex-direction: column;
-    border: 0;
-  }
-  .guide-nav button {
-    text-align: left;
-    padding: 12px 16px;
-  }
-}
 @keyframes appear {
   from {
     opacity: 0;
@@ -476,7 +445,7 @@ section[aria-label="Repository guide"] {
   .try-links {
     justify-content: center;
   }
-  .stack-preview {
+  .stack-slot {
     max-width: 510px;
   }
   .sample-grid,
@@ -486,16 +455,7 @@ section[aria-label="Repository guide"] {
   .site-footer > div > a:first-child {
     flex-basis: 100%;
   }
-  .repo-top {
-    gap: 7px;
-    padding-inline: 10px;
-  }
-  .repo-top nav {
-    gap: 2px;
-  }
-  .repo-top nav a {
-    padding-inline: 8px;
-  }
+
 }
 @media (max-width: 550px) {
   .site-header > div {
@@ -546,21 +506,11 @@ section[aria-label="Repository guide"] {
   .stack-preview figcaption span:last-child {
     width: auto;
   }
-  .guide-nav {
-    display: grid;
-    grid-auto-flow: column;
-    grid-auto-columns: 1fr;
-    gap: 0;
-  }
-  .guide-nav button {
-    padding: 8px 2px;
-    font-size: 12px;
-  }
+
 }
 @media (prefers-reduced-motion: reduce) {
   .launch *,
-  .side-access nav,
-  .guide-nav button {
+  .side-access nav {
     animation: none !important;
     transition: none !important;
   }
@@ -572,17 +522,19 @@ section[aria-label="Repository guide"] {
 .dark .callout[aria-pressed="true"] {
   color: #d6ff97;
 }
-.repo-top + main > section:first-child {
-  padding-top: 12px;
-}
 @media (max-width: 380px) {
-  .repo-top a[aria-label="Schemata home"] span {
-    display: none;
-  }
+
   .site-header > div {
     width: 96%;
   }
   .site-header > div > div a svg {
     display: none;
   }
+}
+@media (max-width: 410px) {
+  .site-header > div > a {
+    font-size: 0;
+    gap: 0;
+  }
+
 }

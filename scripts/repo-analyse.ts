@@ -1,4 +1,4 @@
-// Queues a fresh analysis of one repository's latest commit, free and counted towards no limit, like an admin's
+// Queues a fresh analysis of one repository's latest commit, subject only to the spend cap, like an admin's
 // Regenerate on the repository page, then waits for the worker and prints what it made.
 //   npm run repo:analyse -- owner/repo [--no-wait]
 // The worker must be running (npm run worker) against the same database.
@@ -25,7 +25,9 @@ async function main() {
   const repo = check.repo;
   if (!repo.latestSha) throw new Error("Couldn't read the latest commit. Try again in a minute.");
 
-  const eventId = await startUncountedRepoRun(null, "cli");
+  const budget = await startUncountedRepoRun(null, "cli");
+  if (!budget.ok) throw new Error(budget.message);
+  const { eventId } = budget;
   const payload: RepoJobPayload = { repoId: repo.id, sha: repo.latestSha, distinctId: "cli", force: true, engineVersion: ENGINE_VERSION };
   const job = await enqueue(REPO_JOB_KIND, payload, { dedupeKey: repoJobKey(repo.id, repo.latestSha), eventId, maxAttempts: 1 });
   console.log(`${job.existing ? "Already running" : "Queued"}: ${repo.owner}/${repo.name} @ ${repo.latestSha.slice(0, 7)}, engine v${ENGINE_VERSION} (job ${job.id})`);
@@ -48,6 +50,9 @@ async function main() {
       sha: repo.latestSha, engine: a.engineVersion, model: a.model, mock: a.isMock,
       cost: a.costUsd, ms: a.totalMs, cacheLookup: Date.now() - lookup,
       layout: !!a.layout, geometry: a.layout && layoutQuality(a.graph,a.layout),
+      allArrows: a.layout && layoutQuality(a.graph,a.layout,true),
+      visible: a.graph.edges.filter(e=>!e.secondary).length,
+      unreachable: a.readStats?.unreachableParts, steps: a.insights?.flows.map(f=>f.steps.length),
       stats: a.readStats, parts: a.graph.parts.map((p) => p.label), edges: a.graph.edges.length,
       flows: a.insights?.flows.map((f) => f.steps.map((s) => s.part)),
     }));

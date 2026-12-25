@@ -17,9 +17,9 @@ async function run(slug) {
   const result = output.split("\n").find(s => s.startsWith("METRICS "));
   const row = { slug, elapsed: Date.now()-started, ok: code === 0 && !!result, ...(result ? JSON.parse(result.slice(8)) : {}) };
   rows.push(row);
-  fs.writeFileSync("dist/benchmark-results.json",JSON.stringify(rows,null,2));
+  fs.writeFileSync(process.env.REPO_BENCH_OUTPUT || "dist/benchmark-results.json",JSON.stringify(rows,null,2));
   if (!row.ok || row.mock || !row.layout) process.exitCode = 1;
 }
 const pending = targets.values();
 async function worker() { for (const slug of pending) await run(slug); }
-Promise.all([worker(),worker()]).then(() => console.table(rows.map(({slug,ok,elapsed,cost,layout})=>({slug,ok,elapsed,cost,layout}))));
+Promise.all([worker(),worker()]).then(() => console.table(rows.map(({slug,ok,elapsed,cost,parts,visible,edges,geometry,unreachable,steps})=>({slug,ok,seconds:elapsed/1000,cost,parts:parts?.length,visible,edges,crossings:geometry?.crossings,unreachable,flows:steps?.length,steps:steps?.join("/")}))));

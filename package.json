@@ -26,6 +26,7 @@
   "dependencies": {
     "@aws-sdk/client-sesv2": "^3.1189.0",
     "@google/genai": "^3.6.1",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "@sentry/nextjs": "^11.28.0",
     "@sentry/node": "^11.28.0",
     "@xyflow/react": "^13.1.0",

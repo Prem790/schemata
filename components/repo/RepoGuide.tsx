@@ -567,10 +567,10 @@ export function RepoGuide({
         ))}
       {section === "Ask" && ownAiKey && (
         <div role="group" aria-label="Who answers" className="mb-4 flex flex-wrap gap-2">
-          <button className={action + " aria-pressed:bg-muted"} aria-pressed={!ownAi} onClick={() => useOwnAi(false)}>
+          <button className={action + " aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground aria-pressed:hover:bg-primary"} aria-pressed={!ownAi} onClick={() => useOwnAi(false)}>
             Schemata answers
           </button>
-          <button className={action + " aria-pressed:bg-muted"} aria-pressed={ownAi} onClick={() => useOwnAi(true)}>
+          <button className={action + " aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground aria-pressed:hover:bg-primary"} aria-pressed={ownAi} onClick={() => useOwnAi(true)}>
             Use your own AI
           </button>
         </div>

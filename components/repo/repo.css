@@ -99,3 +99,23 @@ section[aria-label="Repository guide"] {
   pointer-events: auto !important;
   cursor: pointer;
 }
+
+/* The own-AI chat (TensorPass AI Connect) in our colours. Its tokens read ours, so it follows light and dark. */
+section.own-ai {
+  color-scheme: inherit;
+  --aic-surface: var(--background);
+  --aic-ground: var(--muted);
+  --aic-ink: var(--foreground);
+  --aic-muted: var(--muted-foreground);
+  --aic-border: var(--border);
+  --aic-field-edge: color-mix(in srgb, var(--foreground) 55%, var(--background));
+  --aic-accent: var(--primary);
+  --aic-accent-ink: var(--primary-foreground);
+  --aic-focus: var(--ring);
+  --aic-halo: color-mix(in srgb, var(--ring) 22%, var(--background));
+  --aic-cyan: var(--primary);
+  --aic-cyan-soft: var(--primary);
+  --aic-cyan-faint: var(--accent);
+  --aic-danger: var(--destructive);
+  --aic-radius: 16px;
+}

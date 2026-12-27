@@ -33,6 +33,7 @@ export default function OwnAiChat({ owner, name, siteKey, suggestions }: Props) 
         title={`Ask about ${name}`}
         suggestions={suggestions}
         toolLabels={LABELS}
+        className="own-ai"
         credit
       />
     </AiConnectProvider>

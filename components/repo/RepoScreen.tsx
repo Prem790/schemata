@@ -166,7 +166,7 @@ function Body({ repo, state, user, admin, path }: { repo: RepoRow; state: RepoSt
       )}
 
       <RepoFeedback key={"rating-" + a.id} analysisId={a.id} />
-      <DeferredGuide key={a.id} owner={repo.owner} name={repo.name} sha={a.sha} signed={!!user} siteKey={user ? null : config.turnstileSiteKey ?? null} allowance={user ? config.askLimits.user : config.askLimits.guest} graph={g} facts={a.facts} notes={a.insights} />
+      <DeferredGuide key={a.id} owner={repo.owner} name={repo.name} sha={a.sha} signed={!!user} siteKey={user ? null : config.turnstileSiteKey ?? null} ownAiKey={config.aiConnectSiteKey ?? null} allowance={user ? config.askLimits.user : config.askLimits.guest} graph={g} facts={a.facts} notes={a.insights} />
       {a.notes.length > 0 && <section className="space-y-3">
         {a.notes.map((n) => (
           <p key={n} className="text-sm text-muted-foreground">

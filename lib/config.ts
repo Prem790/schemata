@@ -187,6 +187,10 @@ export const config = {
   get spendEstimates() {
     return { design: 0.10, repo: 0.05, repo_chat: 0.005 };
   },
+  /** TensorPass site key (public). Set, the Ask tab offers answers from the visitor's own AI account. */
+  get aiConnectSiteKey() {
+    return process.env.TENSORPASS_SITE_KEY?.trim() || undefined;
+  },
   get askLimits() {
     const cap = Number(process.env.REPO_CHAT_DAILY_CAP ?? 100);
     return {

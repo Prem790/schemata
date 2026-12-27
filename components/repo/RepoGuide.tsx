@@ -2,6 +2,7 @@
 import { askBody } from "@/lib/repo/askContext";
 import { track, visitorHeaders } from "@/lib/analytics/client";
 
+import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
 import { moduleWords, proseTokens } from "@/lib/repo/display";
 import type { RepoAnalysis } from "@/lib/db/repos";
@@ -10,6 +11,9 @@ import { githubUrl, repoPagePath } from "@/lib/repo/names";
 import { RepoFeedback } from "./RepoFeedback";
 import { useTurnstile } from "@/components/Turnstile";
 
+// Loaded on the first click, so a page that never opens it downloads none of it.
+const OwnAiChat = dynamic(() => import("./OwnAiChat"), { ssr: false, loading: () => <p>Loading the chat…</p> });
+
 export type GuideProps = Pick<RepoAnalysis, "graph" | "facts" | "sha"> & {
   notes: RepoAnalysis["insights"];
   owner: string;
@@ -17,6 +21,8 @@ export type GuideProps = Pick<RepoAnalysis, "graph" | "facts" | "sha"> & {
   signed: boolean;
   siteKey: string | null;
   allowance: number;
+  /** TensorPass site key. Without one the visitor cannot use their own AI here. */
+  ownAiKey: string | null;
   requestPart?: {label:string};
 };
 type Turn = { proof?: string; eventId?: string; question: string; answer: { text: string; paths: string[] } };
@@ -60,7 +66,7 @@ export function RepoGuide({
   sha,
   signed,
   siteKey,
-  allowance, requestPart,
+  allowance, ownAiKey, requestPart,
 }: GuideProps) {
   const [section, setSection] = useState<Section>("Overview");
   const viewed = useRef<Section | null>(null);
@@ -80,6 +86,7 @@ export function RepoGuide({
   const [confirming, confirmClear] = useState(false);
   const [pending, wait] = useState(false);
   const [error, report] = useState("");
+  const [ownAi, useOwnAi] = useState(false);
   const [origin, setOrigin] = useState("");
   const host = useRef<HTMLElement>(null);
   const flow = notes?.flows[index];
@@ -558,7 +565,25 @@ export function RepoGuide({
         ) : (
           <p>No verified execution flows in this analysis.</p>
         ))}
-      {section === "Ask" && (
+      {section === "Ask" && ownAiKey && (
+        <div role="group" aria-label="Who answers" className="mb-4 flex flex-wrap gap-2">
+          <button className={action + " aria-pressed:bg-muted"} aria-pressed={!ownAi} onClick={() => useOwnAi(false)}>
+            Schemata answers
+          </button>
+          <button className={action + " aria-pressed:bg-muted"} aria-pressed={ownAi} onClick={() => useOwnAi(true)}>
+            Use your own AI
+          </button>
+        </div>
+      )}
+      {section === "Ask" && ownAiKey && ownAi && (
+        <OwnAiChat
+          owner={owner}
+          name={name}
+          siteKey={ownAiKey}
+          suggestions={notes?.flows.slice(0, 2).map((f) => "How does this flow work? " + readable(f.title)) ?? []}
+        />
+      )}
+      {section === "Ask" && !(ownAiKey && ownAi) && (
         <>
           <p className="mb-3 text-muted-foreground">
             Answers use source excerpts at {sha.slice(0, 7)}.{" "}

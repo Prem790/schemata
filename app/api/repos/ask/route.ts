@@ -1,4 +1,5 @@
 import { sign, verifySignature } from "@/lib/guest/sign";
+import { allowedFiles } from "@/lib/repo/allowedFiles";
 import { preview } from "@/lib/repo/askContext";
 import { captureServer, visitor } from "@/lib/analytics/server";
 import { guestCookieHeader, guestIdentity } from "@/lib/guest/cookie";
@@ -172,17 +173,7 @@ export async function POST(req: Request) {
     outcome("failed");
     return fail(403, "Verification failed. Reload and try again.");
   }
-  const allowed = new Set(
-    [
-      ...a.graph.parts.flatMap((p) => [p.main, ...p.paths]),
-      ...(a.insights?.files ?? []).map((f) => f.path),
-    ].filter(
-      (p): p is string =>
-        !!p &&
-        !/[\\\x00-\x1f]/.test(p) &&
-        p.split("/").every((s) => !!s && s !== "." && s !== ".."),
-    ),
-  );
+  const allowed = allowedFiles(a);
   if (!allowed.size) {
     outcome("no_source");
     return fail(422, "No files available");

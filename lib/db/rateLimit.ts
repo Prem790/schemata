@@ -259,6 +259,21 @@ export async function startUncountedRepoRun(userId: string | null, ip: string): 
   return withEvent(`repo-free:${userId ?? ip}`, async () => null, { userId, guestId: null, ip, viaApiKey: false, kind: "repo", uncounted: true });
 }
 
+export type RepoUsage = { limit: number; used: number; remaining: number };
+
+/** Repository analyses a signed-in user has used in the last 24 hours (failed and uncounted runs are free), against
+ * their daily limit (0: no limit). Shown under the Generate button. */
+export async function repoUsage(userId: string): Promise<RepoUsage> {
+  const limit = config.rateLimits.repoUserPerDay;
+  const { rows } = await (await db()).query<{ n: number }>(
+    `SELECT count(*)::int AS n FROM generation_events
+      WHERE user_id = $1 AND kind = 'repo' AND ${NOT_FAILED} AND started_at > now() - interval '24 hours'`,
+    [userId],
+  );
+  const used = rows[0].n;
+  return { limit, used, remaining: limit > 0 ? Math.max(0, limit - used) : 0 };
+}
+
 export type UserUsage = { limit: number; used: number; remaining: number };
 
 /** Designs a signed-in user has started in the last 24 hours, against their daily limit (0: no limit). */

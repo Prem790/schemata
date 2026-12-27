@@ -12,6 +12,7 @@ import { Logo } from "@/components/Logo";
 import { Button } from "@/components/ui/button";
 import { isAdminEmail } from "@/lib/admin";
 import { config } from "@/lib/config";
+import { type RepoUsage, repoUsage } from "@/lib/db/rateLimit";
 import type { RepoAnalysis } from "@/lib/db/repos";
 import type { RepoRow } from "@/lib/db/repos";
 import type { RepoCheck } from "@/lib/repo/check";
@@ -39,6 +40,9 @@ export async function RepoScreen({ check, requested, user }: { check: RepoCheck;
   const state = await repoState(repo);
   const engine = state.analysis?.engineVersion;
   const account = user?.id;
+  const admin = isAdminEmail(user?.email);
+  // Only needed for the Generate button; if the count can't be read, the button shows the plain limit instead.
+  const usage = user && !admin && !state.analysis ? await repoUsage(user.id).catch(() => null) : null;
   // Confirm the cached page mounted, avoiding speculative Next link prefetches.
   async function recordHit(anonymous: string) {
     "use server";
@@ -49,7 +53,7 @@ export async function RepoScreen({ check, requested, user }: { check: RepoCheck;
     <RepoShell user={user} back={canonical}>
       <RepoVisit path={canonical} recordHit={engine != null && process.env.POSTHOG_KEY ? recordHit : undefined} />
       {!state.analysis?.layout && <RepoHeader repo={repo} />}
-      <Body repo={repo} state={state} user={user} admin={isAdminEmail(user?.email)} path={canonical} />
+      <Body repo={repo} state={state} user={user} admin={admin} usage={usage} path={canonical} />
     </RepoShell>
   );
 }
@@ -112,7 +116,7 @@ function RepoHeader({ repo }: { repo: RepoRow }) {
   );
 }
 
-function Body({ repo, state, user, admin, path }: { repo: RepoRow; state: RepoState; user: SessionUser | null; admin: boolean; path: string }) {
+function Body({ repo, state, user, admin, usage, path }: { repo: RepoRow; state: RepoState; user: SessionUser | null; admin: boolean; usage: RepoUsage | null; path: string }) {
   const actions = (mode: "generate" | "refresh" | "upgrade" | "admin") => (
     <RepoActions
       owner={repo.owner}
@@ -120,6 +124,8 @@ function Body({ repo, state, user, admin, path }: { repo: RepoRow; state: RepoSt
       mode={mode}
       guest={!user}
       admin={admin}
+      usage={usage}
+      allowance={{ user: config.rateLimits.repoUserPerDay, guest: config.rateLimits.repoGuestPerDay }}
       turnstileSiteKey={user ? null : (config.turnstileSiteKey ?? null)}
       initial={state.job ? { status: state.job.status as "queued" | "running" | "failed", progress: state.job.progress, error: state.job.error } : null}
       pagePath={path}

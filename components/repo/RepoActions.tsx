@@ -9,6 +9,21 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useTurnstile } from "@/components/Turnstile";
 
+const repos = (n: number) => `${n} ${n === 1 ? "repository" : "repositories"}`;
+
+/** The line under "Generate diagram": what a click costs, and for a signed-in user how many are left today. */
+export function allowanceText(admin: boolean, guest: boolean, usage: { limit: number; remaining: number } | null, allowance: { user: number; guest: number }): string {
+  if (admin) return "Free for admins.";
+  if (guest) {
+    const signedIn = allowance.user > 0 ? `${allowance.user} a day when signed in` : "more when signed in";
+    return allowance.guest > 0 ? `Free: ${repos(allowance.guest)} a day without an account, ${signedIn}.` : `Sign in to analyse a repository, ${signedIn}.`;
+  }
+  if (allowance.user <= 0) return "";
+  if (!usage) return `Uses 1 of your ${allowance.user} daily repository analyses.`;
+  if (usage.remaining <= 0) return `You've used all ${usage.limit} repository analyses for today.`;
+  return `Uses 1 analysis · ${usage.remaining} of ${usage.limit} left today.`;
+}
+
 /** generate: no diagram yet. refresh: newer commits. upgrade: made by an older engine. admin: the owner's free rerun. */
 type Mode = "generate" | "refresh" | "upgrade" | "admin";
 type Initial = { status: "queued" | "running" | "failed"; progress: string | null; error: string | null } | null;
@@ -23,6 +38,8 @@ export function RepoActions({
   mode,
   guest,
   admin = false,
+  usage = null,
+  allowance,
   turnstileSiteKey,
   initial,
   pagePath,
@@ -32,6 +49,10 @@ export function RepoActions({
   mode: Mode;
   guest: boolean;
   admin?: boolean;
+  /** Today's repository analyses for a signed-in user, when known. */
+  usage?: { limit: number; remaining: number } | null;
+  /** Daily limits from the server's settings, so the text never disagrees with them. */
+  allowance: { user: number; guest: number };
   turnstileSiteKey: string | null;
   initial: Initial;
   pagePath: string;
@@ -150,11 +171,7 @@ export function RepoActions({
       )}
       {mode === "generate" && (
         <p className="text-xs text-muted-foreground">
-          {admin
-            ? "Free for admins."
-            : guest
-              ? "Free: 1 repository a day without an account, 5 a day when signed in."
-              : "Uses 1 of your 5 repository analyses today."}
+          {allowanceText(admin, guest, usage, allowance)}
         </p>
       )}
       {error && (

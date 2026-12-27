@@ -18,6 +18,8 @@ export default function PrivacyPage() {
         <p>Guest questions and answers are kept in this browser’s local storage (up to 20 per repository and commit). Anyone using this browser profile may see them. Signed-in history is stored in your account until you clear it or delete the account. The last 20 answers appear on the page.</p>
         <p>When you send feedback, we store your message, optional rating, page path, browser information and account email or optional guest email. We use a hashed network address to limit submissions. We link map and answer ratings to your account or guest cookie. Guest answer ratings reference a usage event without storing your question or answer text.</p>
         <p>Use Clear history in Ask to remove history for the displayed commit. Clearing site data removes all guest history in that browser. Clearing answers does not reset usage limits or delete usage records. Backups expire on the schedule below.</p>
+        <p>We may use your questions, answers and feedback to improve the service and train or tune the models that power it. We do not sell your personal data, and we do not use it for advertising.</p>
+        <p>If you choose "Use your own AI", your question and the public source files it needs go from your browser to the AI account you sign in with, through TensorPass AI Connect. That provider's privacy policy applies.</p>
       </Section>
       <Section title="What we collect">
         <List>

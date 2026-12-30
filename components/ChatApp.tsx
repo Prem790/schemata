@@ -1,12 +1,13 @@
 "use client";
 
-import { PanelLeft } from "lucide-react";
-import { SiteFeedback } from "./SiteFeedback";
+import "./chat.css";
+import { Menu, PanelLeft } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { identify } from "@/lib/analytics/client";
 import type { ConversationSummary } from "@/lib/db/store";
 import { type GuestChatEntry, clearGuestChats, guestChatTitle, loadGuestChats, saveGuestChats } from "@/lib/guestChat";
+import type { InputMode } from "@/lib/inputMode";
 import { savePendingPrompt, takePendingPrompt } from "@/lib/pendingPrompt";
 import type { SessionUser } from "@/lib/session";
 import { useChat } from "@/lib/useGenerationStream";
@@ -16,11 +17,14 @@ import dynamic from "next/dynamic";
 const AssistantMessage = dynamic(() => import("./AssistantMessage").then(m => m.AssistantMessage));
 import { Composer } from "./Composer";
 import { EmptyState } from "./EmptyState";
+import { ChatSkeleton } from "./ReplyProgress";
 import { Sidebar } from "./Sidebar";
 const SignInDialog = dynamic(() => import("./SignInDialog").then(m => m.SignInDialog));
 const DeleteChatDialog = dynamic(() => import("./DeleteChatDialog").then((m) => m.DeleteChatDialog));
 import { useTurnstile } from "./Turnstile";
 import { UserMessage } from "./UserMessage";
+import { VersionMenu, versionsOf } from "./VersionMenu";
+const ShareButton = dynamic(() => import("./ExportMenus").then((m) => m.ShareButton));
 
 export type Health = {
   ok: boolean;
@@ -79,9 +83,9 @@ async function importGuestChats(): Promise<string | null> {
   if (retry.length) saveGuestChats({ chats: retry, activeId: null });
   else clearGuestChats();
 
-  if (saved.size) toast.success(saved.size === 1 ? "Your guest chat is saved to your account." : `${saved.size} guest chats saved to your account.`);
-  if (expired) toast.error(expired === 1 ? "One guest chat had expired, so it couldn't be saved." : `${expired} guest chats had expired, so they couldn't be saved.`);
-  if (retry.length) toast.error("Some guest chats couldn't be saved right now. Reload the page to try again.");
+  if (saved.size) toast.success(saved.size === 1 ? "Your guest design is saved to your account." : `${saved.size} guest designs saved to your account.`);
+  if (expired) toast.error(expired === 1 ? "One guest design had expired, so it couldn't be saved." : `${expired} guest designs had expired, so they couldn't be saved.`);
+  if (retry.length) toast.error("Some guest designs couldn't be saved right now. Reload the page to try again.");
 
   return (activeId && saved.get(activeId)) || [...saved.values()].at(-1) || null;
 }
@@ -99,9 +103,12 @@ function saveGuestChatsToAccount(): Promise<string | null> {
 
 type GuestInfo = { remaining: number; limit: number; maxDiagrams: number; siteKey: string | null };
 
-export function ChatApp({session}:{session:{ user: SessionUser | null; historyEnabled:boolean }}) {
+/** `openId`: the saved design named in the address (?c=), opened as the page loads. */
+export function ChatApp({ session, openId = null }: { session: { user: SessionUser | null; historyEnabled: boolean }; openId?: string | null }) {
   const [conversations, setConversations] = useState<ConversationSummary[] | null>(null);
   const [notFound, setNotFound] = useState(false);
+  // Until the design in the address is here, the page shows its shape rather than an empty start.
+  const [opening, setOpening] = useState(!!openId && !!session.user);
   // Guest mode: a visitor without an account on a server with accounts. Their chat stays in this tab.
   const guest = !!session?.historyEnabled && !session.user;
   const [guestInfo, setGuestInfo] = useState<GuestInfo | null>(null);
@@ -127,7 +134,7 @@ export function ChatApp({session}:{session:{ user: SessionUser | null; historyEn
     } catch {
       // Show an empty list rather than loading forever; the next save or reload tries again.
       setConversations((c) => c ?? []);
-      toast.error("Couldn't load your chats. Reload the page to try again.", { id: "chats-load" });
+      toast.error("Couldn't load your designs. Reload the page to try again.", { id: "chats-load" });
     }
   }, []);
 
@@ -144,14 +151,16 @@ export function ChatApp({session}:{session:{ user: SessionUser | null; historyEn
     },
   });
   const [prompt, setPrompt] = useState("");
-  const [types, setTypes] = useState<DiagramType[]>(["component", "sequence"]);
+  const [types, setTypes] = useState<DiagramType[]>([]);
+  const [mode, setMode] = useState<InputMode>("design");
+  // The version on screen: the last one whose message has scrolled up to the reading line.
+  const [reading, setReading] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   // Phones and small tablets: the sidebar is a drawer, closed until asked for.
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [toDelete, setToDelete] = useState<ConversationSummary | null>(null);
   const [health, setHealth] = useState<Health | null>(null);
   const threadRef = useRef<HTMLDivElement>(null);
-  const stickToBottom = useRef(true);
 
   // Who is signed in; then their chats, and the chat named in the URL (if any).
   useEffect(() => {
@@ -168,7 +177,7 @@ export function ChatApp({session}:{session:{ user: SessionUser | null; historyEn
     let cancelled = false;
     (async () => {
       // Just signed in from guest mode: every guest chat is saved to the account, and the one in use is opened.
-      if (hasGuestChatsToSave()) setBusy("Saving your guest chats…");
+      if (hasGuestChatsToSave()) setBusy("Saving your guest designs");
       const imported = await saveGuestChatsToAccount();
       if (cancelled) return;
       if (imported) {
@@ -184,9 +193,8 @@ export function ChatApp({session}:{session:{ user: SessionUser | null; historyEn
         send(pending.prompt, pending.types);
         return;
       }
-      const c = imported ? null : new URL(window.location.href).searchParams.get("c");
-      if (c) open(c);
-    })();
+      if (openId && !imported) await open(openId);
+    })().finally(() => setOpening(false));
     return () => {
       cancelled = true;
     };
@@ -258,7 +266,6 @@ export function ChatApp({session}:{session:{ user: SessionUser | null; historyEn
       } catch {}
       return !o;
     });
-  const showSidebar = () => (window.innerWidth < 768 ? setDrawerOpen(true) : toggleSidebar());
   // The drawer is for small screens only: close it if the window grows past that.
   useEffect(() => {
     const wide = window.matchMedia("(min-width: 768px)");
@@ -267,19 +274,35 @@ export function ChatApp({session}:{session:{ user: SessionUser | null; historyEn
     return () => wide.removeEventListener("change", onChange);
   }, []);
 
-  // Follow new content while generating, unless the user has scrolled up to read.
+  // A new message goes to the top of the page, with its reply filling in below it; so does the last one of a reopened
+  // design. Nothing scrolls by itself after that.
+  const lastTurn = turns.at(-1)?.id;
   useEffect(() => {
-    const el = threadRef.current;
-    if (el && stickToBottom.current) el.scrollTo({ top: el.scrollHeight });
-  }, [turns]);
+    if (lastTurn) document.getElementById(`turn-${lastTurn}`)?.scrollIntoView({ block: "start" });
+  }, [lastTurn]);
+  const versions = versionsOf(turns);
   const onScroll = () => {
     const el = threadRef.current;
-    if (el) stickToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    if (!el) return;
+    const left = el.scrollHeight - el.scrollTop - el.clientHeight;
+    if (versions.length < 2) return;
+    const line = el.getBoundingClientRect().top + el.clientHeight / 3;
+    const passed = versions.filter((v) => (document.getElementById(`turn-${v.id}`)?.getBoundingClientRect().top ?? Infinity) <= line);
+    setReading((left < 8 ? versions.at(-1) : (passed.at(-1) ?? versions[0]))!.id);
+  };
+  // A new or reopened design starts at its newest version.
+  const newest = versions.at(-1)?.id ?? null;
+  useEffect(() => setReading(newest), [newest]);
+  /** Goes to a version's message, and moves the keyboard there too. */
+  const goToVersion = (id: string) => {
+    const el = document.getElementById(`turn-${id}`);
+    if (!el) return;
+    el.scrollIntoView({ block: "start", behavior: "smooth" });
+    el.focus({ preventScroll: true });
   };
 
   const open = async (id: string) => {
     setNotFound(false);
-    stickToBottom.current = true;
     const loaded = await load(id);
     if (!loaded) {
       setNotFound(true);
@@ -289,27 +312,33 @@ export function ChatApp({session}:{session:{ user: SessionUser | null; historyEn
       setTypes(loaded[loaded.length - 1].types);
     }
   };
-  const submit = () => {
+  const start = (text: string, wanted: DiagramType[]) => {
     if (guest && guestInfo?.remaining === 0) {
-      savePendingPrompt({ prompt: prompt.trim(), types });
+      savePendingPrompt({ prompt: text, types: wanted });
       setSignIn("limit");
       return;
     }
-    stickToBottom.current = true;
     setNotFound(false);
     if (guest && !guestActiveRef.current) setGuestActive(crypto.randomUUID());
-    send(prompt.trim(), types);
-    setPrompt("");
+    send(text, wanted);
+  };
+  const submit = () => {
+    start(prompt.trim(), types);
+    if (!(guest && guestInfo?.remaining === 0)) setPrompt("");
   };
   const fillExample = (p: string, t: DiagramType[]) => {
+    setMode("design");
     setPrompt(p);
-    setTypes(t);
+    setTypes(t.slice(0, max ?? 4));
+    setTimeout(() => document.querySelector<HTMLTextAreaElement>("#prompt")?.focus());
   };
   const newChat = () => {
     reset();
     if (guest) setGuestActive(null); // the earlier guest chats stay in the list
     setNotFound(false);
     setPrompt("");
+    setTypes([]);
+    setMode("design");
   };
   /** Guests: reopen one of the chats kept in this tab. */
   const openGuestChat = (id: string) => {
@@ -320,24 +349,23 @@ export function ChatApp({session}:{session:{ user: SessionUser | null; historyEn
     setGuestActive(id);
     if (chat.turns.length) setTypes(chat.turns[chat.turns.length - 1].types);
     setNotFound(false);
-    stickToBottom.current = true;
   };
   /** Deletes a chat once confirmed in the dialog. */
   const remove = async (id: string) => {
     if (guest) {
       setGuestChats((prev) => prev.filter((c) => c.id !== id));
       if (id === guestActiveRef.current) newChat();
-      toast.success("Chat deleted");
+      toast.success("Design deleted");
       return;
     }
     const res = await fetch(`/api/conversations/${id}`, { method: "DELETE" }).catch(() => null);
-    if (!res?.ok) return void toast.error("Couldn't delete the chat. Try again.");
+    if (!res?.ok) return void toast.error("Couldn't delete the design. Try again.");
     if (id === conversationId) newChat();
     refreshList();
-    toast.success("Chat deleted");
+    toast.success("Design deleted");
   };
   // The account menu signs out and goes home; meanwhile the page shows why it's waiting.
-  const signOut = () => setBusy("Signing you out…");
+  const signOut = () => setBusy("Signing you out");
 
   // Ctrl+K (Cmd+K on a Mac): new chat, from anywhere in the app.
   const newChatRef = useRef(newChat);
@@ -348,7 +376,8 @@ export function ChatApp({session}:{session:{ user: SessionUser | null; historyEn
         e.preventDefault();
         newChatRef.current();
         setDrawerOpen(false);
-        document.querySelector<HTMLTextAreaElement>("#prompt")?.focus();
+        // After the bar has switched back to designing, if it was on repositories.
+        setTimeout(() => document.querySelector<HTMLTextAreaElement>("#prompt")?.focus());
       }
     };
     window.addEventListener("keydown", onKey);
@@ -365,12 +394,16 @@ export function ChatApp({session}:{session:{ user: SessionUser | null; historyEn
   }));
   // Header: the name of the design being worked on (latest reply's spec), else the saved chat name.
   const latestSpecTitle = [...turns].reverse().find((t) => t.stream.spec)?.stream.spec?.title;
-  const title = latestSpecTitle ?? activeTitle ?? (turns.length ? "New design" : "New chat");
+  const title = latestSpecTitle ?? activeTitle ?? "New design";
+  // No number until the server has said: 4 for guests, more once signed in.
+  const max = guest ? (guestInfo?.maxDiagrams ?? null) : (health?.maxDiagrams ?? null);
+  const shown = turns.find((t) => t.id === reading) ?? turns.at(-1);
+  const canShare = !!shown?.versionId && !shown.stream.running && shown.stream.cards.some((c) => c.phase === "done");
 
   if (busy) return <BrandLoader label={busy} />;
 
   return (
-    <div className="flex h-dvh overflow-hidden">
+    <div className="chat flex h-dvh overflow-hidden">
       <Sidebar
         open={sidebarOpen}
         onClose={toggleSidebar}
@@ -388,42 +421,53 @@ export function ChatApp({session}:{session:{ user: SessionUser | null; historyEn
         onSignIn={() => setSignIn("save")}
       />
 
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border px-3">
-          <button onClick={showSidebar} className={`icon-btn ${sidebarOpen ? "md:hidden" : ""}`} title="Open sidebar" aria-label="Open sidebar">
-            <PanelLeft size={18} />
+      <main className="flex min-w-0 flex-1 flex-col">
+        <header className="mx-auto flex min-h-16 w-full max-w-[1152px] shrink-0 items-center gap-2 px-2 md:px-4">
+          <button type="button" onClick={() => setDrawerOpen(true)} className="icon-btn md:hidden" aria-label="Designs and repositories">
+            <Menu size={20} />
           </button>
-          <h1 className="truncate text-sm font-medium">{title}</h1>
-          <SiteFeedback />
+          {!sidebarOpen && (
+            <button type="button" onClick={toggleSidebar} className="icon-btn max-md:hidden" title="Open sidebar" aria-label="Open sidebar">
+              <PanelLeft size={18} />
+            </button>
+          )}
+          <h1 className="min-w-0 flex-1 truncate text-lg font-semibold tracking-tight sm:text-xl">{title}</h1>
+          <VersionMenu versions={versions} current={reading} onPick={goToVersion} />
+          {canShare && <ShareButton key={shown!.versionId} versionId={shown!.versionId!} className="font-semibold max-sm:hidden" />}
         </header>
 
         {guest && (
-          <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border bg-muted/60 px-4 py-2 text-xs">
-            <p>
-              <span className="font-medium">Guest mode:</span> chats aren&apos;t saved ·{" "}
-              {guestInfo ? `${guestInfo.remaining} of ${guestInfo.limit} free designs left` : "checking your free designs…"}
-            </p>
-            <button type="button" onClick={() => setSignIn("save")} className="shrink-0 font-medium text-link hover:underline">
-              Sign in to save
-            </button>
+          <div className="mx-auto w-full max-w-[1152px] shrink-0 px-3 md:px-4">
+            <div className="flex items-center justify-between gap-3 rounded-lg bg-muted px-3 py-1 text-xs max-md:min-h-11">
+              <p>
+                {guestInfo ? `${guestInfo.remaining} of ${guestInfo.limit} free designs left today.` : "Guest mode."} Designs aren&apos;t saved.
+              </p>
+              <button type="button" onClick={() => setSignIn("save")} className="min-h-8 shrink-0 rounded-sm font-semibold text-link hover:underline max-md:min-h-11">
+                Sign in to save
+              </button>
+            </div>
           </div>
         )}
 
-        <div ref={threadRef} onScroll={onScroll} className="flex-1 overflow-y-auto">
-          {loading ? (
-            <BrandLoader variant="inline" label="Opening your chat…" />
+        <div ref={threadRef} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto">
+          {loading || opening ? (
+            <ChatSkeleton />
           ) : turns.length === 0 ? (
             <>
-              {notFound && <p className="pt-6 text-center text-sm text-warning">That chat doesn't exist or was deleted.</p>}
+              {notFound && (
+                <p role="alert" className="pt-6 text-center text-sm text-warning">
+                  That design doesn&apos;t exist or was deleted.
+                </p>
+              )}
               <EmptyState onPick={fillExample} />
             </>
           ) : (
-            <div className="mx-auto w-full max-w-4xl space-y-8 px-4 py-8">
-              {turns.map((t) => (
-                <div key={t.id} className="space-y-5">
-                  <UserMessage prompt={t.prompt} types={t.types} versionNo={turns.length > 1 ? t.versionNo : undefined} />
-                  <AssistantMessage turn={t} />
-                </div>
+            <div className="mx-auto w-full max-w-[1152px] space-y-10 px-3 py-6 md:px-4">
+              {turns.map((t, i) => (
+                <section key={t.id} id={`turn-${t.id}`} tabIndex={-1} aria-label={`Message ${i + 1}`} className="scroll-mt-2 space-y-5 outline-none">
+                  <UserMessage prompt={t.prompt} types={t.stream.answer ? [] : t.types} />
+                  <AssistantMessage turn={t} onRetry={running ? undefined : start} />
+                </section>
               ))}
             </div>
           )}
@@ -433,17 +477,20 @@ export function ChatApp({session}:{session:{ user: SessionUser | null; historyEn
         {guest && <div ref={turnstile.ref} className="flex justify-center px-4" />}
 
         <Composer
+          className="mx-auto max-w-[1152px] shrink-0 px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 md:px-4"
+          mode={mode}
+          setMode={setMode}
           prompt={prompt}
           setPrompt={setPrompt}
           types={types}
           setTypes={setTypes}
-          max={guest ? (guestInfo?.maxDiagrams ?? 4) : (health?.maxDiagrams ?? 6)}
+          max={max}
           running={running}
           onSend={submit}
           onStop={stop}
-          placeholder={turns.length ? "Describe a change to this design, e.g. “add email alerts for high-impact gaps”…" : undefined}
+          placeholder={turns.length ? "Describe a change" : undefined}
         />
-      </div>
+      </main>
 
       {toDelete && (
         <DeleteChatDialog

@@ -15,13 +15,14 @@ export async function generateMetadata({
     !h.has("authorization") &&
     !Object.keys(await searchParams).length;
   return {
-    title: "Chat",
+    title: "Designer",
     robots: { index },
     alternates: { canonical: "/chat" },
   };
 }
 
 /** The app, signed in or not: visitors without an account use it in guest mode. */
-export default function ChatPage() {
-  return <AppShell />;
+export default async function ChatPage({ searchParams }: { searchParams: Promise<{ c?: string | string[] }> }) {
+  const { c } = await searchParams;
+  return <AppShell openId={typeof c === "string" ? c : null} />;
 }

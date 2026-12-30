@@ -1,40 +1,31 @@
 "use client";
 
-import { ArrowUpRight } from "lucide-react";
 import { EXAMPLES } from "@/lib/examples";
-import { RepoInput } from "./repo/RepoInput";
 import { DIAGRAM_LABELS, normalizeDiagramTypes, type DiagramType } from "@/lib/uml/types";
 
 export function EmptyState({ onPick }: { onPick: (prompt: string, types: DiagramType[]) => void }) {
   return (
-    <div className="mx-auto flex h-full max-w-3xl flex-col items-center justify-center px-4 py-12">
-      <h2 className="text-2xl font-semibold tracking-tight">What system should we diagram?</h2>
-      <p className="mt-2 text-center text-sm text-muted-foreground">
-        Describe it in plain words, pick the UML diagrams you need, and get validated PlantUML back.
-      </p>
-      <div className="mt-8 grid w-full gap-3 sm:grid-cols-3">
+    <div className="@container mx-auto flex min-h-full max-w-4xl flex-col justify-center px-4 py-10">
+      <h2 className="text-balance text-2xl font-semibold tracking-tight sm:text-3xl">What system should we draw?</h2>
+      <p className="mt-2 max-w-[60ch] text-muted-foreground">Describe it in plain words and choose the diagrams you need. Then ask for changes, and each one makes a new version.</p>
+      <h3 className="mt-8 text-sm font-semibold">Start from an example</h3>
+      <div className="mt-3 grid w-full gap-3 @2xl:grid-cols-3">
         {EXAMPLES.map((ex) => {
           const n = normalizeDiagramTypes(ex.types);
           const types = n.ok ? n.types : [];
           return (
             <button
               key={ex.title}
+              type="button"
               onClick={() => onPick(ex.prompt, types)}
-              className="group rounded-xl border border-border bg-card p-4 text-left transition-colors hover:border-input hover:bg-accent"
+              className="flex flex-col rounded-2xl border border-border bg-card p-4 text-left shadow-sm transition-colors hover:border-input hover:bg-accent"
             >
-              <div className="flex items-start justify-between gap-2">
-                <span className="text-sm font-medium">{ex.title}</span>
-                <ArrowUpRight size={14} className="shrink-0 text-muted-foreground group-hover:text-foreground" />
-              </div>
-              <p className="mt-1 line-clamp-3 text-xs text-muted-foreground">{ex.prompt}</p>
-              <p className="mt-3 text-xs text-muted-foreground">{types.map((t) => DIAGRAM_LABELS[t]).join(" · ")}</p>
+              <span className="font-semibold">{ex.title}</span>
+              <span className="mt-1 line-clamp-3 text-sm text-secondary-foreground">{ex.prompt}</span>
+              <span className="mt-auto pt-3 text-xs text-muted-foreground">{types.map((t) => DIAGRAM_LABELS[t]).join(", ")}</span>
             </button>
           );
         })}
-      </div>
-      <div className="mt-8 w-full max-w-md">
-        <p className="mb-2 text-center text-xs text-muted-foreground">Or map an existing GitHub repository</p>
-        <RepoInput compact />
       </div>
     </div>
   );

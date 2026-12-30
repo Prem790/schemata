@@ -1,32 +1,20 @@
 "use client";
 
-import { MessageSquare, PanelLeftClose, Search, SquarePen, Trash2, X } from "lucide-react";
+import { GitBranch, PanelLeftClose, Search, SquarePen, Trash2, X } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useState } from "react";
+import { groupByDate } from "@/lib/dateGroups";
 import type { ConversationSummary } from "@/lib/db/store";
+import type { MyRepo } from "@/lib/db/repos";
+import { repoPagePath } from "@/lib/repo/names";
 import type { SessionUser } from "@/lib/session";
 import { AccountMenu } from "./AccountMenu";
 import { LegalLinks } from "./LegalPage";
 import { Logo } from "./Logo";
+import { SiteFeedback } from "./SiteFeedback";
 import { ThemeToggle } from "./theme";
+import { Button } from "./ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "./ui/sheet";
-
-function groupByDate(items: ConversationSummary[]) {
-  const startOfToday = new Date();
-  startOfToday.setHours(0, 0, 0, 0);
-  const day = 86_400_000;
-  const groups: { name: string; items: ConversationSummary[] }[] = [
-    { name: "Today", items: [] },
-    { name: "Yesterday", items: [] },
-    { name: "Previous 7 days", items: [] },
-    { name: "Older", items: [] },
-  ];
-  for (const c of items) {
-    const t = new Date(c.updatedAt).getTime();
-    const i = t >= startOfToday.getTime() ? 0 : t >= startOfToday.getTime() - day ? 1 : t >= startOfToday.getTime() - 7 * day ? 2 : 3;
-    groups[i].items.push(c);
-  }
-  return groups.filter((g) => g.items.length);
-}
 
 /** Searching saved chats asks the server (titles and every prompt); a guest's chats are filtered here by title. */
 function useSearch(query: string, local: ConversationSummary[] | null, onServer: boolean, listVersion: unknown) {
@@ -52,6 +40,22 @@ function useSearch(query: string, local: ConversationSummary[] | null, onServer:
   return { searching: true, items: local?.filter((c) => c.title.toLowerCase().includes(lower)) ?? null };
 }
 
+/** The signed-in person's repositories: null while loading, "failed" if they couldn't be read. */
+function useMyRepos(user: SessionUser | null): MyRepo[] | null | "failed" {
+  const [repos, setRepos] = useState<MyRepo[] | null | "failed">(null);
+  const id = user?.id;
+  useEffect(() => {
+    if (!id) return;
+    const ctrl = new AbortController();
+    fetch("/api/repos/mine", { signal: ctrl.signal })
+      .then((r) => (r.ok ? r.json() : Promise.reject()))
+      .then((b) => setRepos(b.repos))
+      .catch(() => !ctrl.signal.aborted && setRepos("failed"));
+    return () => ctrl.abort();
+  }, [id]);
+  return repos;
+}
+
 type Props = {
   /** Open beside the chat on wide screens. */
   open: boolean;
@@ -73,24 +77,43 @@ type Props = {
   onSignIn?: () => void;
 };
 
-/** Chats, search, and the account menu. A column on wide screens; a drawer from the left on phones and small tablets. */
+/** Designs, repositories and the profile. A column on wide screens; a drawer from the left on phones and small tablets. */
 export function Sidebar(props: Props) {
   const { open, drawerOpen, onDrawerChange } = props;
+  const repos = useMyRepos(props.user);
   return (
     <>
       {open && (
-        <aside className="hidden w-64 shrink-0 flex-col border-r border-border bg-card  md:flex">
-          <SidebarBody {...props} inDrawer={false} />
+        <aside aria-label="Designs and repositories" className="my-3 ml-3 hidden w-[272px] shrink-0 flex-col overflow-hidden rounded-3xl border bg-card shadow-md md:flex">
+          <SidebarBody {...props} repos={repos} inDrawer={false} />
         </aside>
       )}
       <Sheet open={drawerOpen} onOpenChange={onDrawerChange}>
-        <SheetContent side="left" showCloseButton={false} className="w-[85vw] max-w-xs gap-0 bg-card p-0  pb-[env(safe-area-inset-bottom)] md:hidden">
-          <SheetTitle className="sr-only">Chats</SheetTitle>
-          <SheetDescription className="sr-only">Your chats, search and account.</SheetDescription>
-          <SidebarBody {...props} inDrawer />
+        <SheetContent side="left" showCloseButton={false} className="w-[86vw] max-w-xs gap-0 bg-card p-0 pb-[env(safe-area-inset-bottom)] md:hidden">
+          <SheetTitle className="sr-only">Designs and repositories</SheetTitle>
+          <SheetDescription className="sr-only">Your designs, your repositories, search and account.</SheetDescription>
+          <SidebarBody {...props} repos={repos} inDrawer />
         </SheetContent>
       </Sheet>
     </>
+  );
+}
+
+const row = "flex min-h-11 items-center rounded-lg px-3 text-sm transition-colors hover:bg-accent md:min-h-9";
+const heading = "px-3 pb-1 pt-4 text-base font-semibold";
+
+function ListSkeleton({ label }: { label: string }) {
+  return (
+    <div className="space-y-3 px-3 py-2">
+      <p role="status" className="sr-only">
+        {label}
+      </p>
+      {[90, 72, 80].map((w) => (
+        <div key={w} className="skeleton-late" aria-hidden>
+          <div className="h-4 rounded-sm bg-skeleton" style={{ width: `${w}%` }} />
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -107,129 +130,172 @@ function SidebarBody({
   onSignOut,
   guest = false,
   onSignIn,
+  repos,
   inDrawer,
-}: Props & { inDrawer: boolean }) {
+}: Props & { repos: ReturnType<typeof useMyRepos>; inDrawer: boolean }) {
   const [query, setQuery] = useState("");
   const { searching, items } = useSearch(query, conversations, !guest && !!user, conversations);
   const close = () => (inDrawer ? onDrawerChange(false) : onClose());
   const afterPick = () => inDrawer && onDrawerChange(false);
   const canSearch = !!historyEnabled && (conversations?.length ?? 0) > 0;
+  const hint = "px-3 py-1 text-sm text-muted-foreground";
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex h-12 shrink-0 items-center justify-between px-3">
+      <div className="flex h-16 shrink-0 items-center justify-between pl-4 pr-2.5">
         {/* The home page. A full page load, so the open chat is closed. */}
-        <a href="/" className="flex items-center gap-2 rounded-md px-1 py-0.5 hover:opacity-80" aria-label="Schemata home">
-          <Logo size={22} />
-          <span className="text-sm font-semibold tracking-tight">Schemata</span>
+        <a href="/" className="flex min-h-11 items-center gap-2 rounded-md hover:opacity-80" aria-label="Schemata home">
+          <Logo size={28} />
+          <span className="font-display text-lg font-semibold tracking-tight">Schemata</span>
         </a>
-        <button onClick={close} className="icon-btn" title={inDrawer ? "Close" : "Close sidebar"} aria-label={inDrawer ? "Close chats" : "Close sidebar"}>
+        <button type="button" onClick={close} className="icon-btn" title={inDrawer ? "Close" : "Close sidebar"} aria-label={inDrawer ? "Close" : "Close sidebar"}>
           {inDrawer ? <X size={18} /> : <PanelLeftClose size={18} />}
         </button>
       </div>
 
-      <div className="space-y-1 px-2">
-        <button
+      <div className="shrink-0 px-2.5">
+        <Button
+          variant="secondary"
+          className="h-11 w-full font-semibold"
+          title="New design (Ctrl K)"
           onClick={() => {
             onNewChat();
             afterPick();
           }}
-          className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-sm transition-colors hover:bg-accent"
         >
-          <SquarePen size={16} /> New chat
-          <kbd className="ml-auto hidden text-xs text-muted-foreground md:inline">Ctrl K</kbd>
-        </button>
-        {canSearch && (
-          <label className="flex items-center gap-2 rounded-lg border border-input bg-background px-2 focus-within:ring-2 focus-within:ring-ring/50">
-            <Search size={14} className="shrink-0 text-muted-foreground" />
-            <input
-              type="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={(e) => e.key === "Escape" && query && (e.stopPropagation(), setQuery(""))}
-              placeholder="Search chats"
-              aria-label="Search chats"
-              maxLength={100}
-              className="h-8 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden"
-            />
-            {query && (
-              <button type="button" onClick={() => setQuery("")} className="text-muted-foreground hover:text-foreground" aria-label="Clear search">
-                <X size={14} />
-              </button>
+          <SquarePen className="size-4" aria-hidden /> New design
+        </Button>
+        <nav aria-label="Site" className="mt-2">
+          <a href="/" className={row}>
+            Home
+          </a>
+          <Link href="/repos" className={row}>
+            Gallery
+          </Link>
+        </nav>
+      </div>
+
+      <div className="min-h-0 flex-1 overflow-y-auto px-2.5 pb-4">
+        <section aria-labelledby={`designs-${inDrawer}`}>
+          <h2 id={`designs-${inDrawer}`} className={heading}>
+            Designs
+          </h2>
+          {canSearch && (
+            <label className="mb-1 mt-1 flex items-center gap-2 rounded-lg border border-input px-3 focus-within:border-ring">
+              <Search size={14} className="shrink-0 text-muted-foreground" aria-hidden />
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => e.key === "Escape" && query && (e.stopPropagation(), setQuery(""))}
+                placeholder="Search designs"
+                aria-label="Search designs"
+                maxLength={100}
+                className="h-11 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground md:h-9 md:text-sm [&::-webkit-search-cancel-button]:hidden"
+              />
+              {query && (
+                <button type="button" onClick={() => setQuery("")} className="-mr-2 grid size-8 place-items-center text-muted-foreground hover:text-foreground" aria-label="Clear search">
+                  <X size={14} />
+                </button>
+              )}
+            </label>
+          )}
+          {guest && <p className={hint}>Kept in this tab only, and gone when you close it. Sign in to keep them.</p>}
+          {guest && conversations?.length === 0 ? null : historyEnabled === false ? (
+            <p className={hint}>Saving is off on this server. Set DATABASE_URL to keep designs.</p>
+          ) : historyEnabled === null || items === null ? (
+            <ListSkeleton label="Loading your designs" />
+          ) : items.length === 0 ? (
+            <p className={hint}>{searching ? `Nothing matches “${query.trim()}”.` : "Designs you make are kept here."}</p>
+          ) : (
+            groupByDate(items).map((g) => (
+              <div key={g.name}>
+                <h3 className="px-3 pb-1 pt-2.5 font-sans text-xs text-muted-foreground">{g.name}</h3>
+                <ul>
+                  {g.items.map((c) => {
+                    const on = c.id === activeId;
+                    return (
+                      <li
+                        key={c.id}
+                        className={`group relative flex items-center rounded-lg border transition-colors ${on ? "border-foreground/10 bg-signal text-signal-ink dark:border-signal/40 dark:bg-signal/15" : "border-transparent hover:bg-accent"}`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onSelect(c.id);
+                            afterPick();
+                          }}
+                          className={`flex min-h-11 min-w-0 flex-1 items-center rounded-lg px-3 text-left text-sm md:min-h-9 ${on ? "font-semibold" : ""}`}
+                          title={c.title}
+                          aria-current={on ? "page" : undefined}
+                        >
+                          <span className="truncate">{c.title}</span>
+                        </button>
+                        {/* Shown on hover, on keyboard focus, and always on touch screens. */}
+                        <button
+                          type="button"
+                          onClick={() => onDelete(c)}
+                          className="grid h-8 w-0 shrink-0 place-items-center overflow-hidden rounded-md hover:text-destructive focus-visible:w-8 group-focus-within:w-8 group-hover:w-8 max-md:size-11 [@media(hover:none)]:w-11"
+                          title="Delete design"
+                          aria-label={`Delete ${c.title}`}
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ))
+          )}
+        </section>
+
+        {user && (
+          <section aria-labelledby={`repos-${inDrawer}`}>
+            <h2 id={`repos-${inDrawer}`} className={heading}>
+              Repos
+            </h2>
+            {repos === null ? (
+              <ListSkeleton label="Loading your repositories" />
+            ) : repos === "failed" ? (
+              <p className={hint}>Couldn&apos;t load your repositories. Reload the page to try again.</p>
+            ) : repos.length === 0 ? (
+              <p className={hint}>Repositories you map or ask about are kept here.</p>
+            ) : (
+              <ul>
+                {repos.map((r) => (
+                  <li key={`${r.owner}/${r.name}`}>
+                    <Link href={repoPagePath(r.owner, r.name)} className={`${row} gap-2.5`} title={`${r.owner}/${r.name}`}>
+                      <GitBranch className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                      <span className="truncate">
+                        {r.owner}/{r.name}
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
             )}
-          </label>
+          </section>
         )}
       </div>
 
-      <nav className="mt-3 min-h-0 flex-1 overflow-y-auto px-2" aria-label="Chat history">
-        {guest && (
-          <p className="mb-3 px-2 text-xs leading-5 text-muted-foreground">
-            Guest chats stay in this tab only and are gone when you close it. Sign in to keep them.
-          </p>
-        )}
-        {guest && conversations?.length === 0 ? null : historyEnabled === false ? (
-          <p className="px-2 text-xs text-muted-foreground">History is off on this server. Set DATABASE_URL to save chats.</p>
-        ) : historyEnabled === null || items === null ? (
-          <div className="space-y-2 px-2" aria-label="Loading chats">
-            {[0, 1, 2, 3].map((i) => (
-              <div key={i} className="h-6 animate-pulse rounded bg-skeleton" style={{ width: `${90 - i * 12}%` }} />
-            ))}
-          </div>
-        ) : items.length === 0 ? (
-          <p className="px-2 text-xs text-muted-foreground">
-            {searching ? `No chats match “${query.trim()}”.` : "No chats yet. Describe a system below and your designs will appear here."}
-          </p>
-        ) : (
-          groupByDate(items).map((g) => (
-            <div key={g.name} className="mb-4">
-              <p className="px-2 pb-1 text-xs font-medium text-muted-foreground">{g.name}</p>
-              {g.items.map((c) => (
-                <div
-                  key={c.id}
-                  className={`group relative flex items-center rounded-lg transition-colors ${c.id === activeId ? "bg-signal text-signal-ink dark:bg-signal/15" : "text-foreground/85 hover:bg-accent/70"}`}
-                >
-                  <button
-                    onClick={() => {
-                      onSelect(c.id);
-                      afterPick();
-                    }}
-                    className={`flex min-w-0 flex-1 items-center gap-2 px-2 py-1.5 text-left text-sm ${c.id === activeId ? "font-semibold" : ""}`}
-                    title={c.title}
-                    aria-current={c.id === activeId ? "page" : undefined}
-                  >
-                    <MessageSquare size={14} className="shrink-0 text-muted-foreground" />
-                    <span className="truncate">{c.title}</span>
-                    {c.versions > 1 && <span className="shrink-0 text-xs text-muted-foreground">v{c.versions}</span>}
-                  </button>
-                  {/* Shown on hover, on keyboard focus, and always on touch screens. */}
-                  <button
-                    onClick={() => onDelete(c)}
-                    className="mr-1 flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted-foreground opacity-0 transition-opacity hover:text-destructive focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
-                    title="Delete chat"
-                    aria-label={`Delete ${c.title}`}
-                  >
-                    <Trash2 size={13} />
-                  </button>
-                </div>
-              ))}
-            </div>
-          ))
-        )}
-      </nav>
-
-      <div className="shrink-0 border-t border-border px-2 py-2">
+      <div className="shrink-0 border-t border-border p-2.5">
         {guest && onSignIn && (
-          <button
-            type="button"
-            onClick={onSignIn}
-            className="mb-1 w-full rounded-lg bg-secondary px-3 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent"
-          >
+          <Button variant="secondary" className="mb-2 h-11 w-full font-semibold" onClick={onSignIn}>
             Sign in or sign up
-          </button>
+          </Button>
         )}
-        {user && <AccountMenu user={user} variant="sidebar" onSignOut={onSignOut} showChatsLink={false} />}
-        <div className="flex items-center justify-between gap-2 px-1 pt-1">
-          <LegalLinks />
+        {user && <AccountMenu user={user} variant="sidebar" onSignOut={onSignOut} showChatsLink={false} usageKey={conversations} />}
+        <div className="flex min-h-8 items-center justify-between gap-2 px-1 pt-1.5">
+          <span className="flex items-center gap-1 text-xs text-muted-foreground">
+            <LegalLinks className="whitespace-nowrap" />
+            {!user && (
+              <>
+                <span aria-hidden>·</span>
+                <SiteFeedback className="hover:text-foreground hover:underline" />
+              </>
+            )}
+          </span>
           {!user && <ThemeToggle />}
         </div>
       </div>

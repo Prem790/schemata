@@ -614,22 +614,3 @@ export function canDrawFromSpec(type: string, spec: DesignSpec): type is keyof t
       return false;
   }
 }
-
-const EXPLAIN: Record<keyof typeof OTHER_GENERATORS, (spec: DesignSpec) => string> = {
-  usecase: (s) => `This use case diagram shows who uses ${s.title} and what they can do with it: people on the left, outside systems on the right, and each oval inside the box is one goal the system delivers.`,
-  class: (s) => `This class diagram is the domain model of ${s.title}: each box is a kind of record the system keeps, with its fields, and the lines say how records relate and how many of each (e.g. "1" to "0..*").`,
-  state: (s) => `This state diagram shows the lifecycle of ${s.stateMachines[0]?.entity ?? "the main record"}: rounded boxes are its stages, arrows are the events that move it on, and the filled circles mark where it starts and ends.`,
-  communication: (s) => `This communication diagram shows the same main scenario of ${s.title} as the sequence diagram, drawn as a network: the numbers on the links give the order of the messages, and lettered numbers are the failure path.`,
-  activity: (s) => `This activity diagram walks through the main scenario of ${s.title} step by step, with one lane per party: diamonds are decisions where it can fail, and every path ends with what the user is told.`,
-  "interaction-overview": (s) => `This interaction overview shows how the flows of ${s.title} fit together: each box refers to a whole interaction, and the decisions show where the main flow can end early.`,
-  package: (s) => `This package diagram groups the parts of ${s.title} into layers (folders) and shows which layer depends on which.`,
-  deployment: (s) => `This deployment diagram shows where the parts of ${s.title} run: 3D boxes are machines or runtimes with the software they host, and arrows are the connections between them.`,
-  "composite-structure": (s) => `This composite structure diagram shows ${s.title} as one part with its internal parts and how they are wired; the small squares on its edge are the ports where people and outside systems connect.`,
-  timing: (s) => `This timing diagram shows ${s.stateMachines[0]?.entity ?? "the main record"} moving through its states over time, along the success path${s.requirements?.constraints?.length ? `, with the time limit drawn across it` : ""}.`,
-  profile: (s) => `This profile diagram defines the labels (stereotypes such as «ui» or «gateway») used across the diagrams of ${s.title}, each extending the UML Component element.`,
-};
-
-export function otherExplanation(type: keyof typeof OTHER_GENERATORS, spec: DesignSpec): string {
-  return EXPLAIN[type](spec);
-}
-

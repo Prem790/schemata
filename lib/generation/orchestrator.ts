@@ -18,6 +18,7 @@ import {
   REVIEW_SYSTEM,
   reviewUserPrompt,
   reviewLine,
+  diagramNotesPrompt,
 } from "@/lib/llm/prompts";
 import { ReviewOutput, ReviewOutputJsonSchema, type ReviewIssue } from "@/lib/schemas";
 import { DesignSpec, DesignSpecJsonSchema, DiagramOutput, IntentOutput, IntentOutputJsonSchema, DiagramOutputJsonSchema, SpecPatch, SpecPatchJsonSchema, SpecUpdateOutput, SpecUpdateOutputJsonSchema } from "@/lib/schemas";
@@ -31,8 +32,9 @@ import { cleanPlantUml, fixKnownSyntax, precheck } from "@/lib/uml/precheck";
 import type { RenderResult } from "@/lib/uml/render";
 import type { DiagramType } from "@/lib/uml/types";
 import { checkSpec, consolidateDatabases, normalizeFlows, participantNames, pruneUnused } from "./specCheck";
-import { codeDrawnExplanation, componentFromSpec, sequenceFromSpec } from "@/lib/uml/fromSpec";
-import { OTHER_GENERATORS, canDrawFromSpec, otherExplanation } from "@/lib/uml/fromSpecOther";
+import { aboutDiagram, noteFor } from "@/lib/uml/about";
+import { componentFromSpec, sequenceFromSpec } from "@/lib/uml/fromSpec";
+import { OTHER_GENERATORS, canDrawFromSpec } from "@/lib/uml/fromSpecOther";
 import { lintObjectDiagram } from "@/lib/uml/objectLint";
 import { type Breakdown, createTimer } from "./timing";
 import { type DiagramPlan, type ParentContext, appendChange, diffSpecs, isNewSystem, mentionedTypes, planDiagrams } from "./update";
@@ -359,7 +361,7 @@ async function updateSpec(parent: ParentContext, change: string, deps: Deps, typ
   const res = await deps.llm.generateJson({
     purpose: "spec",
     system: SPEC_SYSTEM + SPEC_UPDATE_RULES,
-    user: specUpdatePrompt(parent.effectivePrompt, parent.spec, change) + fillNote(types, parent.spec),
+    user: specUpdatePrompt(parent.effectivePrompt, parent.spec, change) + fillNote(types, parent.spec) + diagramNotesPrompt(types),
     jsonSchema: SpecUpdateOutputJsonSchema,
     temperature: 0.1,
     thinking: "low",
@@ -414,7 +416,7 @@ async function buildSpec(prompt: string, deps: Deps, types: DiagramType[]): Prom
   const res = await deps.llm.generateJson({
     purpose: "spec",
     system: SPEC_SYSTEM,
-    user: specUserPrompt(prompt) + scopeNote(types),
+    user: specUserPrompt(prompt) + scopeNote(types) + diagramNotesPrompt(types),
     jsonSchema: DesignSpecJsonSchema,
     temperature: 0.1,
     thinking: "low",
@@ -590,7 +592,7 @@ async function generateDiagram(
         })
       : null;
 
-  let explanation: string | null = null;
+  let explanation: string | null = noteFor(type, spec);
   let lastRequest: Attempt["request"];
   const record = (a: Attempt) => attempts.push(lastRequest ? { ...a, request: lastRequest } : a);
 
@@ -610,7 +612,7 @@ async function generateDiagram(
     tokensOut += res.tokensOut;
     const parsed = DiagramOutput.parse(res.data);
     const output = parsed.plantuml;
-    if (parsed.explanation.trim()) explanation = parsed.explanation.trim();
+    if (!explanation && parsed.explanation.trim()) explanation = parsed.explanation.trim();
     lastRequest = { purpose, system, user, output };
     const code = applyLayout(fixKnownSyntax(cleanPlantUml(output), type), type);
     // Component diagrams: drop interface circles nobody uses (free, instead of an LLM repair).
@@ -627,8 +629,7 @@ async function generateDiagram(
     const pre = precheck(generated, type);
     const rendered = pre ? null : await deps.render(generated);
     if (rendered?.ok) {
-      explanation =
-        type === "component" || type === "sequence" ? codeDrawnExplanation(type, spec) : otherExplanation(type as keyof typeof OTHER_GENERATORS, spec);
+      explanation = aboutDiagram(type, spec);
       const missing = findMissing(generated, required);
       const issues = lintFor(type, generated, spec);
       record({ code: generated, error: null, stage: missing.length || issues.length ? "quality" : "render", missing, issues });

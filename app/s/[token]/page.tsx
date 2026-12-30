@@ -52,48 +52,48 @@ export default async function SharedDesignPage({ params }: Props) {
   const drawn = v.diagrams.filter((d) => d.plantuml && d.status !== "failed");
   const assumptions = [...(req?.assumptions ?? []).map((a) => a.statement), ...spec.assumptions];
   const pill =
-    "inline-flex items-center rounded-md border border-zinc-200 px-2.5 py-1 text-xs font-medium hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-800";
+    "inline-flex items-center rounded-md border border-input px-2.5 py-1 text-xs font-medium hover:bg-accent";
 
   return (
     <div className="min-h-screen">
-      <header className="border-b border-zinc-200/70 dark:border-zinc-800">
+      <header className="border-b border-border">
         <div className="mx-auto flex max-w-5xl items-center gap-2.5 px-5 py-3">
           <Link href="/" className="flex items-center gap-2.5 font-semibold tracking-tight">
             <Logo size={24} /> Schemata
           </Link>
-          <Link href="/signup" className="ml-auto rounded-lg bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white hover:opacity-90 dark:bg-zinc-100 dark:text-zinc-900">
+          <Link href="/signup" className="ml-auto rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:opacity-90">
             Design your own system
           </Link>
         </div>
       </header>
 
       <main className="mx-auto max-w-5xl px-5 py-8">
-        <p className="text-xs font-medium uppercase tracking-wide text-zinc-500">Shared design · version {v.versionNo}</p>
+        <p className="text-sm text-muted-foreground">Shared design, version {v.versionNo}</p>
         <h1 className="mt-1 text-2xl font-semibold tracking-tight">{spec.title}</h1>
-        <p className="mt-2 max-w-3xl leading-7 text-zinc-700 dark:text-zinc-300">{spec.summary}</p>
+        <p className="mt-2 max-w-3xl leading-7 text-secondary-foreground">{spec.summary}</p>
 
         <div className="mt-4 flex flex-wrap items-center gap-2">
-          <span className="text-xs text-zinc-500">Download:</span>
+          <span className="text-xs text-muted-foreground">Download:</span>
           <a className={pill} href={`/api/versions/${v.id}/export?format=pdf&${q}`}>PDF</a>
           <a className={pill} href={`/api/versions/${v.id}/export?format=md&${q}`}>Markdown</a>
           <a className={pill} href={`/api/versions/${v.id}/export?format=zip&${q}`}>All files (ZIP)</a>
           <a className={pill} href={`/api/versions/${v.id}/export?format=buildkit&${q}`} title="Download implementation prompts, design notes and diagrams">Export for coding agent</a>
         </div>
 
-        <section className="mt-8 grid gap-6 rounded-xl border border-zinc-200 p-5 text-sm leading-6 md:grid-cols-2 dark:border-zinc-800">
+        <section className="mt-8 grid gap-6 rounded-xl border border-border bg-card p-5 text-sm leading-6 md:grid-cols-2">
           <div>
             <h2 className="font-semibold">Request</h2>
-            <p className="mt-1 whitespace-pre-line text-zinc-600 dark:text-zinc-400">{v.originalPrompt}</p>
+            <p className="mt-1 whitespace-pre-line text-secondary-foreground">{v.originalPrompt}</p>
             {req?.systemRole && (
               <>
                 <h2 className="mt-4 font-semibold">What we are building</h2>
-                <p className="mt-1 text-zinc-600 dark:text-zinc-400">{req.systemRole}</p>
+                <p className="mt-1 text-secondary-foreground">{req.systemRole}</p>
               </>
             )}
             {!!req?.essentials?.length && (
               <>
                 <h2 className="mt-4 font-semibold">Essentials</h2>
-                <p className="mt-1 text-zinc-600 dark:text-zinc-400">{req.essentials.join(" · ")}</p>
+                <p className="mt-1 text-secondary-foreground">{req.essentials.join(" · ")}</p>
               </>
             )}
           </div>
@@ -101,7 +101,7 @@ export default async function SharedDesignPage({ params }: Props) {
             {!!req?.constraints?.length && (
               <>
                 <h2 className="font-semibold">Time limits</h2>
-                <ul className="mt-1 list-disc space-y-1 pl-5 text-zinc-600 dark:text-zinc-400">
+                <ul className="mt-1 list-disc space-y-1 pl-5 text-secondary-foreground">
                   {req.constraints.map((c) => (
                     <li key={c.id}>
                       {c.budget}, from {c.startsAt} to {c.endsAt}.{c.onBreach ? ` If missed: ${c.onBreach}` : ""}
@@ -113,7 +113,7 @@ export default async function SharedDesignPage({ params }: Props) {
             {assumptions.length > 0 && (
               <>
                 <h2 className={req?.constraints?.length ? "mt-4 font-semibold" : "font-semibold"}>Assumptions</h2>
-                <ul className="mt-1 list-disc space-y-1 pl-5 text-zinc-600 dark:text-zinc-400">
+                <ul className="mt-1 list-disc space-y-1 pl-5 text-secondary-foreground">
                   {assumptions.map((a) => (
                     <li key={a}>{a}</li>
                   ))}
@@ -125,8 +125,8 @@ export default async function SharedDesignPage({ params }: Props) {
 
         <div className="mt-8 space-y-8">
           {drawn.map((d) => (
-            <article key={d.id} className="overflow-hidden rounded-xl border border-zinc-200 dark:border-zinc-800">
-              <header className="flex flex-wrap items-center gap-2 border-b border-zinc-200 px-4 py-2 dark:border-zinc-800">
+            <article key={d.id} className="overflow-hidden rounded-xl border border-border bg-card">
+              <header className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-2">
                 <h2 className="text-sm font-medium">{DIAGRAM_LABELS[d.type] ?? d.type}</h2>
                 <div className="ml-auto flex flex-wrap gap-1.5">
                   {diagramFormats(d).map((f) => (
@@ -136,7 +136,7 @@ export default async function SharedDesignPage({ params }: Props) {
                   ))}
                 </div>
               </header>
-              {d.explanation && <p className="px-4 pt-3 text-xs leading-5 text-zinc-500">{d.explanation}</p>}
+              {d.explanation && <p className="px-4 pt-3 text-xs leading-5 text-muted-foreground">{d.explanation}</p>}
               {/* Diagrams always sit on white; shown as an image so nothing inside the SVG can run in the page. */}
               <div className="flex justify-center overflow-x-auto bg-white p-4">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -147,7 +147,7 @@ export default async function SharedDesignPage({ params }: Props) {
         </div>
       </main>
 
-      <footer className="border-t border-zinc-200/70 dark:border-zinc-800">
+      <footer className="border-t border-border">
         <div className="mx-auto max-w-5xl px-5 py-5">
           <LegalLinks />
         </div>

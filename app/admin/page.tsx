@@ -67,7 +67,7 @@ export default async function AdminPage() {
         </div>
 
         {s.unpricedCalls > 0 && (
-          <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+          <p role="alert" className="rounded-lg border border-warning/40 bg-card px-4 py-3 text-sm text-warning">
             {int(s.unpricedCalls)} model calls in the last 30 days have no price, so spend below is too low. Add their models to LLM_PRICES.
           </p>
         )}

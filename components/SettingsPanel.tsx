@@ -145,7 +145,7 @@ function SignInSection({ providers, linkError }: { providers: Provider[]; linkEr
               {linked === null ? (
                 <Loader2 className="size-4 animate-spin text-muted-foreground" aria-label="Loading" />
               ) : on ? (
-                <span className="flex items-center gap-1 text-sm text-emerald-600 dark:text-emerald-500">
+                <span className="flex items-center gap-1 text-sm text-success">
                   <Check className="size-4" /> Connected
                 </span>
               ) : r.provider ? (

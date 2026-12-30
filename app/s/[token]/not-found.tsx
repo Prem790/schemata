@@ -7,7 +7,7 @@ export default function SharedLinkNotFound() {
     <main className="flex min-h-dvh flex-col items-center justify-center gap-3 p-6 text-center">
       <Logo size={32} />
       <h1 className="text-lg font-semibold tracking-tight">This link isn&apos;t available</h1>
-      <p className="max-w-sm text-sm text-zinc-500">The owner may have turned it off, or the link is incomplete. Ask them for a new one.</p>
+      <p className="max-w-sm text-sm text-muted-foreground">The owner may have turned it off, or the link is incomplete. Ask them for a new one.</p>
       <Link href="/" className="mt-2 text-sm font-medium underline-offset-2 hover:underline">
         Go to Schemata
       </Link>

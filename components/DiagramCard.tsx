@@ -72,10 +72,10 @@ export function DiagramCard({
   const codeVisible = showCode || (!svg && !!r?.plantuml);
 
   return (
-    <article className="overflow-hidden rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
-      <header className="flex items-center gap-2 border-b border-zinc-200 py-1.5 pl-4 pr-1.5 dark:border-zinc-800">
+    <article className="overflow-hidden rounded-xl border border-border bg-card">
+      <header className="flex items-center gap-2 border-b border-border py-1.5 pl-4 pr-1.5">
         <h3 className="text-sm font-medium">{label}</h3>
-        <span className="inline-flex items-center gap-1 text-xs text-zinc-500">
+        <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
           <PhaseIcon card={card} /> {phaseText(card, designOpen)}
         </span>
         <div className="ml-auto flex items-center">
@@ -89,7 +89,7 @@ export function DiagramCard({
                   comment: (r as { feedbackComment?: string | null }).feedbackComment ?? "",
                 }}
               />
-              <span className="mx-1 h-5 w-px bg-zinc-200 dark:bg-zinc-700" />
+              <span className="mx-1 h-5 w-px bg-border" />
             </>
           )}
           {svgUrl && (
@@ -104,7 +104,7 @@ export function DiagramCard({
           )}
           {r?.plantuml && (
             <button className="icon-btn" onClick={copy} title="Copy PlantUML" aria-label="Copy PlantUML">
-              {copied ? <Check size={15} className="text-emerald-600" /> : <Copy size={15} />}
+              {copied ? <Check size={15} className="text-success" /> : <Copy size={15} />}
             </button>
           )}
           {r?.plantuml && (card.phase === "done" || card.phase === "failed") && (
@@ -114,36 +114,36 @@ export function DiagramCard({
       </header>
 
       {/* Diagrams always sit on white so they stay readable in dark mode. */}
-      <div className="bg-white">
+      <div className={svgUrl && !showCode ? "bg-white" : undefined}>
         {svgUrl && !showCode && (
           <button type="button" onClick={() => setViewing(true)} className="flex w-full cursor-zoom-in justify-center overflow-hidden p-4" title="Click to open full size">
             <img src={svgUrl} alt={`${label} diagram`} className="max-h-[560px] max-w-full object-contain animate-in fade-in-0 duration-300" />
           </button>
         )}
-        {codeVisible && r?.plantuml && <pre className="max-h-[560px] overflow-auto p-4 font-mono text-xs leading-relaxed text-zinc-800">{r.plantuml}</pre>}
+        {codeVisible && r?.plantuml && <pre className="max-h-[560px] overflow-auto bg-muted p-4 font-mono text-xs leading-relaxed text-foreground">{r.plantuml}</pre>}
         {!r && card.phase !== "failed" && (
           <div className="p-4">
-            <div className="h-48 animate-pulse rounded-lg bg-zinc-100" />
+            <div className="h-48 animate-pulse rounded-lg bg-skeleton" />
           </div>
         )}
       </div>
 
       {card.phase === "failed" && (
-        <div className="flex gap-2 border-t border-zinc-200 px-4 py-2.5 text-xs text-red-700 dark:border-zinc-800 dark:text-red-400">
+        <div className="flex gap-2 border-t border-border px-4 py-2.5 text-xs text-destructive">
           <AlertTriangle size={14} className="mt-px shrink-0" />
           <span className="break-words">{r?.error ?? card.lastError ?? "Generation failed."}</span>
         </div>
       )}
 
       {r?.svg && (
-        <details open className="group border-t border-zinc-200 px-4 py-2.5 text-sm dark:border-zinc-800">
-          <summary className="flex cursor-pointer list-none items-center gap-1.5 text-xs font-medium text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200">
+        <details open className="group border-t border-border px-4 py-2.5 text-sm">
+          <summary className="flex cursor-pointer list-none items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground">
             <Info size={13} />
             About this diagram
           </summary>
           <div className="mt-1.5 space-y-1.5 leading-relaxed">
-            {r.explanation && <p className="text-zinc-700 dark:text-zinc-300">{r.explanation}</p>}
-            <p className="text-xs text-zinc-500">
+            {r.explanation && <p className="text-secondary-foreground">{r.explanation}</p>}
+            <p className="text-xs text-muted-foreground">
               <span className="font-medium">How to read it: </span>
               {HOW_TO_READ[card.type]}
             </p>
@@ -152,19 +152,19 @@ export function DiagramCard({
       )}
 
       {r?.svg && (
-        <footer className="border-t border-zinc-200 px-4 py-2 text-xs text-zinc-500 dark:border-zinc-800">
+        <footer className="border-t border-border px-4 py-2 text-xs text-muted-foreground">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             {r.required.length > 0 && (
               <span>
                 {r.required.length - r.missing.length}/{r.required.length} design elements
-                {r.missing.length > 0 && <span className="text-amber-600"> · missing {r.missing.join(", ")}</span>}
+                {r.missing.length > 0 && <span className="text-warning"> · missing {r.missing.join(", ")}</span>}
               </span>
             )}
             {card.type === "component" && r.issues.length === 0 && <span>UML rules pass</span>}
             <span className="ml-auto tabular-nums">{fmtSeconds(r.latencyMs)}</span>
           </div>
           {r.issues.length > 0 && (
-            <details className="mt-1 text-amber-700 dark:text-amber-500">
+            <details className="mt-1 text-warning">
               <summary className="cursor-pointer">{r.issues.length} UML rule issue{r.issues.length > 1 ? "s" : ""}</summary>
               <ul className="mt-1 list-disc space-y-0.5 pl-4">
                 {r.issues.map((i) => (

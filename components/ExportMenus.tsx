@@ -44,7 +44,7 @@ function Menu({ items, label, title, compact = false }: { items: Item[]; label: 
       window.removeEventListener("resize", close);
     };
   }, [open]);
-  const row = "flex w-full items-baseline justify-between gap-4 rounded-md px-2.5 py-1.5 text-left text-sm hover:bg-zinc-100 dark:hover:bg-zinc-800";
+  const row = "flex w-full items-baseline justify-between gap-4 rounded-md px-2.5 py-1.5 text-left text-sm hover:bg-accent";
   return (
     <div ref={ref} className="relative">
       {compact ? (
@@ -55,13 +55,13 @@ function Menu({ items, label, title, compact = false }: { items: Item[]; label: 
         <button
           onClick={toggle}
           aria-expanded={open}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 px-2.5 py-1 text-xs font-medium hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-800"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-input px-2.5 py-1 text-xs font-medium hover:bg-accent"
         >
           <Download size={13} /> {label} <ChevronDown size={12} />
         </button>
       )}
       {at && (
-        <div role="menu" style={at} className="fixed z-40 min-w-56 max-w-[calc(100vw-1rem)] rounded-lg border border-zinc-200 bg-white p-1 shadow-lg dark:border-zinc-700 dark:bg-zinc-900">
+        <div role="menu" style={at} className="fixed z-40 min-w-56 max-w-[calc(100vw-1rem)] rounded-xl border border-border bg-popover p-1 shadow-lg">
           {items.map((it) =>
             it.href ? (
               <a
@@ -76,7 +76,7 @@ function Menu({ items, label, title, compact = false }: { items: Item[]; label: 
                 }}
               >
                 <span>{it.label}{it.description && <span className="block text-xs text-muted-foreground">{it.description}</span>}</span>
-                <span className="text-xs text-zinc-500 dark:text-zinc-400">{it.hint}</span>
+                <span className="text-xs text-muted-foreground">{it.hint}</span>
               </a>
             ) : (
               <button
@@ -91,7 +91,7 @@ function Menu({ items, label, title, compact = false }: { items: Item[]; label: 
                 }}
               >
                 <span>{it.label}</span>
-                <span className="text-xs text-zinc-500 dark:text-zinc-400">{it.hint}</span>
+                <span className="text-xs text-muted-foreground">{it.hint}</span>
               </button>
             ),
           )}
@@ -149,7 +149,7 @@ export function VersionActions({ versionId }: { versionId: string }) {
       />
       <button
         onClick={() => setSharing(true)}
-        className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 px-2.5 py-1 text-xs font-medium hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-800"
+        className="inline-flex items-center gap-1.5 rounded-lg border border-input px-2.5 py-1 text-xs font-medium hover:bg-accent"
       >
         <Share2 size={13} /> Share
       </button>
@@ -203,7 +203,7 @@ function ShareDialog({ versionId, onClose }: { versionId: string; onClose: () =>
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div role="dialog" aria-modal="true" aria-labelledby="share-title" className="w-full max-w-md rounded-2xl border border-zinc-200 bg-white p-5 shadow-xl dark:border-zinc-800 dark:bg-zinc-900">
+      <div role="dialog" aria-modal="true" aria-labelledby="share-title" className="w-full max-w-md rounded-2xl border border-border bg-popover p-5 shadow-xl">
         <div className="flex items-center gap-2">
           <Link2 size={16} />
           <h2 id="share-title" className="font-semibold tracking-tight">Share this design</h2>
@@ -211,25 +211,25 @@ function ShareDialog({ versionId, onClose }: { versionId: string; onClose: () =>
             <X size={15} />
           </button>
         </div>
-        <p className="mt-2 text-sm text-zinc-500">
+        <p className="mt-2 text-sm text-muted-foreground">
           Anyone with the link can see your original request, this design version and its diagrams, and download its files, without
           signing in. They don&apos;t see your other versions, other
           chats, or your name. You can turn the link off at any time.
         </p>
 
         {link === undefined ? (
-          <div className="mt-4 flex items-center gap-2 text-sm text-zinc-500">
+          <div className="mt-4 flex items-center gap-2 text-sm text-muted-foreground">
             <Loader2 size={14} className="animate-spin" /> Loading…
           </div>
         ) : link ? (
           <>
             <div className="mt-4 flex gap-2">
-              <input readOnly value={link} onFocus={(e) => e.target.select()} className="min-w-0 flex-1 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 font-mono text-xs dark:border-zinc-700 dark:bg-zinc-800" aria-label="Share link" />
-              <button onClick={copy} className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-3 py-2 text-xs font-medium text-white hover:opacity-90 dark:bg-zinc-100 dark:text-zinc-900">
+              <input readOnly value={link} onFocus={(e) => e.target.select()} className="min-w-0 flex-1 rounded-lg border border-input bg-muted px-3 py-2 font-mono text-xs" aria-label="Share link" />
+              <button onClick={copy} className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-xs font-medium text-primary-foreground hover:opacity-90">
                 {copied ? <Check size={13} /> : <Copy size={13} />} {copied ? "Copied" : "Copy"}
               </button>
             </div>
-            <button disabled={busy} onClick={() => call("DELETE")} className="mt-3 text-xs font-medium text-red-600 hover:underline disabled:opacity-50">
+            <button disabled={busy} onClick={() => call("DELETE")} className="mt-3 text-xs font-medium text-destructive hover:underline disabled:opacity-50">
               {busy ? "Turning off…" : "Turn off link"}
             </button>
           </>
@@ -237,12 +237,12 @@ function ShareDialog({ versionId, onClose }: { versionId: string; onClose: () =>
           <button
             disabled={busy}
             onClick={() => call("POST")}
-            className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:opacity-90 disabled:opacity-40 dark:bg-zinc-100 dark:text-zinc-900"
+            className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-40"
           >
             {busy ? <Loader2 size={15} className="animate-spin" /> : <Link2 size={15} />} Create link
           </button>
         )}
-        {error && <p className="mt-3 text-xs text-red-600">{error}</p>}
+        {error && <p className="mt-3 text-xs text-destructive">{error}</p>}
       </div>
     </div>
   );

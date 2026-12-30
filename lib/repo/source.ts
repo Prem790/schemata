@@ -2,6 +2,7 @@ import type { ReadStats } from "@/lib/db/repos";
 import { type TreeEntry, fetchTree, rawFile } from "@/lib/github/repo";
 import { TarballTooBigError, fetchTarball } from "@/lib/github/tarball";
 import { READ_LIMITS, filterTree, isSkipped, pickKeyFiles } from "./select";
+import { countText } from "@/lib/words";
 
 export type SourceFile = { path: string; size: number; text: string | null };
 
@@ -32,7 +33,7 @@ export async function readSource(repo: { owner: string; name: string; sha: strin
     const dirs = new Set(tar.dirs);
     const entries: TreeEntry[] = [...tar.dirs.map((d) => ({ path: d, type: "dir" as const, size: 0 })), ...tar.files.map((f) => ({ path: f.path, type: "file" as const, size: f.size }))].sort(byDepth);
     const textFiles = tar.files.filter((f) => f.text !== null);
-    const notes = tar.truncated ? [`This repository has more than ${tar.files.length.toLocaleString("en-IN")} files: the analysis is based on the first ones read.`] : [];
+    const notes = tar.truncated ? [`This repository has more than ${countText(tar.files.length)} files: the analysis is based on the first ones read.`] : [];
     return {
       mode: "tarball",
       entries,

@@ -9,6 +9,7 @@ import { galleryLanguages, listGallery } from "@/lib/db/repos";
 import { dbEnabled } from "@/lib/db/pool";
 import { repoPagePath } from "@/lib/repo/names";
 import { currentUser } from "@/lib/session";
+import { countText } from "@/lib/words";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
@@ -62,7 +63,7 @@ export default async function ReposPage({ searchParams }: { searchParams: Promis
                     {r.owner}/{r.name}
                   </span>
                   <span className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
-                    <Star className="size-3.5" /> {r.stars.toLocaleString("en-IN")}
+                    <Star className="size-3.5" /> {countText(r.stars)}
                   </span>
                 </span>
                 {r.language && <span className="mt-2 block text-xs text-muted-foreground">{r.language}</span>}

@@ -1,3 +1,5 @@
+import { countText } from "@/lib/words";
+
 /**
  * The small kind icons on the diagram's boxes, as plain SVG path data on a 24-unit grid, drawn with a stroke (no
  * fill), so the canvas, the server SVG, the downloads and the preview image all draw them the same way.
@@ -50,5 +52,5 @@ export function iconSvg(kind: IconKind, x: number, y: number, size: number, colo
 /** The badge's short text ("12", "1.2k") and its full meaning for tooltips and screen readers ("12 files"). */
 export function fileBadge(n: number): { text: string; title: string } {
   const text = n >= 1000 ? `${Math.round(n / 100) / 10}k` : String(n);
-  return { text, title: `${n.toLocaleString("en-IN")} ${n === 1 ? "file" : "files"}` };
+  return { text, title: `${countText(n)} ${n === 1 ? "file" : "files"}` };
 }

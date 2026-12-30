@@ -1,5 +1,6 @@
 import type { DiagramEdge, DiagramNode, DiagramShapes } from "./draw";
 import type { RepoGraph } from "./graph";
+import { BOX, labelLines } from "./layoutText";
 
 export function findParts(graph: RepoGraph, query: string) {
   const q = query.trim().toLowerCase();
@@ -31,7 +32,7 @@ export function exploreShapes(base: DiagramShapes, graph: RepoGraph, folded: Set
     const id = "group:" + b.id;
     const width = Math.min(b.width, 250), height = Math.min(b.height, 68);
     nodes.push({ id, x:b.x+(b.width-width)/2, y:b.y+(b.height-height)/2, width, height,
-      label:b.label, sub:members.length + (members.length === 1 ? " component" : " components"),
+      label:b.label, lines:labelLines(b.label, width-BOX.textX-BOX.pad), sub:members.length + (members.length === 1 ? " part" : " parts"),
       layer:b.layer, description:"Expand " + b.label, shape:"part", badge:null, icon:"core" });
     for (const n of members) ids.set(n.id,id);
     return false;

@@ -1,7 +1,7 @@
-import { type DiagramShapes, diagramShapes } from "./draw";
+import { type DiagramShapes, TITLE_FONT, diagramShapes } from "./draw";
 import type { Layer, RepoGraph, RepoLayout } from "./graph";
 import { FILE_GLYPH, ICON, iconSvg } from "./icons";
-import { BOX, textWidth } from "./layoutText";
+import { BOX, TWO_LINES, textWidth } from "./layoutText";
 import { SHEET, type Sheet, TONES, type Theme, type Tone, paperVar } from "./palette";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -15,7 +15,7 @@ export const cssColours: PaperColours = { sheet: (k) => paperVar(k), tone: (l, k
 export const hexColours = (theme: Theme = "light"): PaperColours => ({ sheet: (k) => SHEET[theme][k], tone: (l, k) => TONES[theme][l][k] });
 
 /**
- * The diagram as SVG markup (no outer <svg>), in the paper look: pastel group areas with small-caps titles, quiet
+ * The diagram as SVG markup (no outer <svg>), in the paper look: pastel group areas with their titles, quiet
  * arrows (dashed when inferred, left out when secondary unless `allArrows`), small labels on the arrows, then the
  * boxes with their main file. All text is escaped; ids are prefixed so two diagrams on a page don't clash.
  * `schematic` draws only areas, arrows and boxes, with no text: for the link-preview image, whose renderer has no fonts
@@ -48,7 +48,7 @@ export function diagramSvgBody(
   for (const b of opts.schematic ? [] : s.bands) {
     const t = b.title;
     out.push(`<rect x="${t.x}" y="${t.y}" width="${t.width}" height="${t.height}" rx="4" fill="${c.tone(b.layer, "area")}"/>`);
-    out.push(`<text x="${t.x + 7}" y="${t.y + 13.5}" font-size="10.5" font-weight="600" letter-spacing="1.1" font-family="${MONO}" fill="${c.tone(b.layer, "title")}">${esc(t.text)}</text>`);
+    out.push(`<text x="${t.x + 7}" y="${t.y + 13.5}" font-size="${TITLE_FONT}" font-weight="600" fill="${c.tone(b.layer, "title")}">${esc(t.text)}</text>`);
   }
   for (const n of s.nodes) {
     const actor = n.shape === "actor";
@@ -57,20 +57,24 @@ export function diagramSvgBody(
       `<rect x="${n.x}" y="${n.y}" width="${n.width}" height="${n.height}" rx="${actor ? n.height / 2 : 9}" fill="${c.tone(n.layer, "box")}" stroke="${c.tone(n.layer, "boxBorder")}" stroke-width="1" filter="url(#${id}-s)"/>`,
     );
     if (opts.schematic) continue;
+    const two = n.lines.length > 1;
+    const size = two ? TWO_LINES.font : 13;
+    const middle = n.y + n.height / 2;
+    const base = middle + (two ? (n.sub ? -11 : -3) : n.sub ? -2.5 : 4.3);
+    const name = (x: number) =>
+      n.lines.map((line, i) => `<text x="${x}" y="${round(base + i * TWO_LINES.leading)}" font-size="${size}" font-weight="600" fill="${c.sheet("text")}">${esc(line)}</text>`).join("");
     if (actor) {
       // Icon and name centred together.
-      const label = n.label;
-      const left = n.x + (n.width - (ICON.size + ICON.gap + textWidth(label, 13))) / 2;
-      const base = n.y + n.height / 2 + 4.3;
+      const width = Math.max(...n.lines.map((line) => textWidth(line, size)));
+      const left = n.x + (n.width - (ICON.size + ICON.gap + width)) / 2;
       out.push(iconSvg(n.icon, round(left), round(base - 10.8), ICON.size, icon));
-      out.push(`<text x="${round(left + ICON.size + ICON.gap)}" y="${base}" font-size="13" font-weight="600" fill="${c.sheet("text")}">${esc(label)}</text>`);
+      out.push(name(round(left + ICON.size + ICON.gap)));
       continue;
     }
-    const base = n.sub ? n.y + n.height / 2 - 2.5 : n.y + n.height / 2 + 4.3;
     out.push(iconSvg(n.icon, n.x + BOX.pad, round(base - 10.8), ICON.size, icon));
-    out.push(`<text x="${n.x + BOX.textX}" y="${base}" font-size="13" font-weight="600" fill="${c.sheet("text")}">${esc(n.label)}</text>`);
+    out.push(name(n.x + BOX.textX));
     if (!n.sub) continue;
-    const subBase = n.y + n.height / 2 + 13;
+    const subBase = middle + (two ? 17 : 13);
     const badge = n.badge;
     out.push(`<text x="${n.x + BOX.textX}" y="${subBase}" font-size="10.5" font-family="${MONO}" fill="${c.sheet("sub")}">${esc(n.sub)}</text>`);
     if (badge) {
@@ -84,7 +88,7 @@ export function diagramSvgBody(
     }
   }
   if (opts.interactive) for (const n of s.nodes) {
-    out.push(`<rect data-repo-part="${esc(n.id)}" x="${n.x}" y="${n.y}" width="${n.width}" height="${n.height}" fill="transparent" cursor="pointer"/>`);
+    out.push(`<rect data-repo-part="${esc(n.id)}" x="${n.x}" y="${n.y}" width="${n.width}" height="${n.height}" fill="transparent" cursor="pointer"><title>${esc(n.label)}</title></rect>`);
   }
   return out.join("\n");
 }

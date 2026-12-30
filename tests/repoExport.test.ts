@@ -31,7 +31,7 @@ describe("repository diagram exports", () => {
     const svg = repoSvg(graph, layout, "acme/<shop>");
     expect(svg.startsWith("<svg")).toBe(true);
     expect(svg).toContain("acme/&lt;shop&gt;");
-    expect(svg).toContain("WEB &lt;APP&gt;");
+    expect(svg).toContain("Web &lt;app&gt;");
     expect(svg).toContain("UI &quot;pages&quot; &amp; &lt;");
     expect(svg).not.toContain("<script>");
     expect(svg.match(/<path [^>]*marker-end/g)).toHaveLength(1);

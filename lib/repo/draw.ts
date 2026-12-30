@@ -1,6 +1,6 @@
 import { type Layer, type Point, type RepoGraph, type RepoLayout, partBox } from "./graph";
 import { type IconKind, actorIcon } from "./icons";
-import { cardText } from "./layoutText";
+import { cardText, textWidth } from "./layoutText";
 import { layerForKind } from "./palette";
 
 /**
@@ -15,6 +15,8 @@ export type DiagramNode = {
   width: number;
   height: number;
   label: string;
+  /** The name as drawn: one line, or two when it is long. */
+  lines: string[];
   /** The main file's name, shown under the label (empty for actors and outside services). */
   sub: string;
   /** Which layer's colours it takes (lib/repo/palette.ts). */
@@ -85,8 +87,8 @@ export function diagramShapes(graph: RepoGraph, layout: RepoLayout): DiagramShap
     const b = layout.groups[g.id];
     // Layout v2 never has an area for actors; older layouts drew one, kept for them.
     if (!b || (layout.v === 2 && actorGroup(g.id))) continue;
-    const text = clipText(g.label.toUpperCase(), Math.floor((b.width - 28) / TITLE_CHAR));
-    bands.push({ id: g.id, ...b, label: g.label, layer: tones.get(g.id) ?? layerOf(g.id), title: { x: b.x + 8, y: b.y + 6, width: Math.round(text.length * TITLE_CHAR + 14), height: 19, text } });
+    const text = titleText(g.label, b.width - 28);
+    bands.push({ id: g.id, ...b, label: g.label, layer: tones.get(g.id) ?? layerOf(g.id), title: { x: b.x + 8, y: b.y + 6, width: Math.ceil(textWidth(text, TITLE_FONT) + 14), height: 19, text } });
   }
 
   const nodes: DiagramNode[] = [];
@@ -147,9 +149,18 @@ export function diagramShapes(graph: RepoGraph, layout: RepoLayout): DiagramShap
   return { width: layout.width, height: layout.height, bands, nodes, edges };
 }
 
-/** Width of one character of a group title (small capitals, monospaced, spaced). */
-export const TITLE_CHAR = 7.4;
-export const clipText = (s: string, n: number) => (s.length > n ? `${s.slice(0, Math.max(1, n - 1))}…` : s);
+/** Size of a group title, in the map's own units. */
+export const TITLE_FONT = 11.5;
+/** A group's name as the analysis wrote it, cut to fit along the top of its area. */
+function titleText(label: string, room: number): string {
+  const chars = Array.from(label);
+  let text = label;
+  while (chars.length > 1 && textWidth(text, TITLE_FONT) > room) {
+    chars.pop();
+    text = `${chars.join("").trimEnd()}…`;
+  }
+  return text;
+}
 
 const boxesTouch = (a: { x: number; y: number; width: number; height: number }, b: { x: number; y: number; width: number; height: number }) =>
   a.x < b.x + b.width + 2 && b.x < a.x + a.width + 2 && a.y < b.y + b.height + 2 && b.y < a.y + a.height + 2;

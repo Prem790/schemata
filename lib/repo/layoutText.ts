@@ -24,19 +24,35 @@ export const textWidth = (s: string, px: number) =>
     0,
   );
 
+/** Font size and line height of a name that needs two lines. */
+export const TWO_LINES = { font: 12, leading: 14 } as const;
+
+/** A name on one line, or on two when it is too long for the box. Only a name too long for two lines is cut. */
+export function labelLines(label: string, room: number): string[] {
+  if (textWidth(label, 13) <= room) return [label];
+  const fits = (s: string) => textWidth(s, TWO_LINES.font) <= room;
+  const cut = (s: string) => {
+    const chars = Array.from(s);
+    while (chars.length > 1 && !fits(`${chars.join("")}…`)) chars.pop();
+    return `${chars.join("").trimEnd()}…`;
+  };
+  const words = label.split(" ");
+  let count = words.length;
+  while (count > 1 && !fits(words.slice(0, count).join(" "))) count--;
+  const first = words.slice(0, count).join(" ");
+  const rest = words.slice(count).join(" ");
+  if (!fits(first)) return [cut(first)];
+  if (!rest) return [first];
+  return [first, fits(rest) ? rest : cut(rest)];
+}
+
 export function cardText(part: RepoPart, width: number, actor: boolean) {
   const room = width - BOX.textX - BOX.pad;
-  const chars = Array.from(part.label);
-  let label = part.label;
-  while (chars.length && textWidth(label, 13) > room) {
-    chars.pop();
-    label = chars.join("") + "…";
-  }
   const pill = actor ? null : badgeOf(part);
   const badge = pill && room - pill.width - BOX.badgeGap >= 40 ? pill : null;
   const count = Math.max(1, Math.floor((room - (badge ? badge.width + BOX.badgeGap : 0)) / 6.6));
   const sub = Array.from(subtitleOf(part));
-  return { label, badge, sub: sub.length > count ? sub.slice(0, count - 1).join("") + "…" : sub.join("") };
+  return { label: part.label, lines: labelLines(part.label, room), badge, sub: sub.length > count ? sub.slice(0, count - 1).join("") + "…" : sub.join("") };
 }
 
 /** The badge's text and width for a part with files, or null. */

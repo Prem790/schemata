@@ -143,6 +143,32 @@ export async function listGallery(limit: number, offset = 0, minStars = 10, lang
   return rows;
 }
 
+export type MyRepo = { owner: string; name: string; lastUsedAt: Date };
+
+/**
+ * The repositories this person mapped or asked about, most recent first. Read from what is already recorded: the runs
+ * counted for them (and the job each one started), and their saved questions. Only repositories with a map to open.
+ */
+export async function listUserRepos(userId: string, limit = 20): Promise<MyRepo[]> {
+  const { rows } = await (await db()).query<MyRepo>(
+    `WITH used AS (
+       SELECT j.payload->>'repoId' AS repo_id, e.started_at AS at
+         FROM generation_events e JOIN jobs j ON j.event_id = e.id
+        WHERE e.user_id = $1 AND e.kind = 'repo'
+       UNION ALL
+       SELECT repo_id::text, created_at FROM repo_answers WHERE user_id = $1
+     )
+     SELECT r.owner, r.name, max(u.at) AS "lastUsedAt"
+       FROM used u JOIN repos r ON r.id::text = u.repo_id
+      WHERE EXISTS (SELECT 1 FROM repo_analyses a WHERE a.repo_id = r.id AND ($2 OR NOT a.is_mock))
+      GROUP BY r.id
+      ORDER BY 3 DESC, r.owner, r.name
+      LIMIT $3`,
+    [userId, showMock(), limit],
+  );
+  return rows;
+}
+
 /**
  * The analysis to show for a repository: a real analysis always wins over a mock one; then the latest commit; then the
  * newest engine version; then the newest. (Mock analyses are left out entirely in production.)

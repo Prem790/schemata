@@ -46,7 +46,7 @@ export default async function ReposPage({ searchParams }: { searchParams: Promis
           <option value="">All languages</option>
           {languages.map(l => <option value={l} key={l}>{l}</option>)}
         </select>
-        <button className="rounded-lg border px-3 py-2 hover:bg-muted">Filter</button>
+        <button className="rounded-lg border px-3 py-2 hover:bg-accent">Filter</button>
         {language && <Link href="/repos" className="underline">Clear</Link>}
         <span className="ml-auto text-muted-foreground">Most stars first</span>
       </form>

@@ -20,7 +20,7 @@ export function SiteFeedback() {
         type="button"
         title="Feedback"
         aria-label="Feedback"
-        className="ml-auto inline-flex min-h-9 min-w-9 shrink-0 items-center justify-center gap-1.5 rounded-lg px-2 text-sm hover:bg-muted focus-visible:ring-2 focus-visible:ring-primary"
+        className="ml-auto inline-flex min-h-9 min-w-9 shrink-0 items-center justify-center gap-1.5 rounded-lg px-2 text-sm hover:bg-accent focus-visible:ring-2 focus-visible:ring-primary"
       >
         <MessageSquarePlus size={17} />
         <span className="hidden lg:inline">Feedback</span>

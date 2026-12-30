@@ -96,7 +96,7 @@ export function ThemeToggle({ className }: { className?: string }) {
             onClick={() => setPreference(value)}
             className={cn(
               "inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground",
-              active && "bg-background text-foreground shadow-sm",
+              active && "bg-card text-foreground shadow-sm dark:bg-accent",
             )}
           >
             <Icon size={13} aria-hidden />

@@ -277,7 +277,7 @@ export function AuthCard({ initial, embedded = false, onContinue }: { initial: "
   const card = (
     <>
       {tabs && (
-        <div className="mb-6 grid grid-cols-2 rounded-lg bg-muted p-1 text-sm" role="tablist" aria-label="Log in or sign up">
+        <div className="mb-6 grid grid-cols-2 rounded-xl bg-muted p-1 text-sm" role="tablist" aria-label="Log in or sign up">
           {(["login", "signup"] as const).map((t) => (
             <button
               key={t}
@@ -287,7 +287,7 @@ export function AuthCard({ initial, embedded = false, onContinue }: { initial: "
               onClick={() => go(t)}
               className={cn(
                 "rounded-md py-1.5 font-medium transition-colors",
-                step === t ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
+                step === t ? "bg-card text-foreground shadow-sm dark:bg-accent" : "text-muted-foreground hover:text-foreground",
               )}
             >
               {t === "login" ? "Log in" : "Sign up"}

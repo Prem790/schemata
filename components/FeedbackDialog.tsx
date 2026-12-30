@@ -129,7 +129,7 @@ function FeedbackForm() {
                 aria-label={`Rate ${i + 1} out of 5`}
                 aria-pressed={rating === i + 1}
                 onClick={() => rate(rating === i + 1 ? undefined : i + 1)}
-                className="h-11 flex-1 rounded-xl border text-xl transition-colors hover:bg-muted aria-pressed:border-primary aria-pressed:bg-primary/10"
+                className="h-11 flex-1 rounded-xl border text-xl transition-colors hover:bg-accent aria-pressed:border-primary aria-pressed:bg-primary/10"
               >
                 {face}
               </button>

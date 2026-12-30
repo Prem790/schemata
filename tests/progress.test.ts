@@ -1,20 +1,26 @@
 import { describe, expect, it } from "vitest";
-import { progressStep } from "@/lib/progress";
+import { durationText, statusText } from "@/lib/progress";
 
-describe("progressStep", () => {
-  it("starts at Understanding, including the guest bot check", () => {
-    expect(progressStep({ running: true, spec: null })).toBe(0);
-    expect(progressStep({ running: true, spec: null, stage: "Checking you're not a bot…" })).toBe(0);
+const card = (type: "sequence" | "component" | "usecase", phase: string) => ({ type, phase });
+
+describe("statusText", () => {
+  it("follows the server's progress messages while the design is made", () => {
+    const at = (stage?: string) => statusText({ running: true, spec: null, stage });
+    expect(at()).toBe("Reading your request");
+    expect(at("Checking you're not a bot…")).toBe("Checking you're not a bot");
+    expect(at("Designing the architecture…")).toBe("Designing the system");
+    expect(at("Updating the design…")).toBe("Updating the design");
+    for (const s of ["Checking the design…", "Architect review…", "Fixing 2 design problems (round 1 of 2)…"]) expect(at(s)).toBe("Checking the design");
   });
-  it("follows the server's progress messages", () => {
-    expect(progressStep({ running: true, spec: null, stage: "Designing the architecture…" })).toBe(1);
-    expect(progressStep({ running: true, spec: null, stage: "Updating the design…" })).toBe(1);
-    expect(progressStep({ running: true, spec: null, stage: "Checking the design…" })).toBe(2);
-    expect(progressStep({ running: true, spec: null, stage: "Architect review…" })).toBe(2);
-    expect(progressStep({ running: true, spec: null, stage: "Fixing 2 design problems (round 1 of 2)…" })).toBe(2);
+  it("names the diagrams still being drawn", () => {
+    const at = (...cards: ReturnType<typeof card>[]) => statusText({ running: true, spec: {}, cards });
+    expect(at(card("sequence", "generating"), card("component", "done"))).toBe("Drawing the sequence diagram");
+    expect(at(card("usecase", "waiting"), card("component", "generating"))).toBe("Drawing the use case and component diagrams");
+    expect(at(card("sequence", "repairing"), card("component", "failed"))).toBe("Fixing the sequence diagram");
+    expect(at(card("sequence", "done"))).toBe("Finishing");
   });
-  it("is Drawing once the design is back, and done when the run ends", () => {
-    expect(progressStep({ running: true, spec: {}, stage: "Checking the design…" })).toBe(3);
-    expect(progressStep({ running: false, spec: {} })).toBe(4);
-  });
+});
+
+it("writes a reply's time in words", () => {
+  expect([300, 1000, 19_400, 60_000, 65_000, 122_000].map(durationText)).toEqual(["1 second", "1 second", "19 seconds", "1 minute", "1 minute 5 seconds", "2 minutes 2 seconds"]);
 });

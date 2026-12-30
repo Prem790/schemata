@@ -1,7 +1,7 @@
 import type { Layer } from "./graph";
 
 /**
- * The repository diagram's own look ("paper"), the same in every renderer: a cool ivory sheet with a faint dot
+ * The repository diagram's own look ("paper"), the same in every renderer: a cool near-white sheet with a faint
  * grid, pastel group areas, near-white boxes and quiet grey arrows, plus a deep, muted version for dark mode. It
  * doesn't follow the app's card colours, so the diagram reads the same everywhere.
  *
@@ -14,8 +14,8 @@ export type Tone = { area: string; border: string; title: string; box: string; b
 export type Sheet = { bg: string; dot: string; line: string; lineStrong: string; text: string; sub: string; label: string; shadow: string };
 
 export const SHEET: Record<Theme, Sheet> = {
-  light: { bg: "#fcfbf8", dot: "#e6e4df", line: "#526680", lineStrong: "#334155", text: "#1e293b", sub: "#4e6076", label: "#364963", shadow: "0 3px 6px rgba(15,23,42,0.09), 0 1px 1px rgba(15,23,42,0.04)" },
-  dark: { bg: "#0e1522", dot: "#1b2939", line: "#a4b6d0", lineStrong: "#e2e8f0", text: "#e5eaf1", sub: "#b7c6da", label: "#cedbea", shadow: "0 1px 2px rgba(0,0,0,0.35)" },
+  light: { bg: "#f7f9fd", dot: "#dde4ef", line: "#526680", lineStrong: "#334155", text: "#1e293b", sub: "#4e6076", label: "#364963", shadow: "0 3px 6px rgba(15,23,42,0.09), 0 1px 1px rgba(15,23,42,0.04)" },
+  dark: { bg: "#101825", dot: "#1c2738", line: "#a4b6d0", lineStrong: "#e2e8f0", text: "#e5eaf1", sub: "#b7c6da", label: "#cedbea", shadow: "inset 0 1px 0 rgba(255,255,255,0.09), 0 3px 8px rgba(0,0,0,0.35)" },
 };
 
 export const TONES: Record<Theme, Record<Layer, Tone>> = {

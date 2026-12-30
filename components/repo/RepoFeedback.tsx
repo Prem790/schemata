@@ -103,7 +103,7 @@ export function RepoFeedback(target: Target) {
               onClick={() =>
                 void save({ tags: [], comment: "", ...vote, rating: r })
               }
-              className="grid size-9 place-items-center rounded-full border hover:bg-muted aria-pressed:border-primary aria-pressed:bg-primary/10 aria-pressed:text-primary disabled:opacity-60"
+              className="grid size-11 place-items-center sm:size-9 rounded-full border hover:bg-accent aria-pressed:border-primary aria-pressed:bg-primary/10 aria-pressed:text-primary disabled:opacity-60"
             >
               <Icon size={16} />
             </button>
@@ -112,7 +112,7 @@ export function RepoFeedback(target: Target) {
         {map && vote && (
           <button
             type="button"
-            className="text-primary underline underline-offset-4"
+            className="min-h-11 underline underline-offset-4 sm:min-h-9"
             aria-expanded={edit}
             onClick={() => expand(!edit)}
           >
@@ -146,7 +146,7 @@ export function RepoFeedback(target: Target) {
             {mapTags.map((tag) => (
               <label
                 key={tag}
-                className="flex cursor-pointer items-center gap-2 rounded-lg border px-2 py-1.5"
+                className="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border px-3 sm:min-h-9"
               >
                 <input
                   name="tags"
@@ -166,7 +166,7 @@ export function RepoFeedback(target: Target) {
             maxLength={2000}
             placeholder="Additional context (optional)"
           />
-          <Button size="sm" type="submit" disabled={pending}>
+          <Button size="sm" variant="secondary" type="submit" disabled={pending}>
             Save details
           </Button>
         </form>

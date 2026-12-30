@@ -1,7 +1,9 @@
 "use client";
 
-import { ThumbsDown, ThumbsUp } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
+import { toast } from "sonner";
+import { cn } from "@/lib/utils";
+import { Button } from "./ui/button";
 
 const TAGS: { id: string; label: string }[] = [
   { id: "wrong-arrows", label: "Wrong arrows" },
@@ -12,144 +14,100 @@ const TAGS: { id: string; label: string }[] = [
   { id: "other", label: "Other" },
 ];
 
-type Rating = 1 | -1 | null;
+export type Rating = 1 | -1 | null;
+export type Feedback = { rating: Rating; tags: string[]; comment: string };
 
-/** 👍 / 👎 for one diagram. 👎 asks what was wrong (tags + optional comment); feedback becomes RL training data. */
-export function FeedbackControl({
-  diagramId,
-  initial,
-}: {
-  diagramId: string;
-  initial?: { rating?: Rating; tags?: string[] | null; comment?: string | null };
-}) {
-  const [rating, setRating] = useState<Rating>(initial?.rating ?? null);
-  const [tags, setTags] = useState<string[]>(initial?.tags ?? []);
-  const [comment, setComment] = useState(initial?.comment ?? "");
-  const [open, setOpen] = useState(false);
+/** A person's rating of one diagram: good, or what is wrong with it (tags and a comment). Feedback becomes training data. */
+export function useDiagramFeedback(diagramId: string | undefined, initial: Feedback) {
+  const [value, setValue] = useState(initial);
   const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState<string | null>(null);
-  const boxRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => !boxRef.current?.contains(e.target as Node) && setOpen(false);
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
-    document.addEventListener("mousedown", onDown);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onDown);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
-
-  const flash = (text: string) => {
-    setNote(text);
-    setTimeout(() => setNote(null), 1800);
-  };
-
-  const send = async (next: Rating, nextTags: string[] = [], nextComment = "") => {
+  const send = async (next: Feedback): Promise<boolean> => {
+    if (!diagramId || busy) return false;
     setBusy(true);
     try {
       const call = () =>
-        next === null
+        next.rating === null
           ? fetch(`/api/feedback?diagram_id=${diagramId}`, { method: "DELETE" })
           : fetch("/api/feedback", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ diagram_id: diagramId, rating: next, tags: nextTags, ...(nextComment.trim() ? { comment: nextComment } : {}) }),
+              body: JSON.stringify({ diagram_id: diagramId, rating: next.rating, tags: next.tags, ...(next.comment.trim() ? { comment: next.comment } : {}) }),
             });
       let res = await call();
       // A diagram that just finished may still be saving; try once more shortly after.
-      if (res.status === 404 && next !== null) {
+      if (res.status === 404 && next.rating !== null) {
         await new Promise((r) => setTimeout(r, 1200));
         res = await call();
       }
-      if (!res.ok) throw new Error((await res.json().catch(() => null))?.error?.message ?? "Couldn't save feedback.");
-      setRating(next);
-      setTags(nextTags);
-      setComment(nextComment);
-      flash(next === null ? "Removed" : "Thanks!");
+      if (!res.ok) throw new Error((await res.json().catch(() => null))?.error?.message ?? "Couldn't save your rating. Try again.");
+      setValue(next);
+      toast.success(next.rating === null ? "Rating removed" : "Thanks for telling us");
+      return true;
     } catch (err) {
-      flash((err as Error).message);
+      toast.error((err as Error).message);
+      return false;
     } finally {
       setBusy(false);
     }
   };
+  return { value, busy, send };
+}
 
-  const toggleTag = (id: string) => setTags((t) => (t.includes(id) ? t.filter((x) => x !== id) : [...t, id]));
-  const on = "text-foreground";
-
+/** "What's wrong with this diagram?", shown in the card. */
+export function FeedbackForm({ feedback, onClose }: { feedback: ReturnType<typeof useDiagramFeedback>; onClose: () => void }) {
+  const { value, busy, send } = feedback;
+  const [tags, setTags] = useState(value.tags);
+  const [comment, setComment] = useState(value.comment);
+  const toggle = (id: string) => setTags((t) => (t.includes(id) ? t.filter((x) => x !== id) : [...t, id]));
   return (
-    <div ref={boxRef} className="relative flex items-center">
-      {note && <span className="mr-1 text-xs text-muted-foreground">{note}</span>}
-      <button
-        className={`icon-btn ${rating === 1 ? on : ""}`}
-        disabled={busy}
-        onClick={() => send(rating === 1 ? null : 1)}
-        title={rating === 1 ? "Remove rating" : "Good diagram"}
-        aria-label="Good diagram"
-        aria-pressed={rating === 1}
-      >
-        <ThumbsUp size={15} fill={rating === 1 ? "currentColor" : "none"} />
-      </button>
-      <button
-        className={`icon-btn ${rating === -1 ? on : ""}`}
-        disabled={busy}
-        onClick={() => setOpen((o) => !o)}
-        title="Something's wrong"
-        aria-label="Something's wrong"
-        aria-pressed={rating === -1}
-        aria-expanded={open}
-      >
-        <ThumbsDown size={15} fill={rating === -1 ? "currentColor" : "none"} />
-      </button>
-
-      {open && (
-        <div className="absolute right-0 top-full z-20 mt-1 w-72 rounded-xl border border-border bg-popover p-3 text-left shadow-lg">
-          <p className="text-xs font-medium">What's wrong with this diagram?</p>
-          <div className="mt-2 flex flex-wrap gap-1.5">
-            {TAGS.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => toggleTag(t.id)}
-                className={`rounded-full border px-2 py-0.5 text-xs ${
-                  tags.includes(t.id)
-                    ? "border-foreground bg-accent font-medium text-foreground"
-                    : "border-input text-secondary-foreground hover:bg-accent"
-                }`}
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
-          <textarea
-            value={comment}
-            onChange={(e) => setComment(e.target.value)}
-            maxLength={500}
-            rows={2}
-            placeholder="Optional: what should it look like?"
-            className="mt-2 w-full resize-none rounded-lg border border-input bg-transparent px-2 py-1.5 text-xs outline-none focus:border-ring"
-          />
-          <div className="mt-2 flex items-center justify-between">
-            {rating === -1 ? (
-              <button type="button" className="text-xs text-muted-foreground hover:underline" onClick={() => (setOpen(false), send(null))}>
-                Remove rating
-              </button>
-            ) : (
-              <span />
-            )}
+    <form
+      className="mt-3 rounded-xl border p-4"
+      onKeyDown={(e) => e.key === "Escape" && onClose()}
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (await send({ rating: -1, tags, comment })) onClose();
+      }}
+    >
+      <fieldset>
+        <legend className="text-sm font-semibold">What&apos;s wrong with this diagram?</legend>
+        <div className="mt-2.5 flex flex-wrap gap-1.5">
+          {TAGS.map((t, i) => (
             <button
+              key={t.id}
               type="button"
-              disabled={busy}
-              onClick={() => (setOpen(false), send(-1, tags, comment))}
-              className="rounded-md bg-secondary px-3 py-1 text-xs font-medium text-foreground hover:bg-accent disabled:opacity-40"
+              autoFocus={i === 0}
+              aria-pressed={tags.includes(t.id)}
+              onClick={() => toggle(t.id)}
+              className="min-h-9 rounded-full border px-3 text-xs transition-colors hover:bg-accent aria-pressed:border-foreground aria-pressed:bg-accent aria-pressed:font-semibold max-md:min-h-11"
             >
-              Send feedback
+              {t.label}
             </button>
-          </div>
+          ))}
         </div>
-      )}
-    </div>
+      </fieldset>
+      <textarea
+        value={comment}
+        onChange={(e) => setComment(e.target.value)}
+        maxLength={500}
+        rows={2}
+        aria-label="What should it look like? Optional"
+        placeholder="What should it look like? (optional)"
+        className="mt-3 w-full resize-none rounded-md border bg-transparent px-3 py-2 text-base outline-none focus:border-ring sm:text-sm"
+      />
+      <div className={cn("mt-2 flex flex-wrap items-center justify-end gap-2")}>
+        {value.rating === -1 && (
+          <Button type="button" variant="ghost" className="mr-auto" disabled={busy} onClick={async () => (await send({ rating: null, tags: [], comment: "" })) && onClose()}>
+            Remove rating
+          </Button>
+        )}
+        <Button type="button" variant="ghost" onClick={onClose}>
+          Cancel
+        </Button>
+        <Button type="submit" variant="secondary" disabled={busy} className="min-w-32">
+          {busy ? "Sending" : "Send feedback"}
+        </Button>
+      </div>
+    </form>
   );
 }

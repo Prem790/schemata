@@ -8,11 +8,11 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 const COPY = {
   limit: {
     title: "You've used today's free designs",
-    body: "Sign up free or log in to keep going. This chat is saved to your account and your last message runs straight away.",
+    body: "Sign up free or log in to keep going. This design is saved to your account and your last message runs straight away.",
   },
   save: {
-    title: "Save this chat",
-    body: "Sign up free or log in. This chat is saved to your account, and you get more designs every day.",
+    title: "Save this design",
+    body: "Sign up free or log in. This design is saved to your account, and you get more designs every day.",
   },
 } as const;
 

@@ -30,7 +30,7 @@ export function LandingSession({ children }: { children: React.ReactNode }) {
 export function LandingAccount() {
   const session = useContext(Session);
   return (
-    <div className="flex h-10 w-[168px] items-center justify-end gap-2 max-sm:w-[152px]">
+    <div className="flex h-10 w-42 items-center justify-end gap-2 max-sm:w-38">
       {session?.user ? (
         <>
           <HeaderAccount user={session.user} />

@@ -1,7 +1,8 @@
 "use client";
 
-import { ChevronsUpDown, Gauge, LogOut, MessageSquare, Monitor, Moon, Settings, Sun } from "lucide-react";
-import { useState } from "react";
+import { ChevronsUpDown, Gauge, LogOut, MessageSquare, MessageSquarePlus, Monitor, Moon, Settings, Sun } from "lucide-react";
+import dynamic from "next/dynamic";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { SessionUser } from "@/lib/session";
 import { resetAnalytics } from "@/lib/analytics/client";
 import { THEME_PREFERENCES, type ThemePreference } from "@/lib/theme";
@@ -18,6 +19,8 @@ import {
   DropdownMenuTrigger,
 } from "./ui/dropdown-menu";
 
+const FeedbackDialog = dynamic(() => import("./FeedbackDialog").then((m) => m.FeedbackDialog), { ssr: false });
+
 type Usage = { limit: number; remaining: number } | null;
 
 const THEME_LABEL: Record<ThemePreference, { label: string; Icon: typeof Sun }> = {
@@ -28,31 +31,41 @@ const THEME_LABEL: Record<ThemePreference, { label: string; Icon: typeof Sun }> 
 
 /**
  * The signed-in person's menu: who they are, their chats, designs left today, theme, settings and sign out.
- * `variant`: "header" is the avatar button on the home page; "sidebar" is the full-width row at the foot of the app's
- * sidebar. `onSignOut` runs before leaving; signing out always lands on the home page.
+ * `variant`: "header" is the picture at the end of the header; "sidebar" is the profile block at the foot of the chat's
+ * sidebar, which also shows the designs left today. `onSignOut` runs before leaving; signing out always lands on the
+ * home page. `usageKey`: a change (a finished design) reads the designs left again.
  */
 export function AccountMenu({
   user,
   variant,
   onSignOut,
   showChatsLink = true,
+  usageKey,
 }: {
   user: SessionUser;
   variant: "header" | "sidebar";
   onSignOut?: () => void;
   showChatsLink?: boolean;
+  usageKey?: unknown;
 }) {
   const { preference, setPreference } = useTheme();
   const [usage, setUsage] = useState<Usage>(null);
   const display = user.name || user.email.split("@")[0];
 
+  const [feedback, setFeedback] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+
   // Designs left today, fetched each time the menu opens so it's always current.
-  const loadUsage = () => {
+  const loadUsage = useCallback(() => {
     fetch("/api/usage")
       .then((r) => (r.ok ? r.json() : null))
       .then((u) => u && setUsage({ limit: u.limit, remaining: u.remaining }))
       .catch(() => {});
-  };
+  }, []);
+  useEffect(() => {
+    if (variant === "sidebar") loadUsage();
+  }, [variant, usageKey, loadUsage]);
+  const left = usage ? (usage.limit > 0 ? `${usage.remaining} of ${usage.limit} designs left today` : "No daily design limit") : null;
 
   const signOut = async () => {
     onSignOut?.();
@@ -64,21 +77,24 @@ export function AccountMenu({
   };
 
   return (
+    <>
     <DropdownMenu onOpenChange={(open) => open && loadUsage()}>
       <DropdownMenuTrigger
+        ref={trigger}
         className={
           variant === "header"
-            ? "rounded-full outline-offset-2 transition-opacity hover:opacity-90"
-            : "flex w-full items-center gap-2 rounded-lg px-1.5 py-1.5 text-left transition-colors hover:bg-accent data-[state=open]:bg-accent"
+            ? "grid size-11 place-items-center rounded-full transition-opacity hover:opacity-90"
+            : "flex w-full items-center gap-3 rounded-xl bg-muted p-2.5 text-left transition-colors hover:bg-accent data-[state=open]:bg-accent"
         }
         aria-label={`Account menu for ${display}`}
       >
-        <Avatar name={user.name} email={user.email} image={user.image} size={variant === "header" ? 32 : 30} />
+        <Avatar name={user.name} email={user.email} image={user.image} size={variant === "header" ? 32 : 36} />
         {variant === "sidebar" && (
           <>
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm">{display}</span>
+              <span className="block truncate text-sm font-semibold">{display}</span>
               <span className="block truncate text-xs text-muted-foreground">{user.email}</span>
+              <span className="block truncate text-xs text-muted-foreground">{left ?? "\u00a0"}</span>
             </span>
             <ChevronsUpDown size={14} className="shrink-0 text-muted-foreground" />
           </>
@@ -104,11 +120,7 @@ export function AccountMenu({
         )}
         <div className="flex items-center gap-2 px-2 py-1.5 text-sm text-muted-foreground">
           <Gauge className="size-4 shrink-0" />
-          {usage
-            ? usage.limit > 0
-              ? `${usage.remaining} of ${usage.limit} designs left today`
-              : "No daily design limit"
-            : "Checking designs left today…"}
+          {left ?? "Checking designs left today"}
         </div>
         <DropdownMenuSeparator />
 
@@ -130,10 +142,23 @@ export function AccountMenu({
             <Settings /> Settings
           </a>
         </DropdownMenuItem>
+        {/* After the menu has closed, or the two would fight over the focus. */}
+        <DropdownMenuItem onSelect={() => setTimeout(() => setFeedback(true))}>
+          <MessageSquarePlus /> Send feedback
+        </DropdownMenuItem>
         <DropdownMenuItem onSelect={signOut}>
           <LogOut /> Sign out
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
+    {feedback && (
+      <FeedbackDialog
+        close={() => {
+          setFeedback(false);
+          trigger.current?.focus();
+        }}
+      />
+    )}
+    </>
   );
 }

@@ -20,14 +20,14 @@ export function EmptyState({ onPick }: { onPick: (prompt: string, types: Diagram
             <button
               key={ex.title}
               onClick={() => onPick(ex.prompt, types)}
-              className="group rounded-xl border border-zinc-200 p-4 text-left transition-colors hover:border-zinc-300 hover:bg-zinc-100/60 dark:border-zinc-800 dark:hover:border-zinc-700 dark:hover:bg-zinc-900"
+              className="group rounded-xl border border-border bg-card p-4 text-left transition-colors hover:border-input hover:bg-accent"
             >
               <div className="flex items-start justify-between gap-2">
                 <span className="text-sm font-medium">{ex.title}</span>
-                <ArrowUpRight size={14} className="shrink-0 text-zinc-400 group-hover:text-zinc-600" />
+                <ArrowUpRight size={14} className="shrink-0 text-muted-foreground group-hover:text-foreground" />
               </div>
               <p className="mt-1 line-clamp-3 text-xs text-muted-foreground">{ex.prompt}</p>
-              <p className="mt-3 text-[11px] text-muted-foreground">{types.map((t) => DIAGRAM_LABELS[t]).join(" · ")}</p>
+              <p className="mt-3 text-xs text-muted-foreground">{types.map((t) => DIAGRAM_LABELS[t]).join(" · ")}</p>
             </button>
           );
         })}

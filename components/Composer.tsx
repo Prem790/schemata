@@ -70,7 +70,7 @@ export function Composer({
           if (canSend) onSend();
         }}
       >
-        <div className="rounded-2xl border border-zinc-200 bg-white shadow-sm focus-within:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-900 dark:focus-within:border-zinc-700">
+        <div className="rounded-2xl border border-input bg-card shadow-sm focus-within:border-ring">
           <textarea
             ref={textRef}
             value={prompt}
@@ -84,16 +84,16 @@ export function Composer({
             id="prompt"
             rows={1}
             placeholder={placeholder}
-            className="block w-full resize-none bg-transparent px-4 pt-3.5 text-base leading-relaxed sm:text-sm outline-none placeholder:text-zinc-400"
+            className="block w-full resize-none bg-transparent px-4 pt-3.5 text-base leading-relaxed sm:text-sm outline-none placeholder:text-muted-foreground"
             aria-label="System description"
           />
 
           {types.length > 0 && (
             <div className="flex flex-wrap gap-1.5 px-3 pt-2">
               {types.map((t) => (
-                <span key={t} className="inline-flex items-center gap-1 rounded-md bg-zinc-100 py-0.5 pl-2 pr-1 text-xs text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
+                <span key={t} className="inline-flex items-center gap-1 rounded-md bg-secondary py-0.5 pl-2 pr-1 text-xs text-secondary-foreground">
                   {DIAGRAM_LABELS[t]}
-                  <button type="button" onClick={() => toggle(t)} className="rounded p-0.5 hover:bg-zinc-200 dark:hover:bg-zinc-700" aria-label={`Remove ${DIAGRAM_LABELS[t]}`}>
+                  <button type="button" onClick={() => toggle(t)} className="rounded p-0.5 hover:bg-background" aria-label={`Remove ${DIAGRAM_LABELS[t]}`}>
                     <X size={12} />
                   </button>
                 </span>
@@ -106,20 +106,20 @@ export function Composer({
               <button
                 type="button"
                 onClick={() => setPickerOpen((o) => !o)}
-                className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs text-secondary-foreground hover:bg-accent"
                 aria-expanded={pickerOpen}
               >
                 <LayoutGrid size={15} /> Diagrams
-                <span className="text-zinc-500 dark:text-zinc-400">
+                <span className="text-muted-foreground">
                   {types.length}/{max}
                 </span>
               </button>
 
               {pickerOpen && (
-                <div className="absolute bottom-full left-0 z-20 mb-2 max-h-[60vh] w-[min(22rem,calc(100vw-2rem))] overflow-y-auto rounded-xl border border-zinc-200 bg-white p-2 shadow-lg dark:border-zinc-800 dark:bg-zinc-900">
+                <div className="absolute bottom-full left-0 z-20 mb-2 max-h-[60vh] w-[min(22rem,calc(100vw-2rem))] overflow-y-auto rounded-xl border border-border bg-popover p-2 shadow-lg">
                   {DIAGRAM_GROUPS.map((g) => (
                     <div key={g.name} className="mb-1">
-                      <p className="px-2 pb-1 pt-2 text-[11px] font-medium uppercase tracking-wide text-zinc-500">{g.name}</p>
+                      <p className="px-2 pb-1 pt-2 text-xs font-medium text-muted-foreground">{g.name}</p>
                       {g.types.map(({ type, hint }) => {
                         const on = types.includes(type);
                         const disabled = !on && types.length >= max;
@@ -129,25 +129,25 @@ export function Composer({
                             key={type}
                             onClick={() => toggle(type)}
                             disabled={disabled}
-                            className="flex w-full items-start gap-2.5 rounded-lg px-2 py-1.5 text-left hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-zinc-800"
+                            className="flex w-full items-start gap-2.5 rounded-lg px-2 py-1.5 text-left hover:bg-accent disabled:cursor-not-allowed disabled:opacity-40"
                           >
                             <span
                               className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
-                                on ? "border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900" : "border-zinc-300 dark:border-zinc-600"
+                                on ? "border-primary bg-primary text-primary-foreground" : "border-input"
                               }`}
                             >
                               {on && <Check size={11} strokeWidth={3} />}
                             </span>
                             <span>
                               <span className="block text-sm">{DIAGRAM_LABELS[type]}</span>
-                              <span className="block text-xs text-zinc-500">{hint}</span>
+                              <span className="block text-xs text-muted-foreground">{hint}</span>
                             </span>
                           </button>
                         );
                       })}
                     </div>
                   ))}
-                  <p className="px-2 pb-1 pt-2 text-[11px] text-zinc-500 dark:text-zinc-400">Up to {max} diagrams per message.</p>
+                  <p className="px-2 pb-1 pt-2 text-xs text-muted-foreground">Up to {max} diagrams per message.</p>
                 </div>
               )}
             </div>
@@ -163,7 +163,7 @@ export function Composer({
             )}
           </div>
         </div>
-        <p className="mt-2 h-4 text-center text-[11px] text-zinc-500 dark:text-zinc-400">{hint ?? "Enter to send · Shift + Enter for a new line"}</p>
+        <p className="mt-2 h-4 text-center text-xs text-muted-foreground">{hint ?? "Enter to send · Shift + Enter for a new line"}</p>
       </form>
     </div>
   );

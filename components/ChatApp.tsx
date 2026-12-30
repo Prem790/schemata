@@ -389,7 +389,7 @@ export function ChatApp({session}:{session:{ user: SessionUser | null; historyEn
       />
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-12 shrink-0 items-center gap-2 border-b border-zinc-200/70 px-3 dark:border-zinc-800">
+        <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border px-3">
           <button onClick={showSidebar} className={`icon-btn ${sidebarOpen ? "md:hidden" : ""}`} title="Open sidebar" aria-label="Open sidebar">
             <PanelLeft size={18} />
           </button>
@@ -403,7 +403,7 @@ export function ChatApp({session}:{session:{ user: SessionUser | null; historyEn
               <span className="font-medium">Guest mode:</span> chats aren&apos;t saved ·{" "}
               {guestInfo ? `${guestInfo.remaining} of ${guestInfo.limit} free designs left` : "checking your free designs…"}
             </p>
-            <button type="button" onClick={() => setSignIn("save")} className="shrink-0 font-medium text-primary hover:underline">
+            <button type="button" onClick={() => setSignIn("save")} className="shrink-0 font-medium text-link hover:underline">
               Sign in to save
             </button>
           </div>
@@ -414,7 +414,7 @@ export function ChatApp({session}:{session:{ user: SessionUser | null; historyEn
             <BrandLoader variant="inline" label="Opening your chat…" />
           ) : turns.length === 0 ? (
             <>
-              {notFound && <p className="pt-6 text-center text-sm text-amber-600">That chat doesn't exist or was deleted.</p>}
+              {notFound && <p className="pt-6 text-center text-sm text-warning">That chat doesn't exist or was deleted.</p>}
               <EmptyState onPick={fillExample} />
             </>
           ) : (

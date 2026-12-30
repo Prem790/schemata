@@ -78,7 +78,7 @@ export function AccountMenu({
           <>
             <span className="min-w-0 flex-1">
               <span className="block truncate text-sm">{display}</span>
-              <span className="block truncate text-[11px] text-muted-foreground">{user.email}</span>
+              <span className="block truncate text-xs text-muted-foreground">{user.email}</span>
             </span>
             <ChevronsUpDown size={14} className="shrink-0 text-muted-foreground" />
           </>

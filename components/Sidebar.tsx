@@ -79,12 +79,12 @@ export function Sidebar(props: Props) {
   return (
     <>
       {open && (
-        <aside className="hidden w-64 shrink-0 flex-col border-r border-border bg-zinc-50 dark:bg-zinc-900 md:flex">
+        <aside className="hidden w-64 shrink-0 flex-col border-r border-border bg-card  md:flex">
           <SidebarBody {...props} inDrawer={false} />
         </aside>
       )}
       <Sheet open={drawerOpen} onOpenChange={onDrawerChange}>
-        <SheetContent side="left" showCloseButton={false} className="w-[85vw] max-w-xs gap-0 bg-zinc-50 p-0 dark:bg-zinc-900 pb-[env(safe-area-inset-bottom)] md:hidden">
+        <SheetContent side="left" showCloseButton={false} className="w-[85vw] max-w-xs gap-0 bg-card p-0  pb-[env(safe-area-inset-bottom)] md:hidden">
           <SheetTitle className="sr-only">Chats</SheetTitle>
           <SheetDescription className="sr-only">Your chats, search and account.</SheetDescription>
           <SidebarBody {...props} inDrawer />
@@ -137,10 +137,10 @@ function SidebarBody({
           className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-sm transition-colors hover:bg-accent"
         >
           <SquarePen size={16} /> New chat
-          <kbd className="ml-auto hidden text-[10px] text-muted-foreground md:inline">Ctrl K</kbd>
+          <kbd className="ml-auto hidden text-xs text-muted-foreground md:inline">Ctrl K</kbd>
         </button>
         {canSearch && (
-          <label className="flex items-center gap-2 rounded-lg border border-border bg-background px-2 focus-within:ring-2 focus-within:ring-ring/50">
+          <label className="flex items-center gap-2 rounded-lg border border-input bg-background px-2 focus-within:ring-2 focus-within:ring-ring/50">
             <Search size={14} className="shrink-0 text-muted-foreground" />
             <input
               type="search"
@@ -172,7 +172,7 @@ function SidebarBody({
         ) : historyEnabled === null || items === null ? (
           <div className="space-y-2 px-2" aria-label="Loading chats">
             {[0, 1, 2, 3].map((i) => (
-              <div key={i} className="h-6 animate-pulse rounded bg-muted" style={{ width: `${90 - i * 12}%` }} />
+              <div key={i} className="h-6 animate-pulse rounded bg-skeleton" style={{ width: `${90 - i * 12}%` }} />
             ))}
           </div>
         ) : items.length === 0 ? (
@@ -182,24 +182,24 @@ function SidebarBody({
         ) : (
           groupByDate(items).map((g) => (
             <div key={g.name} className="mb-4">
-              <p className="px-2 pb-1 text-[11px] font-medium text-muted-foreground">{g.name}</p>
+              <p className="px-2 pb-1 text-xs font-medium text-muted-foreground">{g.name}</p>
               {g.items.map((c) => (
                 <div
                   key={c.id}
-                  className={`group relative flex items-center rounded-lg transition-colors ${c.id === activeId ? "bg-accent" : "hover:bg-accent/70"}`}
+                  className={`group relative flex items-center rounded-lg transition-colors ${c.id === activeId ? "bg-signal text-signal-ink dark:bg-signal/15" : "text-foreground/85 hover:bg-accent/70"}`}
                 >
                   <button
                     onClick={() => {
                       onSelect(c.id);
                       afterPick();
                     }}
-                    className="flex min-w-0 flex-1 items-center gap-2 px-2 py-1.5 text-left text-sm text-foreground/85"
+                    className={`flex min-w-0 flex-1 items-center gap-2 px-2 py-1.5 text-left text-sm ${c.id === activeId ? "font-semibold" : ""}`}
                     title={c.title}
                     aria-current={c.id === activeId ? "page" : undefined}
                   >
                     <MessageSquare size={14} className="shrink-0 text-muted-foreground" />
                     <span className="truncate">{c.title}</span>
-                    {c.versions > 1 && <span className="shrink-0 text-[10px] text-muted-foreground">v{c.versions}</span>}
+                    {c.versions > 1 && <span className="shrink-0 text-xs text-muted-foreground">v{c.versions}</span>}
                   </button>
                   {/* Shown on hover, on keyboard focus, and always on touch screens. */}
                   <button
@@ -222,7 +222,7 @@ function SidebarBody({
           <button
             type="button"
             onClick={onSignIn}
-            className="mb-1 w-full rounded-lg bg-primary px-3 py-2 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90"
+            className="mb-1 w-full rounded-lg bg-secondary px-3 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent"
           >
             Sign in or sign up
           </button>

@@ -1,7 +1,7 @@
 import type { DesignSpec, Requirements, ReviewIssue } from "@/lib/schemas";
 import { DIAGRAM_LABELS, type DiagramType, PLANTUML_GUIDE } from "@/lib/uml/types";
 
-export const PROMPT_VERSION = "v6";
+export const PROMPT_VERSION = "v7";
 
 // ---- The design ----
 
@@ -111,14 +111,23 @@ Then the design:
 Never invent a participant that is not declared. Use exactly the same spelling for a name everywhere.
 Return only JSON matching the schema.`;
 
-/** The design as JSON for a prompt, without the requirements (they are shown separately where they matter). */
+/** The design as JSON for a prompt, without the requirements (shown separately where they matter) and the diagram notes. */
 function designJson(spec: DesignSpec): string {
-  const { requirements: _req, ...design } = spec;
+  const { requirements: _req, diagramNotes: _notes, ...design } = spec;
   return JSON.stringify(design, null, 2);
 }
 
 function requirementsBlock(req?: Requirements | null): string {
   return req ? `\n\nRequirements (JSON), already decided:\n${JSON.stringify(req, null, 2)}` : "";
+}
+
+/** Added to a design request: a short note about each requested diagram, in terms of this design. */
+export function diagramNotesPrompt(types: DiagramType[]): string {
+  return `\n\nIn diagramNotes write one entry for each of these diagrams, in this order: ${types.join(", ")}. "diagram" is that id.
+"text" is 1 or 2 plain sentences, at most 40 words, saying what the diagram shows about this system: name 2 to 4 of its
+real parts, spelled exactly as declared, and what passes between them. Describe the system, never UML notation, and
+don't start with "This diagram". Good for a component diagram: "Both apps go through RideService, which asks
+MatchingService for a driver and stores every ride in RideDatabase."`;
 }
 
 export function specUserPrompt(prompt: string): string {
@@ -246,13 +255,14 @@ For "update", you are UPDATING an existing design, not starting over.
 - If the change is only about how one diagram is drawn (not about the system itself), return the spec unchanged.`;
 
 export function specUpdatePrompt(history: string, spec: DesignSpec, change: string): string {
+  const { diagramNotes: _notes, ...current } = spec;
   return `Original request and earlier changes:
 """
 ${history}
 """
 
 Current design spec (JSON):
-${JSON.stringify(spec, null, 2)}
+${JSON.stringify(current, null, 2)}
 
 Requested change:
 """

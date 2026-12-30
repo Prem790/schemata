@@ -30,7 +30,7 @@ export function LandingSession({ children }: { children: React.ReactNode }) {
 export function LandingAccount() {
   const session = useContext(Session);
   return (
-    <div className="flex h-10 w-[158px] items-center justify-end gap-2 max-sm:w-[138px]">
+    <div className="flex h-10 w-[168px] items-center justify-end gap-2 max-sm:w-[152px]">
       {session?.user ? (
         <>
           <HeaderAccount user={session.user} />
@@ -47,7 +47,7 @@ export function LandingAccount() {
           </Link>
           <Button asChild>
             <FunnelLink intent="sign_up" href="/signup?next=/">
-              Sign up <ArrowUpRight />
+              Sign up <ArrowUpRight className="max-sm:hidden" />
             </FunnelLink>
           </Button>
         </>

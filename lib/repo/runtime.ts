@@ -1,3 +1,4 @@
+import { arrowSentence } from "./display";
 import type { RepoEdge, RepoGraph, RepoPart } from "./graph";
 import { prefixAssigner } from "./imports";
 import type { FinalFlow } from "./map";
@@ -309,7 +310,7 @@ export function runtimeFlows(graph: RepoGraph, checked: FinalFlow[]): FinalFlow[
   const steps=[{part:start.id,file:null,action:start.description || start.label},
     ...best.map(e=>{
       const p=parts.get(e.to)!;
-      return {part:p.id,file:p.main ?? null,action:parts.get(e.from)!.label+" "+e.label+" "+p.label+"."};
+      return {part:p.id,file:p.main ?? null,action:arrowSentence(parts.get(e.from)!.label,e.label,p.label)};
     })];
   return [{title:start.label+" to "+parts.get(best.at(-1)!.to)!.label,steps},...checked].slice(0,4);
 }

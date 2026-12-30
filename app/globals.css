@@ -11,55 +11,90 @@
 
  * Text colours meet WCAG AA (4.5:1) on their backgrounds.
  */
+/* The palette is Midnight. DESIGN.md says what each colour is for. */
 :root {
   color-scheme: light;
-  --radius: 0.625rem;
 
-  --background: #fbfbf5;
-  --foreground: #153b30;
-  --card: #ffffff;
-  --card-foreground: oklch(0.21 0.006 285.885);
-  --popover: #ffffff;
-  --popover-foreground: oklch(0.21 0.006 285.885);
-  --primary: #19593f;
-  --primary-foreground: #ffffff;
-  --secondary: #e9f1e3;
-  --secondary-foreground: oklch(0.21 0.006 285.885);
-  --muted: #ebf1e6;
-  --muted-foreground: #51665c;
-  --accent: #e2eedc;
-  --accent-foreground: oklch(0.21 0.006 285.885);
-  --destructive: oklch(0.577 0.245 27.325); /* red-600 */
-  --success: oklch(0.527 0.154 150.069); /* green-700 */
-  --border: #d6dfd1;
-  --input: #c5d3c6;
-  --ring: #377759;
-  --brand-from: #306950;
-  --brand-to: #123f30;
+  --background: #e9eef6;
+  --foreground: #131924;
+  --card: #f7f9fd;
+  --card-foreground: #131924;
+  --popover: #f7f9fd;
+  --popover-foreground: #131924;
+  --primary: #131924;
+  --primary-foreground: #e9ff45;
+  --secondary: #d5deeb;
+  --secondary-foreground: #38445a;
+  --muted: #d8e0ec;
+  --muted-foreground: #505d72;
+  --accent: #dbe3ef;
+  --accent-foreground: #131924;
+  --destructive: #a81e3a;
+  --destructive-foreground: #fbfcfe;
+  --success: #14603f;
+  --warning: #744a00;
+  --border: rgb(60 85 130 / 0.16);
+  --input: #6b7990;
+  --ring: #131924;
+  --link: #4b5a00;
+
+  /* The lit route, the current step and the selected item. On light pages it is only a fill behind --signal-ink. */
+  --signal: #e9ff45;
+  --signal-ink: #131924;
+
+  --selection: #e9ff45;
+  --selection-foreground: #131924;
+  --scrollbar: #6b7990;
+  --scrollbar-hover: #505d72;
+  --skeleton: #cfd9e7;
+
+  /* Three heights: raised controls, cards, and things that float over the page. */
+  --lift-raised: 0 1px 2px rgb(45 65 110 / 0.12);
+  --lift-main: 0 1px 2px rgb(45 65 110 / 0.2), 0 4px 16px rgb(214 240 30 / 0.5);
+  --lift-card: 0 1px 2px rgb(45 65 110 / 0.08), 0 8px 24px rgb(45 65 110 / 0.1);
+  --lift-float: 0 2px 6px rgb(45 65 110 / 0.1), 0 24px 56px rgb(45 65 110 / 0.24);
 }
 
 .dark {
   color-scheme: dark;
 
-  --background: #10211c;
-  --foreground: #edf5e7;
-  --card: #172e25;
-  --card-foreground: oklch(0.967 0.001 286.375);
-  --popover: #172e25;
-  --popover-foreground: oklch(0.967 0.001 286.375);
-  --primary: #c4ed91;
-  --primary-foreground: #102d20;
-  --secondary: #253e32;
-  --secondary-foreground: oklch(0.967 0.001 286.375);
-  --muted: #23382e;
-  --muted-foreground: #b5c7bd;
-  --accent: #2f493b;
-  --accent-foreground: oklch(0.967 0.001 286.375);
-  --destructive: oklch(0.704 0.191 22.216); /* red-400 */
-  --success: oklch(0.792 0.209 151.711); /* green-400 */
-  --border: #385246;
-  --input: #486458;
-  --ring: #b6e898;
+  --background: #0a0e15;
+  --foreground: #edf1f8;
+  --card: #161e2c;
+  --card-foreground: #edf1f8;
+  --popover: #161e2c;
+  --popover-foreground: #edf1f8;
+  --primary: #e9ff45;
+  --primary-foreground: #14180a;
+  --secondary: #243044;
+  --secondary-foreground: #c6d0e0;
+  --muted: #080c13;
+  --muted-foreground: #9aa7ba;
+  --accent: #212c3f;
+  --accent-foreground: #edf1f8;
+  --destructive: #ff9daa;
+  --destructive-foreground: #2a0a10;
+  --success: #8fe0b4;
+  --warning: #f0cd7c;
+  --border: rgb(170 195 235 / 0.16);
+  --input: #7285a3;
+  --ring: #e9ff45;
+  --link: #e9ff45;
+
+  --signal: #e9ff45;
+  --signal-ink: #f6ffc4;
+
+  --selection: #4a5620;
+  --selection-foreground: #f6ffc4;
+  --scrollbar: #7285a3;
+  --scrollbar-hover: #9aa7ba;
+  --skeleton: #2b3a53;
+
+  /* Light comes from above, so raised surfaces also get a light line along the top. */
+  --lift-raised: inset 0 1px 0 rgb(255 255 255 / 0.08), 0 1px 3px rgb(0 0 0 / 0.4);
+  --lift-main: inset 0 1px 0 rgb(255 255 255 / 0.4), 0 4px 18px rgb(233 255 69 / 0.24);
+  --lift-card: inset 0 1px 0 rgb(255 255 255 / 0.08), 0 10px 28px rgb(0 0 0 / 0.35);
+  --lift-float: inset 0 1px 0 rgb(255 255 255 / 0.12), 0 24px 60px rgb(0 0 0 / 0.55);
 }
 
 @theme inline {
@@ -78,30 +113,94 @@
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
   --color-success: var(--success);
+  --color-warning: var(--warning);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
-  --color-brand-from: var(--brand-from);
-  --color-brand-to: var(--brand-to);
+  --color-link: var(--link);
+  --color-signal: var(--signal);
+  --color-signal-ink: var(--signal-ink);
+  --color-skeleton: var(--skeleton);
 
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
+  /* Corners. Inside a padded box, use the step whose radius is the outer one minus the padding. */
+  --radius-sm: 0.5rem; /* menu rows, chips */
+  --radius-md: 0.75rem; /* small controls */
+  --radius-lg: 0.875rem; /* buttons, fields */
+  --radius-xl: 1rem; /* switches, cards */
+  --radius-2xl: 1.375rem; /* the input bar, dialogs */
+  --radius-3xl: 1.75rem; /* large panels */
 
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --shadow-main: var(--lift-main);
+  --shadow-xs: var(--lift-raised);
+  --shadow-sm: var(--lift-raised);
+  --shadow-md: var(--lift-card);
+  --shadow-lg: var(--lift-float);
+  --shadow-xl: var(--lift-float);
+  --shadow-2xl: var(--lift-float);
+
+  /* Type sizes and line heights in px / 16. Nothing in the interface is smaller than 12 px. */
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.125rem;
+  --text-sm: 0.9375rem;
+  --text-sm--line-height: 1.375rem;
+  --text-lg: 1.125rem;
+  --text-lg--line-height: 1.5rem;
+  --text-xl: 1.25rem;
+  --text-xl--line-height: 1.625rem;
+  --text-2xl: 1.5rem;
+  --text-2xl--line-height: 1.875rem;
+  --text-3xl: 1.875rem;
+  --text-3xl--line-height: 2.25rem;
+  --text-4xl: 2.75rem;
+  --text-4xl--line-height: 3.125rem;
+
+  /* Hover, press and switch take 175 ms. Panels and menus set their own, up to 410 ms. */
+  --default-transition-duration: 175ms;
+  --default-transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
+  --animate-pulse: skeleton 1.5s ease-in-out infinite;
+
+  /* The files are in app/fonts and loaded by app/fonts.ts. System fonts cover letters those files don't have. */
+  --font-sans: var(--font-funnel-sans), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-display: var(--font-funnel-display), var(--font-funnel-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-plex-mono), ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+@keyframes skeleton {
+  50% { opacity: 0.55; }
 }
 
 /*
- * Type scale and spacing are Tailwind's defaults (text-xs … text-3xl; 4 px spacing steps).
- * App text: text-sm body, text-xs meta, text-base/lg headings inside the app, text-2xl+ on marketing pages.
+ * Spacing is Tailwind's default: 4 px steps.
+ * App text: text-sm for lists and controls, text-xs for dates and hints, text-base for reading, text-lg and up for titles.
  */
 
 @layer base {
+  /* Tailwind v4 draws a border without a colour in the text colour. Boxes and dividers get a soft line instead. */
+  *,
+  ::before,
+  ::after,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: var(--border);
+  }
+  /* Things you type in or press need an edge that stands out (3:1). */
+  input,
+  select,
+  textarea,
+  button {
+    border-color: var(--input);
+  }
+
   body {
     @apply bg-background text-foreground antialiased;
     font-family: var(--font-sans);
+  }
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-display);
   }
 
   /* Tailwind v4 dropped the pointer cursor on buttons; bring it back for everything clickable. */
@@ -126,6 +225,33 @@
   :disabled,
   [aria-disabled="true"] {
     cursor: not-allowed;
+  }
+
+  /* Selected text, and thin scrollbars on a clear track. */
+  ::selection {
+    background: var(--selection);
+    color: var(--selection-foreground);
+  }
+  html {
+    scrollbar-color: var(--scrollbar) transparent;
+  }
+  * {
+    scrollbar-width: thin;
+  }
+  /* Older Safari has no scrollbar-color. Other browsers shade the thumb on hover by themselves. */
+  @supports not (scrollbar-color: auto) {
+    ::-webkit-scrollbar {
+      width: 10px;
+      height: 10px;
+    }
+    ::-webkit-scrollbar-thumb {
+      border: 2px solid transparent;
+      border-radius: 999px;
+      background: var(--scrollbar) content-box;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background-color: var(--scrollbar-hover);
+    }
   }
 
   /* One visible focus ring for keyboard users; mouse clicks don't show it. */
@@ -170,7 +296,7 @@
     transform: scale(0.3);
     transform-box: fill-box;
     transform-origin: center;
-    animation: logo-pop 0.35s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+    animation: logo-pop 0.35s cubic-bezier(0.2, 0, 0, 1) forwards;
   }
   html:not([data-intro-seen]) .logo-anim .logo-node-1 { animation-delay: 0.05s; }
   html:not([data-intro-seen]) .logo-anim .logo-node-2 { animation-delay: 0.6s; }
@@ -271,9 +397,9 @@
 
 @layer components {
   .icon-btn {
-    @apply inline-flex h-8 w-8 items-center justify-center rounded-md text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100;
+    @apply inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground;
   }
   .send-btn {
-    @apply inline-flex h-8 w-8 items-center justify-center rounded-full bg-zinc-900 text-white transition-opacity hover:opacity-85 disabled:cursor-not-allowed disabled:opacity-25 dark:bg-zinc-100 dark:text-zinc-900;
+    @apply inline-flex h-8 w-8 items-center justify-center rounded-full bg-primary text-primary-foreground transition-opacity hover:opacity-85 active:translate-y-px disabled:cursor-not-allowed disabled:opacity-45;
   }
 }

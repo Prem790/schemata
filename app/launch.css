@@ -24,6 +24,9 @@
 .site-header nav[aria-label="Primary"] {
   margin-left: 5vw;
 }
+.site-header a {
+  white-space: nowrap;
+}
 .site-header a:hover:not([data-slot="button"]),
 .site-footer a:hover,
 .try-links a:hover {
@@ -77,7 +80,7 @@
   display: grid;
   background: var(--card);
   border: 1px solid var(--border);
-  box-shadow: 0 20px 60px #0c372522;
+  box-shadow: var(--lift-float);
   border-radius: 16px;
   width: 248px;
   padding: 12px;
@@ -95,14 +98,14 @@
 }
 .hero {
   background:
-    radial-gradient(ellipse 49% 85% at 74% 49%, #c9dfac75, transparent),
-    linear-gradient(105deg, #f6f7e9, #e9efdc);
+    radial-gradient(ellipse 49% 85% at 74% 49%, #fcfdff, transparent),
+    linear-gradient(105deg, #eff3f9, #d9e2ef);
   border-bottom: 1px solid var(--border);
   overflow: hidden;
 }
 .dark .hero {
   background:
-    radial-gradient(ellipse 56% 95% at 75% 47%, #315441, transparent), #142b22;
+    radial-gradient(ellipse 56% 95% at 75% 47%, #26344d, transparent), #0d131d;
 }
 .hero-inner {
   display: grid;
@@ -119,7 +122,7 @@
 .stack-preview figcaption span:first-of-type,
 .sample-grid small {
   font:
-    600 11px/1.4 ui-monospace,
+    600 12px/1.4 ui-monospace,
     Consolas,
     monospace;
   text-transform: uppercase;
@@ -168,14 +171,14 @@
   background: var(--card);
   border: 1px solid var(--input);
   box-shadow:
-    0 4px 7px #1a493509,
-    0 12px 26px #1a493511;
+    0 4px 7px rgb(45 65 110 / 0.05),
+    0 12px 26px rgb(45 65 110 / 0.1);
   transition: box-shadow 0.25s;
 }
 .hero-input > div:focus-within {
   box-shadow:
-    0 0 0 4px #90bf7e57,
-    0 12px 26px #1a493511;
+    0 0 0 4px color-mix(in srgb, var(--ring) 30%, transparent),
+    0 12px 26px rgb(45 65 110 / 0.1);
 }
 .hero-input > div > svg {
   width: 22px;
@@ -194,7 +197,7 @@
 }
 .hero-input button svg,
 .sample-grid svg {
-  transition: transform 0.23s;
+  transition: transform 0.175s;
 }
 .hero-input button:hover svg {
   transform: translateX(3px);
@@ -212,7 +215,7 @@
   font-family: Consolas, monospace;
   text-decoration: underline;
   text-underline-offset: 3px;
-  text-decoration-color: #84a794;
+  text-decoration-color: var(--input);
 }
 /* Keep the static preview in the grid until the dynamic chunk has mounted. */
 .stack-slot { width: 100%; min-width: 0; display: grid; }
@@ -256,7 +259,7 @@
   transform: translateY(-100%);
   padding: 6px 3px;
   letter-spacing: 0.085em;
-  font-size: clamp(9px, 0.86vw, 12px);
+  font-size: 12px;
   color: var(--muted-foreground);
   transition: color 0.2s;
 }
@@ -340,7 +343,7 @@
 }
 .sample-grid a:hover {
   transform: translateY(-4px);
-  box-shadow: 0 12px 26px #1a493512;
+  box-shadow: 0 12px 26px rgb(45 65 110 / 0.1);
   border-color: var(--ring);
 }
 .sample-grid a:hover svg:last-child {
@@ -500,7 +503,7 @@
     font-size: 12px;
   }
   .stack-preview figcaption {
-    font-size: 11px;
+    font-size: 12px;
     gap: 7px;
   }
   .stack-preview figcaption span:last-child {
@@ -516,13 +519,10 @@
   }
 }
 
-.dark .callout {
-  color: #c4d8cb;
-}
-.dark .callout[aria-pressed="true"] {
-  color: #d6ff97;
-}
 @media (max-width: 380px) {
+  .callout {
+    letter-spacing: 0;
+  }
 
   .site-header > div {
     width: 96%;

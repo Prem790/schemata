@@ -1,7 +1,6 @@
 "use client";
 
-import { ArrowLeft, Check, KeyRound, Loader2, Trash2 } from "lucide-react";
-import Link from "next/link";
+import { Check, KeyRound, Loader2, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { authClient, authErrorMessage } from "@/lib/auth/client";
@@ -9,7 +8,7 @@ import type { SessionUser } from "@/lib/session";
 import { Avatar } from "./Avatar";
 import { GitHubMark, GoogleMark } from "./BrandMarks";
 import { LegalLinks } from "./LegalPage";
-import { Logo } from "./Logo";
+import { SiteHeader } from "./SiteHeader";
 import { ThemeToggle } from "./theme";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "./ui/dialog";
@@ -22,19 +21,7 @@ const PROVIDER_NAME: Record<Provider, string> = { google: "Google", github: "Git
 export function SettingsPanel({ user, providers, linkError }: { user: SessionUser; providers: Provider[]; linkError: string | null }) {
   return (
     <div className="min-h-dvh bg-background">
-      <header className="border-b border-border">
-        <div className="mx-auto flex h-14 max-w-2xl items-center justify-between px-4 sm:px-6">
-          <Link href="/" className="flex items-center gap-2 font-semibold tracking-tight" aria-label="Schemata home">
-            <Logo size={24} />
-            <span>Schemata</span>
-          </Link>
-          <Button asChild variant="ghost" size="sm">
-            <Link href="/chat">
-              <ArrowLeft /> Back to chats
-            </Link>
-          </Button>
-        </div>
-      </header>
+      <SiteHeader user={user} next="/settings" />
 
       <main className="mx-auto max-w-2xl space-y-6 px-4 py-8 sm:px-6 sm:py-10">
         <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>

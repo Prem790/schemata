@@ -1,9 +1,8 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import { LegalLinks } from "@/components/LegalPage";
-import { Logo } from "@/components/Logo";
+import { SiteHeader } from "@/components/SiteHeader";
 import { config } from "@/lib/config";
 import { type ExportVersion, getExportVersion, versionForShareToken } from "@/lib/db/exports";
 import { dbEnabled } from "@/lib/db/pool";
@@ -56,16 +55,7 @@ export default async function SharedDesignPage({ params }: Props) {
 
   return (
     <div className="min-h-screen">
-      <header className="border-b border-border">
-        <div className="mx-auto flex max-w-5xl items-center gap-2.5 px-5 py-3">
-          <Link href="/" className="flex items-center gap-2.5 font-semibold tracking-tight">
-            <Logo size={24} /> Schemata
-          </Link>
-          <Link href="/signup" className="ml-auto rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:opacity-90">
-            Design your own system
-          </Link>
-        </div>
-      </header>
+      <SiteHeader />
 
       <main className="mx-auto max-w-5xl px-5 py-8">
         <p className="text-sm text-muted-foreground">Shared design, version {v.versionNo}</p>

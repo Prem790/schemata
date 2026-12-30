@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 import { BrandLoader } from "./BrandLoader";
 import { GitHubMark, GoogleMark } from "./BrandMarks";
 import { LegalLinks } from "./LegalPage";
-import { Logo } from "./Logo";
+import { SiteHeader } from "./SiteHeader";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 
@@ -427,16 +427,15 @@ export function AuthCard({ initial, embedded = false, onContinue }: { initial: "
   }
 
   return (
-    <main className="canvas-grid flex min-h-dvh items-center justify-center px-4 py-10">
-      <div className="w-full max-w-sm">
-        <a href="/" className="mx-auto mb-6 flex w-fit items-center gap-2.5 rounded-md" aria-label="Schemata home">
-          <Logo size={30} />
-          <span className="text-lg font-semibold tracking-tight">Schemata</span>
-        </a>
-        <div className="rounded-2xl border border-border bg-card p-6 shadow-sm sm:p-8">{card}</div>
-        {footnotes}
-        <LegalLinks className="mt-4 text-center text-muted-foreground" />
-      </div>
-    </main>
+    <div className="flex min-h-dvh flex-col">
+      <SiteHeader />
+      <main className="canvas-grid flex flex-1 items-center justify-center px-4 py-10">
+        <div className="w-full max-w-sm">
+          <div className="rounded-2xl border border-border bg-card p-6 shadow-sm sm:p-8">{card}</div>
+          {footnotes}
+          <LegalLinks className="mt-4 text-center text-muted-foreground" />
+        </div>
+      </main>
+    </div>
   );
 }

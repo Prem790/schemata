@@ -4,13 +4,14 @@ import type { Metadata } from "next";
 import { headers } from "next/headers";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Logo } from "@/components/Logo";
+import { SiteHeader } from "@/components/SiteHeader";
 import { config } from "@/lib/config";
 import { type Totals, adminStats } from "@/lib/db/admin";
 import { dbEnabled } from "@/lib/db/pool";
 import { recentAnalyses } from "@/lib/db/repos";
 import { repoPagePath } from "@/lib/repo/names";
 import { currentUser } from "@/lib/session";
+import { countText } from "@/lib/words";
 
 export const metadata: Metadata = { title: "Admin", robots: { index: false, follow: false } };
 export const dynamic = "force-dynamic";
@@ -18,7 +19,7 @@ export const dynamic = "force-dynamic";
 const usd = (n: number) => (n === 0 ? "$0" : n < 0.01 ? `$${n.toFixed(4)}` : `$${n.toFixed(2)}`);
 const secs = (n: number | null) => (n === null ? "–" : `${n.toFixed(1)} s`);
 const pct = (part: number, whole: number) => (whole ? `${Math.round((part / whole) * 100)}%` : "–");
-const int = (n: number) => n.toLocaleString("en-IN");
+const int = countText;
 
 /** Usage, errors and model spend for the owner. Anyone not listed in ADMIN_EMAILS gets "not found". */
 export default async function AdminPage() {
@@ -32,33 +33,25 @@ export default async function AdminPage() {
 
   return (
     <div className="min-h-dvh bg-background">
-      <header className="border-b border-border">
-        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-4 sm:px-6">
-          <Link href="/" className="flex items-center gap-2 font-semibold tracking-tight" aria-label="Schemata home">
-            <Logo size={24} />
-            <span>Schemata admin</span>
-          </Link>
-          <nav className="flex items-center gap-4 text-sm text-muted-foreground">
-            {sentryOrg && (
-              <a href={`https://${sentryOrg}.sentry.io/issues/`} target="_blank" rel="noreferrer" className="hover:text-foreground">
-                Errors (Sentry)
-              </a>
-            )}
-            {process.env.POSTHOG_KEY && (
-              <a href={(process.env.POSTHOG_HOST ?? "").includes("eu.") ? "https://eu.posthog.com" : "https://us.posthog.com"} target="_blank" rel="noreferrer" className="hover:text-foreground">
-                Analytics (PostHog)
-              </a>
-            )}
-            <Link href="/chat" className="hover:text-foreground">
-              App
-            </Link>
-          </nav>
-        </div>
-      </header>
+      <SiteHeader user={user} next="/admin" />
 
       <main className="mx-auto max-w-6xl space-y-8 px-4 py-8 sm:px-6">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Overview</h1>
+          <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+            <h1 className="text-2xl font-semibold tracking-tight">Admin overview</h1>
+            <p className="flex gap-4 text-sm text-link">
+              {sentryOrg && (
+                <a href={`https://${sentryOrg}.sentry.io/issues/`} target="_blank" rel="noreferrer" className="hover:underline">
+                  Errors (Sentry)
+                </a>
+              )}
+              {process.env.POSTHOG_KEY && (
+                <a href={(process.env.POSTHOG_HOST ?? "").includes("eu.") ? "https://eu.posthog.com" : "https://us.posthog.com"} target="_blank" rel="noreferrer" className="hover:underline">
+                  Analytics (PostHog)
+                </a>
+              )}
+            </p>
+          </div>
           <p className="mt-2 text-sm">Last 24 hours including estimated costs · {usd(spend)} {config.spendCaps.total ? "of " + usd(config.spendCaps.total) : "(total cap off)"}</p>
           <p className="mt-1 text-sm text-muted-foreground">
             {int(s.usersTotal)} accounts in total. Days are in {s.timeZone}. A design is one generation, follow-ups included; failed means no

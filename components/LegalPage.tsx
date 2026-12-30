@@ -1,20 +1,13 @@
 import Link from "next/link";
 import { LEGAL } from "@/lib/legal";
-import { Logo } from "./Logo";
+import { SiteHeader } from "./SiteHeader";
 import { cn } from "@/lib/utils";
 
 /** Shared layout for the Privacy Policy and Terms pages: readable width, plain typography, links back. */
 export function LegalPage({ title, intro, children }: { title: string; intro: string; children: React.ReactNode }) {
   return (
     <div className="min-h-screen">
-      <header className="border-b border-border">
-        <div className="mx-auto flex max-w-3xl items-center gap-2.5 px-5 py-4">
-          <Link href="/" className="flex items-center gap-2.5 font-semibold tracking-tight">
-            <Logo size={24} />
-            {LEGAL.product}
-          </Link>
-        </div>
-      </header>
+      <SiteHeader />
       <main className="mx-auto max-w-3xl px-5 py-10">
         <h1 className="text-3xl font-semibold tracking-tight">{title}</h1>
         <p className="mt-2 text-sm text-muted-foreground">Last updated: {LEGAL.updated}</p>

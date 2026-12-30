@@ -77,11 +77,11 @@ export function FeedbackControl({
   };
 
   const toggleTag = (id: string) => setTags((t) => (t.includes(id) ? t.filter((x) => x !== id) : [...t, id]));
-  const on = "text-zinc-900 dark:text-zinc-100";
+  const on = "text-foreground";
 
   return (
     <div ref={boxRef} className="relative flex items-center">
-      {note && <span className="mr-1 text-[11px] text-zinc-500">{note}</span>}
+      {note && <span className="mr-1 text-xs text-muted-foreground">{note}</span>}
       <button
         className={`icon-btn ${rating === 1 ? on : ""}`}
         disabled={busy}
@@ -105,7 +105,7 @@ export function FeedbackControl({
       </button>
 
       {open && (
-        <div className="absolute right-0 top-full z-20 mt-1 w-72 rounded-xl border border-zinc-200 bg-white p-3 text-left shadow-lg dark:border-zinc-800 dark:bg-zinc-900">
+        <div className="absolute right-0 top-full z-20 mt-1 w-72 rounded-xl border border-border bg-popover p-3 text-left shadow-lg">
           <p className="text-xs font-medium">What's wrong with this diagram?</p>
           <div className="mt-2 flex flex-wrap gap-1.5">
             {TAGS.map((t) => (
@@ -113,10 +113,10 @@ export function FeedbackControl({
                 key={t.id}
                 type="button"
                 onClick={() => toggleTag(t.id)}
-                className={`rounded-full border px-2 py-0.5 text-[11px] ${
+                className={`rounded-full border px-2 py-0.5 text-xs ${
                   tags.includes(t.id)
-                    ? "border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900"
-                    : "border-zinc-300 text-zinc-600 hover:border-zinc-400 dark:border-zinc-700 dark:text-zinc-300"
+                    ? "border-foreground bg-accent font-medium text-foreground"
+                    : "border-input text-secondary-foreground hover:bg-accent"
                 }`}
               >
                 {t.label}
@@ -129,11 +129,11 @@ export function FeedbackControl({
             maxLength={500}
             rows={2}
             placeholder="Optional: what should it look like?"
-            className="mt-2 w-full resize-none rounded-lg border border-zinc-200 bg-transparent px-2 py-1.5 text-xs outline-none focus:border-zinc-400 dark:border-zinc-700"
+            className="mt-2 w-full resize-none rounded-lg border border-input bg-transparent px-2 py-1.5 text-xs outline-none focus:border-ring"
           />
           <div className="mt-2 flex items-center justify-between">
             {rating === -1 ? (
-              <button type="button" className="text-[11px] text-zinc-500 hover:underline" onClick={() => (setOpen(false), send(null))}>
+              <button type="button" className="text-xs text-muted-foreground hover:underline" onClick={() => (setOpen(false), send(null))}>
                 Remove rating
               </button>
             ) : (
@@ -143,7 +143,7 @@ export function FeedbackControl({
               type="button"
               disabled={busy}
               onClick={() => (setOpen(false), send(-1, tags, comment))}
-              className="rounded-md bg-zinc-900 px-3 py-1 text-xs font-medium text-white disabled:opacity-40 dark:bg-zinc-100 dark:text-zinc-900"
+              className="rounded-md bg-secondary px-3 py-1 text-xs font-medium text-foreground hover:bg-accent disabled:opacity-40"
             >
               Send feedback
             </button>

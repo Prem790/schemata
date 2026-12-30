@@ -20,13 +20,13 @@ export function download(name: string, content: string, mime: string) {
 export function PhaseIcon({ card }: { card: CardState }) {
   if (card.phase === "done") {
     const r = card.result;
-    if (r?.mode === "reused") return <Check size={13} className="text-zinc-400" />;
+    if (r?.mode === "reused") return <Check size={13} className="text-muted-foreground" />;
     const notes = r?.status === "repaired" || !!r?.issues.length || !!r?.missing.length;
-    return <Check size={13} className={notes ? "text-amber-600" : "text-emerald-600"} />;
+    return <Check size={13} className={notes ? "text-warning" : "text-success"} />;
   }
-  if (card.phase === "failed") return <AlertTriangle size={13} className="text-red-500" />;
-  if (card.phase === "waiting") return <span className="inline-block h-1.5 w-1.5 rounded-full bg-zinc-300" />;
-  return <Loader2 size={13} className="animate-spin text-zinc-400" />;
+  if (card.phase === "failed") return <AlertTriangle size={13} className="text-destructive" />;
+  if (card.phase === "waiting") return <span className="inline-block h-1.5 w-1.5 rounded-full bg-muted-foreground" />;
+  return <Loader2 size={13} className="animate-spin text-muted-foreground" />;
 }
 
 // ---- Progress wording: neutral about the outcome (we don't know yet if it's an update or a new design), lightly playful.

@@ -2,14 +2,34 @@
   width: min(1220px, 90%);
   margin-inline: auto;
 }
+/* The one header, on every page but the chat (its sidebar does this job). */
 .site-header {
-  background: var(--background);
-  border-bottom: 1px solid var(--border);
   position: relative;
   z-index: 15;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  min-height: 72px;
+  padding: 8px 32px;
 }
-.site-header > div,
-.site-header nav[aria-label="Primary"],
+@media (max-width: 1279px) {
+  .site-header {
+    padding-inline: 20px;
+  }
+}
+@media (max-width: 767px) {
+  .site-header {
+    gap: 6px;
+    min-height: 60px;
+    padding-inline: 12px;
+  }
+}
+@media (max-width: 359px) {
+  .site-header a[aria-label="Schemata home"] span {
+    display: none;
+  }
+}
 .site-footer > div {
   display: flex;
   align-items: center;
@@ -17,17 +37,6 @@
   font-size: 14px;
   font-weight: 500;
 }
-.site-header > div {
-  min-height: 76px;
-  gap: 16px;
-}
-.site-header nav[aria-label="Primary"] {
-  margin-left: 5vw;
-}
-.site-header a {
-  white-space: nowrap;
-}
-.site-header a:hover:not([data-slot="button"]),
 .site-footer a:hover,
 .try-links a:hover {
   color: var(--primary);
@@ -48,53 +57,12 @@
 .site-footer p {
   color: var(--muted-foreground);
 }
-.side-access {
-  position: relative;
-  flex: none;
-}
-.side-access summary,
 .questions summary {
   list-style: none;
   cursor: pointer;
 }
-.side-access summary::-webkit-details-marker,
 .questions summary::-webkit-details-marker {
   display: none;
-}
-.side-access summary {
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  border-radius: 9px;
-  border: 1px solid var(--border);
-}
-.side-access[open] summary,
-.side-access summary:hover {
-  background: var(--accent);
-}
-.side-access nav {
-  position: absolute;
-  top: calc(100% + 10px);
-  left: 0;
-  display: grid;
-  background: var(--card);
-  border: 1px solid var(--border);
-  box-shadow: var(--lift-float);
-  border-radius: 16px;
-  width: 248px;
-  padding: 12px;
-  z-index: 60;
-  animation: appear 0.24s ease-out;
-}
-.side-access nav > a,
-.side-access strong {
-  font-size: 14px;
-  padding: 10px 12px;
-  border-radius: 7px;
-}
-.side-access nav > a:hover {
-  background: var(--accent);
 }
 .hero {
   background:
@@ -424,9 +392,6 @@
   }
 }
 @media (max-width: 900px) {
-  .site-header nav[aria-label="Primary"] {
-    display: none;
-  }
   .hero-inner {
     grid-template-columns: 1fr;
     justify-items: center;
@@ -461,24 +426,6 @@
 
 }
 @media (max-width: 550px) {
-  .site-header > div {
-    gap: 8px;
-    font-size: 13px;
-    min-height: 65px;
-  }
-  .site-header > div > a {
-    font-size: 17px;
-    gap: 5px;
-  }
-  .site-header > div > a svg {
-    width: 25px;
-  }
-  .site-header > div > div {
-    gap: 3px;
-  }
-  .site-header > div > div a:last-child {
-    padding-inline: 10px;
-  }
   .hero-inner {
     padding-top: 44px;
   }
@@ -512,8 +459,7 @@
 
 }
 @media (prefers-reduced-motion: reduce) {
-  .launch *,
-  .side-access nav {
+  .launch * {
     animation: none !important;
     transition: none !important;
   }
@@ -523,18 +469,4 @@
   .callout {
     letter-spacing: 0;
   }
-
-  .site-header > div {
-    width: 96%;
-  }
-  .site-header > div > div a svg {
-    display: none;
-  }
-}
-@media (max-width: 410px) {
-  .site-header > div > a {
-    font-size: 0;
-    gap: 0;
-  }
-
 }

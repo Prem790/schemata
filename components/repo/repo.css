@@ -8,16 +8,6 @@
 .dark .repo-page {
   background-image: radial-gradient(900px 560px at 70% -60px, color-mix(in srgb, var(--secondary) 75%, transparent), transparent 70%);
 }
-.repo-top {
-  position: relative;
-  z-index: 15;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px;
-  min-height: 72px;
-  padding: 8px 32px;
-}
 .repo-main {
   display: flex;
   flex-direction: column;
@@ -30,23 +20,12 @@
   margin-top: 24px;
 }
 @media (max-width: 1279px) {
-  .repo-top {
-    padding-inline: 20px;
-  }
   .repo-main {
     gap: 20px;
     padding-inline: 20px;
   }
 }
 @media (max-width: 639px) {
-  .repo-top {
-    gap: 6px;
-    min-height: 60px;
-    padding-inline: 12px;
-  }
-  .repo-top nav {
-    gap: 2px;
-  }
   .repo-main {
     gap: 14px;
     padding: 4px 12px 40px;
@@ -59,11 +38,6 @@
 @media (max-width: 639px) {
   .repo-main [data-slot="button"] {
     min-height: 44px;
-  }
-}
-@media (max-width: 410px) {
-  .repo-top a[aria-label="Schemata home"] span {
-    display: none;
   }
 }
 
@@ -347,16 +321,6 @@
 }
 .part-row::-webkit-details-marker {
   display: none;
-}
-.skeleton-late > * {
-  animation:
-    late 1ms 200ms both,
-    skeleton 1.5s 200ms ease-in-out infinite;
-}
-@keyframes late {
-  from {
-    visibility: hidden;
-  }
 }
 
 /* ---------- Lit parts and arrows ---------- */

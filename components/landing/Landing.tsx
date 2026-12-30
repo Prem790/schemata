@@ -8,10 +8,11 @@ import {
   Route,
   MessageSquareText,
 } from "lucide-react";
-import { LandingSession, LandingAccount, DesignPrompt } from "./LandingSession";
+import { SiteHeader } from "@/components/SiteHeader";
+import { DesignPrompt } from "./LandingSession";
 import { RepoInput } from "@/components/repo/RepoInput";
 import { DeferredStack } from "./DeferredStack";
-import { SiteFeedback, SideAccess, SiteFooter, Wordmark } from "./SiteNav";
+import { SiteFooter } from "./SiteNav";
 
 const examples = [
   [
@@ -54,25 +55,8 @@ const questions = [
 ];
 export function Landing({ maxTypes }: { maxTypes: number }) {
   return (
-    <LandingSession>
       <div className="launch">
-        <header className="site-header">
-          <div className="site-width">
-            <SideAccess />
-            <Wordmark />
-            <nav aria-label="Primary">
-              <Link href="/repos">Repositories</Link>
-              <FunnelLink intent="design_uml" href="#design">
-                UML designer
-              </FunnelLink>
-              <a href="#questions">FAQ</a>
-            </nav>
-            <div className="ml-auto flex items-center gap-2">
-              <SiteFeedback />
-              <LandingAccount />
-            </div>
-          </div>
-        </header>
+        <SiteHeader />
         <main>
           <section className="hero">
             <div className="site-width hero-inner">
@@ -176,6 +160,16 @@ export function Landing({ maxTypes }: { maxTypes: number }) {
               <h2>Common questions</h2>
             </div>
             <div>
+              {/* The header's Build Kit link lands here until the homepage has its own section for it. */}
+              <details id="build-kit" open>
+                <summary>What is the Build Kit?</summary>
+                <p>
+                  A ZIP made from a design you saved: the diagrams, the design
+                  as text and a set of step-by-step prompts for your coding
+                  agent. In a chat, open Download design under a reply and
+                  choose Export for coding agent.
+                </p>
+              </details>
               {questions.map(([q, a]) => (
                 <details key={q}>
                   <summary>{q}</summary>
@@ -187,6 +181,5 @@ export function Landing({ maxTypes }: { maxTypes: number }) {
         </main>
         <SiteFooter />
       </div>
-    </LandingSession>
   );
 }

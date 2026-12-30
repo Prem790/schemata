@@ -2,8 +2,8 @@ import "./repo.css";
 import { AlertTriangle, ExternalLink, Info } from "lucide-react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { HeaderAccount } from "@/components/landing/HeaderAccount";
-import { SideAccess, SiteFeedback, SiteFooter } from "@/components/landing/SiteNav";
+import { SiteFooter } from "@/components/landing/SiteNav";
+import { SiteHeader } from "@/components/SiteHeader";
 import { Logo } from "@/components/Logo";
 import { Button } from "@/components/ui/button";
 import { isAdminEmail } from "@/lib/admin";
@@ -25,6 +25,7 @@ import { RepoPanel } from "./RepoPanel";
 import { RepoViewer } from "./RepoViewer";
 import { RepoVisit } from "./RepoVisit";
 import { RepoStage, StageFrame } from "./stage";
+import { countText } from "@/lib/words";
 
 /**
  * The page for one public GitHub repository (/<owner>/<repo>). Shows the saved analysis, or a preview with a
@@ -62,38 +63,14 @@ export function RepoShell({ user, back, children }: { user: SessionUser | null; 
   const gallery = back === "/repos";
   return (
     <div className="repo-page min-h-dvh text-foreground">
-      <header className="repo-top">
-        <SideAccess />
-        <Link href="/" className="mr-auto flex items-center gap-2 font-semibold tracking-tight" aria-label="Schemata home">
-          <Logo size={26} />
-          <span>Schemata</span>
-        </Link>
-        {/* On phones the menu's "Map a repository" does this, so the map starts higher. */}
-        <RepoInput key={back} compact placeholder={gallery ? undefined : "Map another repo"} className={gallery ? "order-last sm:order-none sm:w-80" : "hidden w-80 md:block"} />
-        <nav className="flex items-center gap-2" aria-label="Account">
-          <SiteFeedback />
-          <Button asChild variant="ghost" size="sm" className="hidden lg:inline-flex">
-            <Link href="/repos">Repositories</Link>
-          </Button>
-          {user ? (
-            <>
-              <HeaderAccount user={user} />
-              <Button asChild variant="secondary" size="sm">
-                <Link href="/chat">Go to chats</Link>
-              </Button>
-            </>
-          ) : (
-            <>
-              <Button asChild variant="ghost" size="sm">
-                <Link href={`/login?next=${encodeURIComponent(back)}`}>Log in</Link>
-              </Button>
-              <Button asChild variant="secondary" size="sm">
-                <Link href={`/signup?next=${encodeURIComponent(back)}`}>Sign up</Link>
-              </Button>
-            </>
-          )}
-        </nav>
-      </header>
+      <SiteHeader user={user} next={back}>
+        <RepoInput
+          key={back}
+          compact
+          placeholder={gallery ? undefined : "Map another repo"}
+          className={gallery ? "order-last lg:order-none lg:ml-auto lg:w-72 xl:w-80" : "ml-auto hidden w-72 lg:block xl:w-80"}
+        />
+      </SiteHeader>
       <main className="repo-main">{children}</main>
       <SiteFooter />
     </div>
@@ -115,7 +92,7 @@ function TitleBar({ repo, analysis, notice, children }: { repo: RepoRow; analysi
             <a className="inline-flex items-center gap-1 underline decoration-border underline-offset-4 hover:text-link" href={githubUrl(repo.owner, repo.name)} target="_blank" rel="noopener noreferrer nofollow">
               {repo.owner} on GitHub <ExternalLink className="size-3.5" aria-hidden />
             </a>
-            {`, ${repo.stars.toLocaleString("en-IN")} ${repo.stars === 1 ? "star" : "stars"}`}
+            {`, ${countText(repo.stars)} ${repo.stars === 1 ? "star" : "stars"}`}
             {language && `, ${language}`}
             {analysis && (
               <span className="max-sm:hidden">

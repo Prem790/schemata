@@ -171,6 +171,18 @@
   50% { opacity: 0.55; }
 }
 
+/* Loading shapes wait 200 ms, so a quick load doesn't flash. */
+.skeleton-late > * {
+  animation:
+    late 1ms 200ms both,
+    skeleton 1.5s 200ms ease-in-out infinite;
+}
+@keyframes late {
+  from {
+    visibility: hidden;
+  }
+}
+
 /*
  * Spacing is Tailwind's default: 4 px steps.
  * App text: text-sm for lists and controls, text-xs for dates and hints, text-base for reading, text-lg and up for titles.
@@ -399,7 +411,10 @@
   .icon-btn {
     @apply inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground;
   }
-  .send-btn {
-    @apply inline-flex h-8 w-8 items-center justify-center rounded-full bg-primary text-primary-foreground transition-opacity hover:opacity-85 active:translate-y-px disabled:cursor-not-allowed disabled:opacity-45;
+  /* On phones everything you press is 44 px. */
+  @media (max-width: 639px) {
+    .icon-btn {
+      @apply h-11 w-11;
+    }
   }
 }

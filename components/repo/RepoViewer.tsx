@@ -1,177 +1,167 @@
 "use client";
 
-import { Check, Download, Link2, Maximize, Minimize } from "lucide-react";
-import { type ComponentType, useEffect, useRef, useState } from "react";
-import { toast } from "sonner";
+import { type ComponentType, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { X } from "lucide-react";
+import dynamic from "next/dynamic";
 import { track } from "@/lib/analytics/client";
-import { frame } from "@/lib/repo/viewport";
-import type { RepoGraph, RepoLayout } from "@/lib/repo/graph";
+import type { RepoLayout } from "@/lib/repo/graph";
+import { byLayer } from "@/lib/repo/guide";
 import { paperCss } from "@/lib/repo/palette";
-import { Button } from "@/components/ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { type MapCommand, MapToolbar } from "./MapToolbar";
+import type { CanvasProps } from "./RepoCanvas";
+import { useStage } from "./stage";
 
-type CanvasProps = { initialPart?:string; embedded?: boolean; graph: RepoGraph; layout: RepoLayout; owner: string; name: string; sha: string };
-
-function save(filename: string, body: Blob) {
-  const url = URL.createObjectURL(body);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
-/** PNG at twice the size, from the same SVG file. */
-async function toPng(svg: string): Promise<Blob> {
-  const img = new Image();
-  const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
-  try {
-    await new Promise((res, rej) => {
-      img.onload = res;
-      img.onerror = rej;
-      img.src = url;
-    });
-    const scale = 2;
-    const canvas = document.createElement("canvas");
-    canvas.width = img.naturalWidth * scale;
-    canvas.height = img.naturalHeight * scale;
-    const ctx = canvas.getContext("2d")!;
-    ctx.scale(scale, scale);
-    ctx.drawImage(img, 0, 0);
-    return await new Promise<Blob>((res, rej) => canvas.toBlob((b) => (b ? res(b) : rej(new Error("png"))), "image/png"));
-  } finally {
-    URL.revokeObjectURL(url);
-  }
-}
+const PartDetails = dynamic(() => import("./PartInspector").then((m) => m.PartDetails), { ssr: false });
 
 /**
- * The diagram with its toolbar (download PNG / SVG / Mermaid, copy link, full screen). The server-drawn SVG
- * (`children`) shows first; the interactive canvas replaces it once the page is idle, so it never slows the first view.
+ * The map with its controls. The server-drawn SVG (`children`) shows first; the interactive map replaces it once the
+ * page is idle, or as soon as someone uses it, so it never slows the first view.
+ *
+ * The wheel and a finger move the page, not the map: zooming needs Ctrl (Cmd on a Mac), or a click inside the map first.
  */
-export function RepoViewer({ children, ...props }: CanvasProps & { children: React.ReactNode }) {
-  const pendingPart = useRef<string | undefined>(undefined);
-  const box = useRef<HTMLDivElement>(null);
+export function RepoViewer({ layout, children }: { layout: RepoLayout; children: React.ReactNode }) {
+  const stage = useStage();
+  const { graph, owner, name, embedded, part, lit, camera, full, openPart, closePart, mapRef } = stage;
   const [Canvas, setCanvas] = useState<ComponentType<CanvasProps> | null>(null);
-  const [full, setFull] = useState(false);
-  const [copied, setCopied] = useState(false);
-  const slug = `${props.owner}-${props.name}`.replace(/[^A-Za-z0-9._-]/g, "-");
+  const [folded, setFolded] = useState(() => new Set<string>());
+  const [active, setActive] = useState(false);
+  const [hint, setHint] = useState("");
+  const search = useRef<HTMLInputElement>(null);
+  const loading = useRef(false);
+  const hinted = useRef(false);
+  const controls = useRef<((command: MapCommand) => void) | null>(null);
+  const waiting = useRef<MapCommand | null>(null);
+  const groups = useMemo(() => byLayer(graph.groups).filter((g) => layout.groups[g.id] && !(layout.v === 2 && g.layer === "actor")), [graph, layout]);
 
-  useEffect(() => {
-    if (!props.embedded) track("repo_viewed", { repo: `${props.owner}/${props.name}` });
-    let cancelled = false;
-    const region = box.current!;
-    let loading = false;
-    let idle: number | undefined;
-    const load = () => {
-      if (loading) return;
-      loading = true;
-      import("./RepoCanvas").then(m => {
-        if (!cancelled) setCanvas(() => m.default);
-      }).catch(() => { loading = false; });
-    };
-    // Give the SVG a paint and avoid competing with initial hydration.
-    const touch = window.matchMedia("(hover: none) and (pointer: coarse)").matches;
-    const timer = touch ? undefined : window.setTimeout(() => {
-      if (window.requestIdleCallback) idle = window.requestIdleCallback(load, {timeout:3000});
-      else load();
-    }, 1800);
-    // On touch devices wait for intent. Keep the first requested part across the import.
-    const inspect = (event: Event) => {
-      if (!region.querySelector("svg[aria-label='Architecture diagram']")) return;
-      const id = (event as CustomEvent<string>).detail;
-      if (props.graph.parts.some(p=>p.id===id)) pendingPart.current=id;
-      load();
-    };
-    window.addEventListener("repo-inspect",inspect);
-    const events = touch ? ["focusin"] : ["pointerenter","focusin","wheel"];
-    for (const event of events) region.addEventListener(event, load, {passive:true});
-    window.addEventListener("keydown",load);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-      if (idle !== undefined) window.cancelIdleCallback(idle);
-      for (const event of events) region.removeEventListener(event,load);
-      window.removeEventListener("keydown",load);
-      window.removeEventListener("repo-inspect",inspect);
-    };
-  }, [props.owner, props.name, props.embedded, props.graph]);
-
-  useEffect(() => {
-    const onChange = () => setFull(document.fullscreenElement === box.current);
-    document.addEventListener("fullscreenchange", onChange);
-    return () => document.removeEventListener("fullscreenchange", onChange);
+  const load = useCallback(() => {
+    if (loading.current) return;
+    loading.current = true;
+    import("./RepoCanvas")
+      .then((m) => setCanvas(() => m.default))
+      .catch(() => {
+        loading.current = false;
+      });
   }, []);
 
-  const title = `${props.owner}/${props.name}`;
-  const download = async (format: "png" | "svg" | "mmd") => {
-    try {
-      const {repoSvg,repoMermaid}=await import("@/lib/repo/export");
-      const svg = repoSvg(props.graph, props.layout, title, { theme: box.current?.closest(".dark") ? "dark" : "light" });
-      if (format === "svg") save(`${slug}.svg`, new Blob([svg], { type: "image/svg+xml" }));
-      else if (format === "png") save(`${slug}.png`, await toPng(svg));
-      else save(`${slug}.mmd`, new Blob([repoMermaid(props.graph)], { type: "text/plain" }));
-      track("export_downloaded", { format: `.${format}`, surface: "repo" });
-    } catch {
-      toast.error("Couldn't make that file. Try another format.");
-    }
+  useEffect(() => {
+    if (!embedded) track("repo_viewed", { repo: `${owner}/${name}` });
+  }, [embedded, owner, name]);
+  useEffect(() => {
+    // Touch devices wait for a tap. Elsewhere, load after the first paint and the page's own start-up work.
+    if (window.matchMedia("(hover: none) and (pointer: coarse)").matches) return;
+    let idle: number | undefined;
+    const timer = window.setTimeout(() => {
+      if (window.requestIdleCallback) idle = window.requestIdleCallback(load, { timeout: 3000 });
+      else load();
+    }, 1800);
+    return () => {
+      window.clearTimeout(timer);
+      if (idle !== undefined) window.cancelIdleCallback(idle);
+    };
+  }, [load]);
+  // Anything that changes what the map shows needs the interactive one.
+  useEffect(() => {
+    if (part || lit || camera?.ids.length || full || folded.size) load();
+  }, [part, lit, camera, full, folded, load]);
+
+  const run = (command: MapCommand) => {
+    if (controls.current) return controls.current(command);
+    waiting.current = command;
+    load();
   };
-  const copyLink = async () => {
-    try {
-      await navigator.clipboard.writeText(window.location.href.split("#")[0]);
-      setCopied(true);
-      toast.success("Link copied");
-      setTimeout(() => setCopied(false), 1500);
-    } catch {}
+  const ready = useCallback((run: (command: MapCommand) => void) => {
+    controls.current = run;
+    if (waiting.current) run(waiting.current);
+    waiting.current = null;
+  }, []);
+
+  useEffect(() => {
+    if (!active) return;
+    const outside = (e: PointerEvent) => !mapRef.current?.contains(e.target as Node) && setActive(false);
+    // A click on empty map leaves the keyboard on the page, so Esc is heard there.
+    const escape = (e: KeyboardEvent) => e.key === "Escape" && setActive(false);
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [active, mapRef]);
+  useEffect(() => {
+    if (!hint) return;
+    const timer = setTimeout(() => setHint(""), 2200);
+    return () => clearTimeout(timer);
+  }, [hint]);
+  const tell = (text: string) => {
+    if (hinted.current || active) return;
+    hinted.current = true;
+    setHint(text);
+  };
+
+  // Ctrl (or Cmd) and the wheel never zoom the browser page from here, also over the controls and before the map has loaded.
+  // React listens passively, so this needs a listener of its own.
+  useEffect(() => {
+    const frame = mapRef.current;
+    if (!frame) return;
+    const stop = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      load();
+    };
+    frame.addEventListener("wheel", stop, { passive: false, capture: true });
+    return () => frame.removeEventListener("wheel", stop, { capture: true });
+  }, [mapRef, load]);
+
+  const keys = (e: React.KeyboardEvent) => {
+    if (e.key === "/" && !e.ctrlKey && !e.metaKey && !(e.target instanceof HTMLInputElement)) {
+      e.preventDefault();
+      search.current?.focus();
+    }
+    if (e.key !== "Escape" || e.defaultPrevented) return;
+    if (part || active) e.preventDefault();
+    if (part) closePart();
+    setActive(false);
   };
 
   return (
-    <div className="space-y-2">
-      <div className="flex items-center justify-end gap-2">
-        <h1 className="mr-auto min-w-0 truncate text-lg font-semibold tracking-tight">{props.owner}/{props.name}</h1>
-        <Button variant="outline" size="sm" onClick={copyLink} aria-label={copied ? "Copied" : "Copy link"}>
-          {copied ? <Check /> : <Link2 />} <span className="hidden sm:inline">Copy link</span>
-        </Button>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button variant="outline" size="sm" aria-label="Download">
-              <Download /> <span className="hidden sm:inline">Download</span>
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem onSelect={() => download("png")}>PNG image</DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => download("svg")}>SVG image</DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => download("mmd")}>Mermaid (.mmd)</DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => (document.fullscreenElement ? document.exitFullscreen() : box.current?.requestFullscreen?.())}
-          aria-label={full ? "Exit full screen" : "Full screen"}
-        >
-          {full ? <Minimize /> : <Maximize />}
-        </Button>
-      </div>
-      {/* The diagram's own colours (light and dark), shared by the canvas and the server-drawn SVG. */}
+    <div ref={mapRef} className="map-frame" onKeyDown={keys}>
+      {/* The map's own colours (light and dark), shared by the interactive map and the server-drawn SVG. */}
       <style dangerouslySetInnerHTML={{ __html: paperCss() }} />
       <div
-        ref={box}
-        className={`repo-paper max-sm:[--repo-head:182px] overflow-hidden rounded-xl border border-border ${full ? "h-screen rounded-none" : "w-full"}`}
-        // Reserve the same room before and after loading the interactive canvas.
-        style={{
-          background: "var(--rp-bg)",
-          backgroundImage: "radial-gradient(var(--rp-dot) 1px, transparent 1.1px)",
-          backgroundSize: "20px 20px",
-          ...(full ? {} : { height: "max(420px, calc(100svh - var(--repo-head, 148px)))" }),
-        }}
+        className={`repo-paper map-canvas ${active ? "map-active" : ""}`}
+        onPointerEnter={(e) => e.pointerType === "mouse" && load()}
+        onFocusCapture={load}
+        onClickCapture={() => setActive(true)}
+        onWheel={(e) => !e.ctrlKey && !e.metaKey && tell(/mac/i.test(navigator.platform) ? "Hold Cmd and scroll to zoom" : "Hold Ctrl and scroll to zoom")}
+        onTouchMove={() => tell("Tap the map first, then drag to move it")}
       >
-        {Canvas ? <Canvas {...props} initialPart={pendingPart.current} /> : <div
-          onClick={event=>{
-            const part=(event.target as Element).closest("[data-repo-part]")?.getAttribute("data-repo-part");
-            window.dispatchEvent(new CustomEvent("repo-inspect",{detail:part}));
-          }}
-          className="flex h-full overflow-auto" style={{ containerType: "size", scrollbarWidth: "none", padding: `${frame.top}px ${frame.side}px ${frame.bottom}px` }}>{children}</div>}
+        {Canvas ? (
+          <Canvas layout={layout} folded={folded} unfold={(id) => setFolded((old) => new Set([...old].filter((x) => x !== id)))} active={active} onReady={ready} />
+        ) : (
+          <div
+            className="map-still"
+            onClick={(e) => {
+              load();
+              const id = (e.target as Element).closest("[data-repo-part]")?.getAttribute("data-repo-part");
+              if (id) openPart(id);
+            }}
+          >
+            {children}
+          </div>
+        )}
+        <p role="status" className={`map-tip ${hint ? "opacity-100" : "opacity-0"}`}>
+          {hint}
+        </p>
       </div>
+      <MapToolbar graph={graph} groups={groups} folded={folded} setFolded={setFolded} run={run} search={search} active={active} />
+      {embedded && part && (
+        <aside aria-label="Part details" className="map-sheet">
+          <button type="button" className="absolute right-3 top-3 grid size-11 place-items-center sm:size-9 rounded-md hover:bg-accent" aria-label="Close" onClick={closePart}>
+            <X className="size-4" />
+          </button>
+          <PartDetails key={part} />
+        </aside>
+      )}
     </div>
   );
 }

@@ -1,5 +1,4 @@
-import { useId } from "react";
-import { BRAND_FROM, BRAND_TO, MARK } from "@/lib/brand";
+import { MARK } from "@/lib/brand";
 
 type LogoProps = {
   size?: number;
@@ -7,17 +6,6 @@ type LogoProps = {
   animated?: boolean;
   className?: string;
 };
-
-function Gradient({ id }: { id: string }) {
-  return (
-    <defs>
-      <linearGradient id={id} x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
-        <stop offset="0" stopColor={BRAND_FROM} />
-        <stop offset="1" stopColor={BRAND_TO} />
-      </linearGradient>
-    </defs>
-  );
-}
 
 /** The route and its three nodes. `hollow` fills the middle node so it reads as a ring. */
 function Mark({ stroke, hollow }: { stroke: string; hollow: string }) {
@@ -29,14 +17,14 @@ function Mark({ stroke, hollow }: { stroke: string; hollow: string }) {
         d={MARK.route}
         pathLength={1}
         fill="none"
-        stroke={stroke}
+        style={{ stroke }}
         strokeWidth={MARK.routeWidth}
         strokeLinecap="round"
         strokeLinejoin="round"
       />
-      <circle className="logo-node logo-node-1" cx={a.cx} cy={a.cy} r={a.r} fill={stroke} />
-      <circle className="logo-node logo-node-2" cx={b.cx} cy={b.cy} r={b.r} style={{ fill: hollow }} stroke={stroke} strokeWidth={b.ring} />
-      <circle className="logo-node logo-node-3" cx={c.cx} cy={c.cy} r={c.r} fill={stroke} />
+      <circle className="logo-node logo-node-1" cx={a.cx} cy={a.cy} r={a.r} style={{ fill: stroke }} />
+      <circle className="logo-node logo-node-2" cx={b.cx} cy={b.cy} r={b.r} style={{ fill: hollow, stroke }} strokeWidth={b.ring} />
+      <circle className="logo-node logo-node-3" cx={c.cx} cy={c.cy} r={c.r} style={{ fill: stroke }} />
     </>
   );
 }
@@ -45,25 +33,21 @@ function classes(animated: boolean, className?: string) {
   return ["shrink-0", animated ? "logo-anim" : "", className ?? ""].filter(Boolean).join(" ");
 }
 
-/** App icon: white mark on the brand gradient. */
+/** The app icon in the theme's main button colours: ink with a yellow mark in light, yellow with an ink mark in dark. */
 export function Logo({ size = 24, animated = false, className }: LogoProps) {
-  const id = `schemata-logo-${useId().replace(/:/g, "")}`;
   return (
     <svg width={size} height={size} viewBox={MARK.viewBox} aria-hidden className={classes(animated, className)}>
-      <Gradient id={id} />
-      <rect width="64" height="64" rx={MARK.tileRadius} fill={`url(#${id})`} />
-      <Mark stroke="#fff" hollow={`url(#${id})`} />
+      <rect width="64" height="64" rx={MARK.tileRadius} style={{ fill: "var(--primary)" }} />
+      <Mark stroke="var(--primary-foreground)" hollow="var(--primary)" />
     </svg>
   );
 }
 
-/** The mark alone in the brand gradient, for placing straight on the page background (light or dark). */
+/** The mark alone, for placing straight on the page background (light or dark). */
 export function LogoMark({ size = 24, animated = false, className }: LogoProps) {
-  const id = `schemata-mark-${useId().replace(/:/g, "")}`;
   return (
     <svg width={size} height={size} viewBox={MARK.viewBox} aria-hidden className={classes(animated, className)}>
-      <Gradient id={id} />
-      <Mark stroke={`url(#${id})`} hollow="var(--background)" />
+      <Mark stroke="var(--foreground)" hollow="var(--background)" />
     </svg>
   );
 }

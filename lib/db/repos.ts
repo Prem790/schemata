@@ -114,13 +114,15 @@ export async function touchRepo(id: string): Promise<void> {
   await (await db()).query("UPDATE repos SET last_checked_at = now() WHERE id = $1", [id]);
 }
 
-export type GalleryItem = { owner: string; name: string; stars: number; summary: string; analysedAt: Date; language: string | null };
+/** `sha` and `drawn` (whether it has a layout) are for the map's picture, see app/api/repos/picture. */
+export type GalleryItem = { owner: string; name: string; stars: number; summary: string; analysedAt: Date; language: string | null; sha: string; drawn: boolean };
 
 // Keep gallery cards and filters on the same saved analysis as the public page.
 const galleryRows = `
   FROM repos r
   JOIN LATERAL (
-    SELECT graph->>'summary' AS summary, created_at, facts->'languages'->0->>'name' AS language
+    SELECT graph->>'summary' AS summary, created_at, facts->'languages'->0->>'name' AS language,
+      sha, layout IS NOT NULL AS drawn
     FROM repo_analyses WHERE repo_id = r.id AND ($1 OR NOT is_mock)
     ORDER BY is_mock, (sha = coalesce(r.latest_sha,'')) DESC, engine_version DESC, created_at DESC LIMIT 1
   ) a ON true
@@ -134,7 +136,7 @@ export async function galleryLanguages(minStars = 10): Promise<string[]> {
 
 export async function listGallery(limit: number, offset = 0, minStars = 10, language?: string): Promise<GalleryItem[]> {
   const { rows } = await (await db()).query<GalleryItem>(
-    `SELECT r.owner, r.name, r.stars, a.summary, a.language, a.created_at AS "analysedAt"
+    `SELECT r.owner, r.name, r.stars, a.summary, a.language, a.sha, a.drawn, a.created_at AS "analysedAt"
        ${galleryRows} AND ($3::text IS NULL OR a.language = $3)
       ORDER BY r.stars DESC, a.created_at DESC, r.owner, r.name
       LIMIT $4 OFFSET $5`,

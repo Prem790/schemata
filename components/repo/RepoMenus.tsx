@@ -66,7 +66,7 @@ export function ShareMenu() {
         <DropdownMenuItem
           className={item}
           onSelect={async () => {
-            const badge = `[![View architecture on Schemata](https://img.shields.io/badge/architecture-Schemata-5746df)](${url()})`;
+            const badge = `[![View architecture on Schemata](https://img.shields.io/badge/architecture-Schemata-e9ff45?labelColor=131924)](${url()})`;
             if (await copy(badge, "README badge copied")) track("badge_copied");
           }}
         >

@@ -5,7 +5,7 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name: "Schemata",
     short_name: "Schemata",
-    description: "Describe a software system and get a checked design with every UML diagram.",
+    description: "Map public GitHub repositories, follow their flows, and design new systems with UML diagrams.",
     start_url: "/",
     display: "standalone",
     background_color: "#0a0e15",

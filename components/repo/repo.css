@@ -1,13 +1,5 @@
 /* The repository page. DESIGN.md has the rules; the colours are the tokens in app/globals.css. */
 
-.repo-page {
-  background-color: var(--background);
-  background-image: radial-gradient(900px 560px at 70% -60px, color-mix(in srgb, var(--card) 85%, transparent), transparent 70%);
-  background-repeat: no-repeat;
-}
-.dark .repo-page {
-  background-image: radial-gradient(900px 560px at 70% -60px, color-mix(in srgb, var(--secondary) 75%, transparent), transparent 70%);
-}
 .repo-main {
   display: flex;
   flex-direction: column;

@@ -29,6 +29,31 @@
   }
 }
 
+/* Behind every page: the 64 px grid, drawn over a soft light (--glow). */
+.launch,
+.page-tint,
+.chat {
+  --glow: radial-gradient(900px 560px at 70% -60px, color-mix(in srgb, var(--card) 85%, transparent), transparent 70%);
+  background-color: var(--background);
+  background-image: linear-gradient(var(--grid-line) 1px, transparent 1px), linear-gradient(90deg, var(--grid-line) 1px, transparent 1px), var(--glow);
+  background-size:
+    64px 64px,
+    64px 64px,
+    auto;
+  background-repeat: repeat, repeat, no-repeat;
+}
+.dark .page-tint,
+.dark .chat {
+  --glow: radial-gradient(900px 560px at 70% -60px, color-mix(in srgb, var(--secondary) 75%, transparent), transparent 70%);
+}
+/* On the homepage the light sits behind the map. */
+.launch {
+  --glow: radial-gradient(1000px 720px at 78% 580px, color-mix(in srgb, var(--card) 90%, transparent), transparent 72%);
+}
+.dark .launch {
+  --glow: radial-gradient(1000px 720px at 78% 580px, color-mix(in srgb, var(--secondary) 70%, transparent), transparent 72%);
+}
+
 .site-footer {
   border-top: 1px solid var(--border);
 }
@@ -57,7 +82,6 @@
 
 .launch {
   overflow-x: clip;
-  background-color: var(--background);
 }
 .wide {
   width: 100%;
@@ -114,7 +138,7 @@
 }
 
 /* The map's own sheet: its background and faint grid. */
-.map-sheet {
+.map-paper {
   background-color: var(--rp-bg);
   background-image: linear-gradient(var(--rp-dot) 1px, transparent 1px), linear-gradient(90deg, var(--rp-dot) 1px, transparent 1px);
   background-size: 32px 32px;
@@ -124,10 +148,6 @@
 
 .hero {
   position: relative;
-  background-image: radial-gradient(1000px 720px at 78% 56%, color-mix(in srgb, var(--card) 90%, transparent), transparent 72%);
-}
-.dark .hero {
-  background-image: radial-gradient(1000px 720px at 78% 56%, color-mix(in srgb, var(--secondary) 70%, transparent), transparent 72%);
 }
 .hero-copy {
   position: relative;
@@ -505,10 +525,8 @@ form:focus-within .input-light::before {
 .band {
   margin-top: 112px;
   padding-block: 88px;
-  background: var(--muted);
-}
-.dark .band {
-  background: color-mix(in srgb, var(--card) 60%, var(--background));
+  /* A light tint, so the grid carries on through it. */
+  background: color-mix(in srgb, var(--foreground) 5%, transparent);
 }
 .band .wide {
   margin-top: 0;
@@ -787,4 +805,21 @@ form:focus-within .input-light::before {
   .gallery-list li {
     height: 480px;
   }
+}
+
+/* The map beside the sign-in form: whole, and no taller than the window leaves room for. */
+.auth-map {
+  display: grid;
+  place-items: center;
+  height: min(780px, 100dvh - 190px);
+  min-height: 480px;
+  padding: 28px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-3xl);
+  box-shadow: var(--lift-card);
+}
+.auth-map > svg:last-child {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
 }

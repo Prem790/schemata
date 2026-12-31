@@ -47,6 +47,8 @@
   --scrollbar: #6b7990;
   --scrollbar-hover: #505d72;
   --skeleton: #cfd9e7;
+  /* The 64 px grid behind every page. */
+  --grid-line: rgb(60 85 130 / 0.1);
 
   /* Three heights: raised controls, cards, and things that float over the page. */
   --lift-raised: 0 1px 2px rgb(45 65 110 / 0.12);
@@ -89,6 +91,7 @@
   --scrollbar: #7285a3;
   --scrollbar-hover: #9aa7ba;
   --skeleton: #2b3a53;
+  --grid-line: rgb(165 190 230 / 0.075);
 
   /* Light comes from above, so raised surfaces also get a light line along the top. */
   --lift-raised: inset 0 1px 0 rgb(255 255 255 / 0.08), 0 1px 3px rgb(0 0 0 / 0.4);
@@ -285,71 +288,6 @@
   }
 }
 
-/*
- * Landing intro, once per browser session (the landing page sets data-intro-seen on <html> after the first time):
- * the logo's route draws in and its three nodes pop in (about 1.5 s), the tagline rises in, then the prompt box.
- * Only when the visitor hasn't asked for reduced motion; otherwise everything is simply there.
- */
-@media (prefers-reduced-motion: no-preference) {
-  html:not([data-intro-seen]) .intro-rise {
-    opacity: 0;
-    animation: intro-rise 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) forwards;
-  }
-  html:not([data-intro-seen]) .intro-delay-1 { animation-delay: 0.35s; }
-  html:not([data-intro-seen]) .intro-delay-2 { animation-delay: 0.6s; }
-
-  html:not([data-intro-seen]) .logo-anim .logo-route {
-    stroke-dasharray: 1;
-    stroke-dashoffset: 1;
-    animation: logo-draw 1s cubic-bezier(0.65, 0, 0.35, 1) 0.15s forwards;
-  }
-  html:not([data-intro-seen]) .logo-anim .logo-node {
-    opacity: 0;
-    transform: scale(0.3);
-    transform-box: fill-box;
-    transform-origin: center;
-    animation: logo-pop 0.35s cubic-bezier(0.2, 0, 0, 1) forwards;
-  }
-  html:not([data-intro-seen]) .logo-anim .logo-node-1 { animation-delay: 0.05s; }
-  html:not([data-intro-seen]) .logo-anim .logo-node-2 { animation-delay: 0.6s; }
-  html:not([data-intro-seen]) .logo-anim .logo-node-3 { animation-delay: 1.1s; }
-
-  /* Landing demo: boxes fade in and connectors draw on, each at its own delay (set inline). */
-  .demo-wait .demo-pop,
-  .demo-wait .demo-fade { opacity: 0; }
-  .demo-wait .demo-draw { stroke-dasharray: 1; stroke-dashoffset: 1; }
-  .demo-play .demo-pop { opacity: 0; animation: demo-pop 0.4s ease-out forwards; }
-  .demo-play .demo-fade { opacity: 0; animation: demo-fade 0.4s ease-out forwards; }
-  .demo-play .demo-draw { stroke-dasharray: 1; stroke-dashoffset: 1; animation: logo-draw 0.5s ease-out forwards; }
-  .demo-caret {
-    display: inline-block;
-    width: 2px;
-    height: 1em;
-    margin-left: 1px;
-    vertical-align: -0.15em;
-    background: var(--primary);
-    animation: demo-blink 1s steps(1) infinite;
-  }
-}
-
-@keyframes intro-rise {
-  from { opacity: 0; transform: translateY(8px); }
-  to { opacity: 1; transform: none; }
-}
-
-@keyframes demo-pop {
-  from { opacity: 0; transform: translateY(3px); }
-  to { opacity: 1; transform: none; }
-}
-
-@keyframes demo-fade {
-  to { opacity: 1; }
-}
-
-@keyframes demo-blink {
-  50% { opacity: 0; }
-}
-
 /* The loading mark (<BrandLoader>): the route draws in and wipes out while the nodes pop in turn, on a loop. */
 @media (prefers-reduced-motion: no-preference) {
   .logo-loop .logo-route {
@@ -375,36 +313,6 @@
   0%, 15% { opacity: 0; transform: scale(0.3); }
   35%, 75% { opacity: 1; transform: none; }
   100% { opacity: 0; transform: scale(0.3); }
-}
-
-/* A faint dotted canvas, like the background of a diagram editor. Fades out towards the edges. */
-.canvas-grid {
-  --dot: color-mix(in oklch, var(--foreground) 24%, transparent);
-  background-image: radial-gradient(circle, var(--dot) 1px, transparent 1.2px);
-  background-size: 22px 22px;
-  background-position: center top;
-  position: relative;
-}
-.dark .canvas-grid {
-  --dot: color-mix(in oklch, var(--foreground) 14%, transparent);
-}
-.canvas-grid::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: radial-gradient(ellipse 70% 60% at 50% 40%, transparent 40%, var(--background) 100%);
-}
-.canvas-grid > * {
-  position: relative;
-}
-
-@keyframes logo-draw {
-  to { stroke-dashoffset: 0; }
-}
-
-@keyframes logo-pop {
-  to { opacity: 1; transform: none; }
 }
 
 @layer components {

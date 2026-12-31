@@ -3,6 +3,7 @@ import { AlertTriangle, ExternalLink, Info } from "lucide-react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { SiteFooter } from "@/components/landing/SiteNav";
+import { PageTitle } from "@/components/PageShell";
 import { SiteHeader } from "@/components/SiteHeader";
 import { Logo } from "@/components/Logo";
 import { Button } from "@/components/ui/button";
@@ -62,7 +63,7 @@ export async function RepoScreen({ check, requested, user }: { check: RepoCheck;
 export function RepoShell({ user, back, children }: { user: SessionUser | null; back: string; children: React.ReactNode }) {
   const gallery = back === "/repos";
   return (
-    <div className="repo-page min-h-dvh text-foreground">
+    <div className="page-tint min-h-dvh text-foreground">
       <SiteHeader user={user} next={back}>
         <RepoInput
           key={back}
@@ -239,12 +240,12 @@ function AdminBar({ analysis: a, children }: { analysis: RepoAnalysis; children:
 function Unavailable({ requested, message, user }: { requested: { owner: string; name: string }; message: string; user: SessionUser | null }) {
   return (
     <RepoShell user={user} back="/">
-      <section className="mx-auto mt-6 w-full max-w-2xl rounded-3xl border bg-card px-6 py-14 text-center shadow-md">
-        <h1 className="text-2xl font-semibold tracking-tight [overflow-wrap:anywhere]">
+      <section className="mx-auto w-full max-w-3xl py-14 lg:py-24">
+        <PageTitle>
           {requested.owner}/{requested.name}
-        </h1>
-        <p className="mt-3 text-secondary-foreground">{message}</p>
-        <Button asChild className="mt-7 h-11 px-5">
+        </PageTitle>
+        <p className="mt-4 max-w-[34rem] text-secondary-foreground sm:text-lg sm:leading-7">{message}</p>
+        <Button asChild className="mt-8 h-11 px-5">
           <Link href="/">Map another repository</Link>
         </Button>
       </section>

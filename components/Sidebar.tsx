@@ -84,7 +84,7 @@ export function Sidebar(props: Props) {
   return (
     <>
       {open && (
-        <aside aria-label="Designs and repositories" className="my-3 ml-3 hidden w-[272px] shrink-0 flex-col overflow-hidden rounded-3xl border bg-card shadow-md md:flex">
+        <aside aria-label="Designs and repositories" className="my-3 ml-3 hidden w-[272px] shrink-0 flex-col overflow-hidden rounded-3xl border bg-card/80 shadow-md md:flex">
           <SidebarBody {...props} repos={repos} inDrawer={false} />
         </aside>
       )}
@@ -155,8 +155,7 @@ function SidebarBody({
 
       <div className="shrink-0 px-2.5">
         <Button
-          variant="secondary"
-          className="h-11 w-full font-semibold"
+          className="h-11 w-full font-bold"
           title="New design (Ctrl K)"
           onClick={() => {
             onNewChat();
@@ -286,17 +285,14 @@ function SidebarBody({
           </Button>
         )}
         {user && <AccountMenu user={user} variant="sidebar" onSignOut={onSignOut} showChatsLink={false} usageKey={conversations} />}
-        <div className="flex min-h-8 items-center justify-between gap-2 px-1 pt-1.5">
-          <span className="flex items-center gap-1 text-xs text-muted-foreground">
-            <LegalLinks className="whitespace-nowrap" />
-            {!user && (
-              <>
-                <span aria-hidden>·</span>
-                <SiteFeedback className="hover:text-foreground hover:underline" />
-              </>
-            )}
-          </span>
-          {!user && <ThemeToggle />}
+        {!user && (
+          <div className="flex min-h-9 items-center justify-between px-1 text-sm text-muted-foreground max-md:min-h-12">
+            Theme <ThemeToggle />
+          </div>
+        )}
+        <div className="flex min-h-8 items-center gap-5 px-1 pt-1 text-sm text-muted-foreground">
+          <LegalLinks />
+          {!user && <SiteFeedback className="inline-flex min-h-8 items-center hover:text-link hover:underline max-md:min-h-11" />}
         </div>
       </div>
     </div>

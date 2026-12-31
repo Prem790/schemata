@@ -7,10 +7,10 @@ import { Logo } from "./Logo";
 /**
  * The header of every page, signed in or not: Gallery, Designer and Build Kit, then the account. Phones get one menu
  * for the links that don't fit. `user`: who is signed in, when the page already knows (null: nobody); left out on
- * pages that are the same for everyone, which ask from the browser. `next`: where signing in comes back to.
+ * pages that are the same for everyone, which ask from the browser. `next`: where signing in comes back to, when that isn't this page.
  * `children`: a field that belongs to the page.
  */
-export function SiteHeader({ user, next = "/", children }: { user?: SessionUser | null; next?: string; children?: React.ReactNode }) {
+export function SiteHeader({ user, next, children }: { user?: SessionUser | null; next?: string; children?: React.ReactNode }) {
   return (
     <header className="site-header">
       <HeaderMenu />

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { identify } from "@/lib/analytics/client";
 import type { SessionUser } from "@/lib/session";
@@ -15,7 +16,9 @@ import { Button } from "../ui/button";
  * The account end of the header. Signed out: Log in, Sign up. Signed in: Go to chats, then the profile picture, which
  * opens the account menu. The width is held while the page is still asking, so nothing beside it moves.
  */
-export function HeaderAccount({ user, next, className }: { user?: SessionUser | null; next: string; className?: string }) {
+export function HeaderAccount({ user, next, className }: { user?: SessionUser | null; next?: string; className?: string }) {
+  const path = usePathname();
+  const back = encodeURIComponent(next ?? path ?? "/");
   const session = useSession(user !== undefined);
   const who = user !== undefined ? user : (session?.user ?? null);
   return (
@@ -34,10 +37,10 @@ export function HeaderAccount({ user, next, className }: { user?: SessionUser | 
       ) : (
         <>
           <Button asChild variant="ghost" className="px-2.5 max-sm:h-11 sm:px-4">
-            <Link href={`/login?next=${encodeURIComponent(next)}`}>Log in</Link>
+            <Link href={`/login?next=${back}`}>Log in</Link>
           </Button>
           <Button asChild variant="secondary" className="max-sm:h-11">
-            <FunnelLink intent="sign_up" href={`/signup?next=${encodeURIComponent(next)}`}>
+            <FunnelLink intent="sign_up" href={`/signup?next=${back}`}>
               Sign up
             </FunnelLink>
           </Button>

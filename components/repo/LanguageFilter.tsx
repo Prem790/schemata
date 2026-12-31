@@ -24,7 +24,8 @@ export function LanguageFilter({ languages, value }: { languages: string[]; valu
         className="h-10 min-w-44 rounded-md border bg-card px-3 text-base shadow-sm transition-colors hover:border-input max-md:h-11 md:text-sm"
       >
         <option value="">All languages</option>
-        {languages.map((l) => (
+        {/* A language from the address that has no maps still shows as chosen. */}
+        {(value && !languages.includes(value) ? [value, ...languages] : languages).map((l) => (
           <option key={l} value={l}>
             {l}
           </option>

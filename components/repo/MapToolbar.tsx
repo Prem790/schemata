@@ -10,7 +10,7 @@ export type MapCommand = "in" | "out" | "fit";
 export type Group = { id: string; label: string };
 
 const control = "map-control flex items-center justify-center gap-2 rounded-md border bg-card text-sm font-semibold shadow-sm hover:bg-accent";
-const popup = "map-popup absolute bottom-full left-0 z-30 mb-2 max-h-80 w-72 max-w-[calc(100vw-3rem)] overflow-auto rounded-xl border bg-popover p-1.5 text-sm shadow-lg";
+const popup = "map-popup absolute bottom-full left-0 z-30 mb-2 max-h-[min(26rem,calc(var(--map-height)-72px))] w-72 max-w-[calc(100vw-3rem)] overflow-auto rounded-xl border bg-popover p-1.5 text-sm shadow-lg";
 const row = "block w-full rounded-sm px-2.5 py-2 text-left hover:bg-accent focus-visible:bg-accent";
 
 /** Find a part, fold layers, zoom and full screen. Drawn on the server, so it is there before the interactive map loads. */
@@ -109,17 +109,19 @@ export function MapToolbar({ graph, groups, folded, setFolded, run, search, acti
           <span className="map-wide">Layers</span>
         </button>
         {menu && (
-          <div className={popup}>
-            <button type="button" className={`${row} font-semibold`} onClick={() => setFolded(new Set(folded.size ? [] : groups.map((g) => g.id)))}>
-              {folded.size ? "Show every part" : "Fold every layer"}
-            </button>
-            {groups.map((g) => (
-              <button key={g.id} type="button" role="switch" aria-checked={!folded.has(g.id)} className={`${row} flex items-center justify-between gap-3`} onClick={() => toggle(g.id)}>
-                {g.label}
-                {!folded.has(g.id) && <Check className="size-4 shrink-0" aria-hidden />}
+          <div className={`${popup} flex flex-col`}>
+            <div className="min-h-0 overflow-auto">
+              <button type="button" className={`${row} font-semibold`} onClick={() => setFolded(new Set(folded.size ? [] : groups.map((g) => g.id)))}>
+                {folded.size ? "Show every part" : "Fold every layer"}
               </button>
-            ))}
-            <p className="mt-1.5 border-t px-2.5 pb-1 pt-2 text-xs text-muted-foreground">Solid arrows were seen in the code. Dashed arrows are inferred.</p>
+              {groups.map((g) => (
+                <button key={g.id} type="button" role="switch" aria-checked={!folded.has(g.id)} className={`${row} flex items-center justify-between gap-3`} onClick={() => toggle(g.id)}>
+                  {g.label}
+                  {!folded.has(g.id) && <Check className="size-4 shrink-0" aria-hidden />}
+                </button>
+              ))}
+            </div>
+            <p className="mt-1.5 shrink-0 border-t px-2.5 pb-1 pt-2 text-xs text-muted-foreground">Solid arrows were seen in the code. Dashed arrows are inferred.</p>
           </div>
         )}
       </div>

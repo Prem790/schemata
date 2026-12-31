@@ -42,7 +42,14 @@ export default async function ReposPage({ searchParams }: { searchParams: Promis
         <LanguageFilter languages={languages} value={language} />
       </div>
       {items.length === 0 ? (
-        <p className="rounded-3xl border border-dashed px-6 py-14 text-center text-muted-foreground">{language ? `No maps in ${language} yet.` : "No repositories here yet."}</p>
+        <div className="rounded-3xl border border-dashed px-6 py-14 text-center text-muted-foreground">
+          <p>{page > 1 ? "That's past the last page of the gallery." : language ? `No maps in ${language} yet.` : "No repositories here yet."}</p>
+          {(page > 1 || language) && (
+            <Link href={page > 1 ? pageUrl(1) : "/repos"} className={`${pageLink} mt-3 text-foreground`}>
+              {page > 1 ? "Go to the first page" : "See every map"}
+            </Link>
+          )}
+        </div>
       ) : (
         <>
           <h2 className="sr-only">Maps, most stars first</h2>
@@ -55,7 +62,7 @@ export default async function ReposPage({ searchParams }: { searchParams: Promis
           </ul>
         </>
       )}
-      {(page > 1 || items.length > PER_PAGE) && (
+      {items.length > 0 && (page > 1 || items.length > PER_PAGE) && (
         <nav className="flex justify-between" aria-label="Pages">
           {page > 1 ? (
             <Link href={pageUrl(page - 1)} className={pageLink}>

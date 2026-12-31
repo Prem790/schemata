@@ -95,7 +95,7 @@ export function ThemeToggle({ className }: { className?: string }) {
             title={label}
             onClick={() => setPreference(value)}
             className={cn(
-              "inline-flex size-6 items-center justify-center rounded-md text-muted-foreground max-md:size-9 transition-colors hover:text-foreground",
+              "inline-flex size-6 items-center justify-center rounded-md text-muted-foreground max-md:size-11 transition-colors hover:text-foreground",
               active && "bg-card text-foreground shadow-sm dark:bg-accent",
             )}
           >

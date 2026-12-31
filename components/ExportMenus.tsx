@@ -5,49 +5,10 @@ import { toDrawio } from "@/lib/export/drawio";
 import { toMermaid } from "@/lib/export/mermaid";
 import { slug } from "@/lib/export/slug";
 import type { DiagramType } from "@/lib/uml/types";
-import { track } from "@/lib/analytics/client";
+import { type DownloadItem, DownloadMenu } from "./DownloadMenu";
 import { download } from "./shared";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "./ui/dialog";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./ui/dropdown-menu";
-
-type Item = { description?: string; label: string; hint: string; href?: string; onSelect?: () => void };
-
-/** A button with a menu of download choices. */
-function Menu({ items, label, className }: { items: Item[]; label: string; className?: string }) {
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button variant="secondary" className={className}>
-          {label}
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-72">
-        {items.map((it) => {
-          const text = (
-            <>
-              <span className="min-w-0 flex-1">
-                {it.label}
-                {it.description && <span className="block text-xs text-muted-foreground">{it.description}</span>}
-              </span>
-              <span className="text-xs text-muted-foreground">{it.hint}</span>
-            </>
-          );
-          const onSelect = () => {
-            it.onSelect?.();
-            track("export_downloaded", { format: it.hint, surface: "design" });
-            if (it.hint === ".md") track("markdown_exported");
-          };
-          return (
-            <DropdownMenuItem key={it.label} asChild={!!it.href} onSelect={onSelect}>
-              {it.href ? <a href={it.href}>{text}</a> : text}
-            </DropdownMenuItem>
-          );
-        })}
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-}
 
 /**
  * Downloads for one diagram. SVG, PlantUML, Mermaid and draw.io are made right here in the browser from the diagram
@@ -71,21 +32,22 @@ export function DiagramDownloads({
 }) {
   const name = `${slug(title)}-${type}`;
   const [mermaid, drawio] = useMemo(() => [toMermaid(type, plantuml), toDrawio(type, plantuml)], [type, plantuml]);
-  const items: Item[] = [
+  const items: DownloadItem[] = [
     ...(diagramId ? [{ label: "PNG image", hint: ".png", href: `/api/diagrams/${diagramId}/export?format=png` }] : []),
     ...(svg ? [{ label: "SVG image", hint: ".svg", onSelect: () => download(`${name}.svg`, svg, "image/svg+xml") }] : []),
     { label: "PlantUML source", hint: ".puml", onSelect: () => download(`${name}.puml`, plantuml, "text/plain") },
     ...(mermaid ? [{ label: "Mermaid", hint: ".mmd", onSelect: () => download(`${name}.mmd`, mermaid, "text/plain") }] : []),
     ...(drawio ? [{ label: "draw.io (editable)", hint: ".drawio", onSelect: () => download(`${name}.drawio`, drawio, "application/xml") }] : []),
   ];
-  return <Menu items={items} label="Download" className={className} />;
+  return <DownloadMenu tracked items={items} label="Download" className={className} />;
 }
 
 /** Download the whole design (PDF, Markdown, ZIP), under a saved reply. */
 export function DesignDownload({ versionId, className }: { versionId: string; className?: string }) {
   const base = `/api/versions/${versionId}/export?format=`;
   return (
-    <Menu
+    <DownloadMenu
+      tracked
       label="Download design"
       className={className}
       items={[

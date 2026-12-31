@@ -137,7 +137,7 @@ export function Walkthrough({ steps, source, size, children }: { steps: Step[]; 
   usePan(frame, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, size, always);
   return (
     <div ref={root} className="grid grid-cols-[minmax(0,1fr)] overflow-hidden rounded-3xl border bg-card shadow-md lg:grid-cols-[minmax(0,1.7fr)_minmax(20rem,1fr)]">
-      <div ref={frame} className="walk-frame repo-paper map-sheet" role="img" aria-label={before ? `The map at the arrow from ${before.label} to ${now.label}` : `The map at ${now.label}`}>
+      <div ref={frame} className="walk-frame repo-paper map-paper" role="img" aria-label={before ? `The map at the arrow from ${before.label} to ${now.label}` : `The map at ${now.label}`}>
         <div data-pan className="walk-map">
           {children}
         </div>

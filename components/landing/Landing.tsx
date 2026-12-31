@@ -82,7 +82,7 @@ export function Landing({ maxTypes }: { maxTypes: number }) {
           </div>
           <HeroRoute steps={STEPS} title={MAP.flow} repo={SHOWCASE_REPO} size={size}>
             <div data-pan className="slab repo-paper">
-              <div className="slab-sheet map-sheet" />
+              <div className="slab-sheet map-paper" />
               <Layer name="areas" />
               <svg viewBox={`0 0 ${MAP.width} ${MAP.height}`} className="slab-lines" aria-hidden focusable="false">
                 <use href="#sm-lines" />
@@ -126,7 +126,7 @@ export function Landing({ maxTypes }: { maxTypes: number }) {
               </div>
             </div>
           </div>
-          <div className="repo-paper map-sheet ask-map">
+          <div className="repo-paper map-paper ask-map">
             <MapCrop
               className="block size-full"
               label={`The map of ${SHOWCASE_REPO} with ${cited.label} lit`}
@@ -251,7 +251,7 @@ export function Landing({ maxTypes }: { maxTypes: number }) {
               { ...dotted, head: "Dotted: inferred", text: <>No import or call was found between these two parts. The AI inferred it from what they do, so check it before you rely on it.</> },
             ].map((e) => (
               <figure key={e.head}>
-                <div className="repo-paper map-sheet arrow-crop">
+                <div className="repo-paper map-paper arrow-crop">
                   <MapCrop view={e.view} className="block size-full" label={`${e.from} to ${e.to}`} />
                 </div>
                 <figcaption>

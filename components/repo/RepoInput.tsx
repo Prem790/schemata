@@ -22,7 +22,7 @@ export function RepoInput({ className, compact = false, placeholder = "github.co
     router.push(repoPagePath(r.owner, r.name));
   };
   return (
-    <form onSubmit={submit} className={cn("w-full", className)}>
+    <form onSubmit={submit} className={cn("w-full", compact && "relative", className)}>
       <div
         className={cn(
           "flex items-center gap-2 rounded-xl border bg-background pl-3 pr-1.5 focus-within:ring-2 focus-within:ring-ring/50",
@@ -55,7 +55,7 @@ export function RepoInput({ className, compact = false, placeholder = "github.co
         )}
       </div>
       {error && (
-        <p role="alert" className="mt-1.5 text-xs text-destructive">
+        <p role="alert" className={cn("text-xs text-destructive", compact ? "absolute inset-x-0 top-full z-20 mt-1 rounded-lg border bg-popover px-3 py-2 shadow-lg" : "mt-1.5")}>
           Paste a GitHub address like github.com/owner/repository.
         </p>
       )}

@@ -19,9 +19,12 @@ import { Composer } from "./Composer";
 import { EmptyState } from "./EmptyState";
 import { ChatSkeleton } from "./ReplyProgress";
 import { Sidebar } from "./Sidebar";
+import type { SignInReason } from "./SignInDialog";
 const SignInDialog = dynamic(() => import("./SignInDialog").then(m => m.SignInDialog));
 const DeleteChatDialog = dynamic(() => import("./DeleteChatDialog").then((m) => m.DeleteChatDialog));
 import { useTurnstile } from "./Turnstile";
+import { Button } from "./ui/button";
+import { pushEntry, replaceEntry, useBackToClose } from "./useBackToClose";
 import { UserMessage } from "./UserMessage";
 import { VersionMenu, versionsOf } from "./VersionMenu";
 const ShareButton = dynamic(() => import("./ExportMenus").then((m) => m.ShareButton));
@@ -39,12 +42,21 @@ export type Health = {
 
 const SIDEBAR_KEY = "uml-chat:sidebar";
 
-/** Keeps ?c=<conversation id> in the address bar, so a reload reopens the same chat. */
-function setUrlConversation(id: string | null) {
-  const url = new URL(window.location.href);
-  if (id) url.searchParams.set("c", id);
-  else url.searchParams.delete("c");
-  window.history.replaceState(null, "", url);
+/**
+ * The history has one entry per design opened, so Back returns to the one before. A saved design is named in the
+ * address (?c=<id>), which also lets a reload reopen it; a guest's design exists in this tab only, so it is named in
+ * the entry's state and not in the address.
+ */
+const chatUrl = (saved: string | null) => (saved ? `/chat?c=${encodeURIComponent(saved)}` : "/chat");
+const urlDesign = () => new URLSearchParams(window.location.search).get("c");
+/** undefined: the entry doesn't say (the page was opened from outside). */
+const entryGuestChat = () => (window.history.state as { guestChat?: string | null } | null)?.guestChat;
+/** Names the open design in the current entry. */
+function markSaved(id: string | null) {
+  if (urlDesign() !== id) replaceEntry({}, chatUrl(id));
+}
+function markGuest(id: string | null) {
+  if (entryGuestChat() !== id || urlDesign()) replaceEntry({ guestChat: id }, chatUrl(null));
 }
 
 /** Whether this tab has guest chats with designs in them (worth saving to an account). */
@@ -112,8 +124,12 @@ export function ChatApp({ session, openId = null }: { session: { user: SessionUs
   // Guest mode: a visitor without an account on a server with accounts. Their chat stays in this tab.
   const guest = !!session?.historyEnabled && !session.user;
   const [guestInfo, setGuestInfo] = useState<GuestInfo | null>(null);
-  const [signIn, setSignIn] = useState<"limit" | "save" | null>(null);
+  const [signIn, setSignIn] = useState<SignInReason | null>(null);
+  /** A guest followed the address of a saved design, which only its account can open. */
+  const [locked, setLocked] = useState(!!openId && guest);
   const guestReady = useRef(false);
+  /** The chats kept in this tab are on the page, so saving can't overwrite them with an empty list. */
+  const [guestLoaded, setGuestLoaded] = useState(false);
   // A guest's chats (kept in this tab) and which one is open; a new chat has no id until its first message.
   const [guestChats, setGuestChats] = useState<GuestChatEntry[]>([]);
   const [guestActive, setGuestActiveState] = useState<string | null>(null);
@@ -175,13 +191,15 @@ export function ChatApp({ session, openId = null }: { session: { user: SessionUs
     identify(session.user.id);
     refreshList();
     let cancelled = false;
+    // From the address itself: after Back from another page, `openId` can be the design this page first opened with.
+    const wanted = urlDesign();
     (async () => {
       // Just signed in from guest mode: every guest chat is saved to the account, and the one in use is opened.
       if (hasGuestChatsToSave()) setBusy("Saving your guest designs");
       const imported = await saveGuestChatsToAccount();
       if (cancelled) return;
       if (imported) {
-        await open(imported);
+        if (!wanted) await open(imported);
         refreshList();
       }
       setBusy(null);
@@ -193,7 +211,7 @@ export function ChatApp({ session, openId = null }: { session: { user: SessionUs
         send(pending.prompt, pending.types);
         return;
       }
-      if (openId && !imported) await open(openId);
+      if (wanted) await open(wanted);
     })().finally(() => setOpening(false));
     return () => {
       cancelled = true;
@@ -202,8 +220,11 @@ export function ChatApp({ session, openId = null }: { session: { user: SessionUs
   }, [session?.user?.id]);
 
   useEffect(() => {
-    if (session?.user) setUrlConversation(conversationId);
+    if (session?.user && conversationId) markSaved(conversationId);
   }, [conversationId, session?.user]);
+  useEffect(() => {
+    if (guest && guestActive) markGuest(guestActive);
+  }, [guest, guestActive]);
 
   // Guest mode: free designs left and the bot-check key; the chat kept in this tab; then a prompt from the landing page.
   useEffect(() => {
@@ -217,13 +238,18 @@ export function ChatApp({ session, openId = null }: { session: { user: SessionUs
     const saved = loadGuestChats();
     setGuestChats(saved.chats);
     const pending = takePendingPrompt();
-    const active = saved.chats.find((c) => c.id === saved.activeId);
-    if (active && !pending) {
+    // A guest who followed a saved design's address is asked to log in; after Back, the entry says which chat it had.
+    const link = !!urlDesign() && !pending;
+    setLocked(link);
+    const entry = entryGuestChat();
+    const active = saved.chats.find((c) => c.id === (entry === undefined ? saved.activeId : entry));
+    if (active && !pending && !link) {
       restore(active.turns, active.token);
       setGuestActive(active.id);
       if (active.turns.length) setTypes(active.turns[active.turns.length - 1].types);
     }
     guestReady.current = true;
+    setGuestLoaded(true);
     if (pending) {
       // A prompt from the landing page starts a new chat.
       setGuestActive(crypto.randomUUID());
@@ -248,8 +274,8 @@ export function ChatApp({ session, openId = null }: { session: { user: SessionUs
   }, [guest, running, turns, guestToken]);
 
   useEffect(() => {
-    if (guest && guestReady.current) saveGuestChats({ chats: guestChats, activeId: guestActive });
-  }, [guest, guestChats, guestActive]);
+    if (guest && guestLoaded) saveGuestChats({ chats: guestChats, activeId: guestActive });
+  }, [guest, guestLoaded, guestChats, guestActive]);
 
   // Remember whether the sidebar was open; start closed on small screens.
   useEffect(() => {
@@ -304,9 +330,11 @@ export function ChatApp({ session, openId = null }: { session: { user: SessionUs
   const open = async (id: string) => {
     setNotFound(false);
     const loaded = await load(id);
+    if (loaded === undefined) return; // something else was opened meanwhile
     if (!loaded) {
+      reset();
       setNotFound(true);
-      setUrlConversation(null);
+      markSaved(null);
     } else if (loaded.length) {
       // A follow-up usually wants the same diagrams again.
       setTypes(loaded[loaded.length - 1].types);
@@ -319,6 +347,7 @@ export function ChatApp({ session, openId = null }: { session: { user: SessionUs
       return;
     }
     setNotFound(false);
+    setLocked(false);
     if (guest && !guestActiveRef.current) setGuestActive(crypto.randomUUID());
     send(text, wanted);
   };
@@ -332,16 +361,33 @@ export function ChatApp({ session, openId = null }: { session: { user: SessionUs
     setTypes(t.slice(0, max ?? 4));
     setTimeout(() => document.querySelector<HTMLTextAreaElement>("#prompt")?.focus());
   };
-  const newChat = () => {
+  /** An empty page, without touching the history. */
+  const clear = () => {
     reset();
     if (guest) setGuestActive(null); // the earlier guest chats stay in the list
     setNotFound(false);
+    setLocked(false);
     setPrompt("");
     setTypes([]);
     setMode("design");
   };
+  const newChat = () => {
+    if (guest) {
+      if (guestActiveRef.current || urlDesign()) pushEntry({ guestChat: null }, chatUrl(null));
+    } else if (conversationId || urlDesign()) pushEntry({}, chatUrl(null));
+    clear();
+  };
+  const openSaved = (id: string) => {
+    if (id === urlDesign() && id === conversationId) return;
+    if (id !== urlDesign()) pushEntry({}, chatUrl(id));
+    void open(id);
+  };
   /** Guests: reopen one of the chats kept in this tab. */
   const openGuestChat = (id: string) => {
+    if (id !== guestActiveRef.current && guestChats.some((c) => c.id === id)) pushEntry({ guestChat: id }, chatUrl(null));
+    showGuestChat(id);
+  };
+  const showGuestChat = (id: string) => {
     const chat = guestChats.find((c) => c.id === id);
     if (!chat || id === guestActiveRef.current) return;
     reset();
@@ -349,18 +395,48 @@ export function ChatApp({ session, openId = null }: { session: { user: SessionUs
     setGuestActive(id);
     if (chat.turns.length) setTypes(chat.turns[chat.turns.length - 1].types);
     setNotFound(false);
+    setLocked(false);
   };
+  // Back and Forward: show the design that entry names.
+  const onHistory = () => {
+    if (window.location.pathname !== "/chat") return;
+    if (guest) {
+      const id = entryGuestChat() ?? null;
+      if (id === guestActiveRef.current) return;
+      if (id && guestChats.some((c) => c.id === id)) showGuestChat(id);
+      else clear();
+      return;
+    }
+    const id = urlDesign();
+    if (!loading && id === conversationId) return;
+    if (id) void open(id);
+    else clear();
+  };
+  const onHistoryRef = useRef(onHistory);
+  onHistoryRef.current = onHistory;
+  useEffect(() => {
+    const listener = () => onHistoryRef.current();
+    window.addEventListener("popstate", listener);
+    return () => window.removeEventListener("popstate", listener);
+  }, []);
+  useBackToClose(drawerOpen, () => setDrawerOpen(false));
   /** Deletes a chat once confirmed in the dialog. */
   const remove = async (id: string) => {
     if (guest) {
       setGuestChats((prev) => prev.filter((c) => c.id !== id));
-      if (id === guestActiveRef.current) newChat();
+      if (id === guestActiveRef.current) {
+        clear();
+        markGuest(null);
+      }
       toast.success("Design deleted");
       return;
     }
     const res = await fetch(`/api/conversations/${id}`, { method: "DELETE" }).catch(() => null);
     if (!res?.ok) return void toast.error("Couldn't delete the design. Try again.");
-    if (id === conversationId) newChat();
+    if (id === conversationId) {
+      clear();
+      markSaved(null);
+    }
     refreshList();
     toast.success("Design deleted");
   };
@@ -395,6 +471,12 @@ export function ChatApp({ session, openId = null }: { session: { user: SessionUs
   // Header: the name of the design being worked on (latest reply's spec), else the saved chat name.
   const latestSpecTitle = [...turns].reverse().find((t) => t.stream.spec)?.stream.spec?.title;
   const title = latestSpecTitle ?? activeTitle ?? "New design";
+  // The browser tab is named after the design, so several can be told apart.
+  const tabTitle = turns.length ? title : "Designer";
+  useEffect(() => {
+    document.title = `${tabTitle} · Schemata`;
+  }, [tabTitle]);
+  const askToSignIn = () => setSignIn(locked ? "open" : turns.length ? "save" : "account");
   // No number until the server has said: 4 for guests, more once signed in.
   const max = guest ? (guestInfo?.maxDiagrams ?? null) : (health?.maxDiagrams ?? null);
   const shown = turns.find((t) => t.id === reading) ?? turns.at(-1);
@@ -414,11 +496,11 @@ export function ChatApp({ session, openId = null }: { session: { user: SessionUs
         historyEnabled={session ? session.historyEnabled : null}
         conversations={guest ? guestList : conversations}
         activeId={guest ? guestActive : conversationId}
-        onSelect={guest ? openGuestChat : open}
+        onSelect={guest ? openGuestChat : openSaved}
         onDelete={setToDelete}
         onSignOut={signOut}
         guest={guest}
-        onSignIn={() => setSignIn("save")}
+        onSignIn={askToSignIn}
       />
 
       <main className="flex min-w-0 flex-1 flex-col">
@@ -442,7 +524,7 @@ export function ChatApp({ session, openId = null }: { session: { user: SessionUs
               <p>
                 {guestInfo ? `${guestInfo.remaining} of ${guestInfo.limit} free designs left today.` : "Guest mode."} Designs aren&apos;t saved.
               </p>
-              <button type="button" onClick={() => setSignIn("save")} className="min-h-8 shrink-0 rounded-sm font-semibold text-link hover:underline max-md:min-h-11">
+              <button type="button" onClick={askToSignIn} className="min-h-8 shrink-0 rounded-sm font-semibold text-link hover:underline max-md:min-h-11">
                 Sign in to save
               </button>
             </div>
@@ -458,6 +540,14 @@ export function ChatApp({ session, openId = null }: { session: { user: SessionUs
                 <p role="alert" className="pt-6 text-center text-sm text-warning">
                   That design doesn&apos;t exist or was deleted.
                 </p>
+              )}
+              {locked && (
+                <div role="status" className="mx-auto mt-6 flex w-fit max-w-[calc(100%-1.5rem)] flex-wrap items-center justify-center gap-x-4 gap-y-2 rounded-xl border bg-card px-4 py-3 text-sm">
+                  <p>This address opens a saved design. Log in to the account it belongs to.</p>
+                  <Button type="button" variant="secondary" onClick={() => setSignIn("open")} className="max-md:h-11">
+                    Log in
+                  </Button>
+                </div>
               )}
               <EmptyState onPick={fillExample} />
             </>

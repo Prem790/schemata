@@ -14,10 +14,19 @@ const COPY = {
     title: "Save this design",
     body: "Sign up free or log in. This design is saved to your account, and you get more designs every day.",
   },
+  account: {
+    title: "Sign up or log in",
+    body: "Your designs are saved to your account, and you get more of them every day.",
+  },
+  open: {
+    title: "Log in to open this design",
+    body: "Saved designs open only for the account they belong to.",
+  },
 } as const;
+export type SignInReason = keyof typeof COPY;
 
-/** Sign-in inside the app, for guests: when the free designs run out, or to save the chat. */
-export function SignInDialog({ reason, onClose }: { reason: "limit" | "save" | null; onClose: () => void }) {
+/** Sign-in inside the app, for guests: when the free designs run out, to save the chat, or to open a saved one. */
+export function SignInDialog({ reason, onClose }: { reason: SignInReason | null; onClose: () => void }) {
   const shown = useRef<typeof reason>(null);
   useEffect(() => {
     if (reason && reason !== shown.current) track("signup_prompt_shown", {trigger:reason});
@@ -31,7 +40,7 @@ export function SignInDialog({ reason, onClose }: { reason: "limit" | "save" | n
           <DialogTitle>{copy.title}</DialogTitle>
           <DialogDescription>{copy.body}</DialogDescription>
         </DialogHeader>
-        <AuthCard initial="signup" embedded onContinue={() => reason && track("signup_prompt_clicked", {trigger:reason})} />
+        <AuthCard initial={reason === "open" ? "login" : "signup"} embedded onContinue={() => reason && track("signup_prompt_clicked", {trigger:reason})} />
       </DialogContent>
     </Dialog>
   );

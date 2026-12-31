@@ -35,6 +35,8 @@ export function Composer({
   onStop,
   placeholder = "Describe a system",
   sendLabel = "Send",
+  surface = "chat",
+  lit = false,
   className,
 }: {
   mode?: InputMode;
@@ -50,6 +52,10 @@ export function Composer({
   onStop?: () => void;
   placeholder?: string;
   sendLabel?: string;
+  /** Where the bar is, for the usage counts. */
+  surface?: "chat" | "home";
+  /** The homepage's light that travels round the edge. It stops while the bar is in use. */
+  lit?: boolean;
   className?: string;
 }) {
   const router = useRouter();
@@ -123,7 +129,8 @@ export function Composer({
         setProblem(repo.trim() ? "That isn't a GitHub repository. Use a link or a name like owner/repo." : "Paste a GitHub link, or type owner/repo.");
         return repoRef.current?.focus();
       }
-      track("repo_submitted", { source: "chat" });
+      if (surface === "home") track("landing_cta_clicked", { cta: "map_repo" });
+      track("repo_submitted", { source: surface });
       return router.push(repoPagePath(r.owner, r.name));
     }
     if (running) return;
@@ -165,6 +172,8 @@ export function Composer({
           screen. Under 720 px the text has a row to itself and the controls sit below it;
           just above that the buttons use shorter words, so the text keeps a readable width. */}
       <div className="@container">
+        <div className="relative">
+          {lit && <span className="input-light" aria-hidden />}
         <div
           className={cn(
             "relative flex flex-wrap items-end gap-1.5 rounded-2xl border bg-card p-1.5 text-left shadow-lg transition-colors",
@@ -283,7 +292,8 @@ export function Composer({
             </ul>
           )}
         </div>
-        <div id={hintId} role={problem ? "alert" : undefined} className={cn("mt-2 min-h-[18px] text-center text-xs", problem ? "text-destructive" : "text-muted-foreground @max-[520px]:hidden")}>
+        </div>
+        <div id={hintId} role={problem ? "alert" : undefined} className={cn("mt-2 min-h-[18px] text-xs", surface === "home" ? "px-1" : "text-center", problem ? "text-destructive" : "text-muted-foreground @max-[520px]:hidden")}>
           {problem ?? (mapping ? "Opens the repository's map. Nothing is analysed until you ask for it." : "Enter to send, Shift + Enter for a new line")}
         </div>
       </div>

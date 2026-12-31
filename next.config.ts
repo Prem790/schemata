@@ -6,6 +6,8 @@ const nextConfig: NextConfig = {
   distDir: process.env.NODE_ENV === "development" ? ".next-dev" : ".next",
   // Standalone output keeps the Docker image small.
   output: "standalone",
+  // The link-preview images read these fonts from disk while the app runs.
+  outputFileTracingIncludes: { "/**": ["./lib/og/*.ttf"] },
   async redirects() {
     // Preserve old /?c=... conversation links without making the landing page dynamic.
     return [{source:"/",has:[{type:"query",key:"c",value:"(?<conversation>.+)"}],destination:"/chat?c=:conversation",permanent:false}];

@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Analytics } from "@/components/Analytics";
+import { ThemeSync } from "@/components/ThemeSync";
 import { Toaster } from "@/components/ui/sonner";
 import { themeScript } from "@/lib/theme";
 import { fontVariables } from "./fonts";
@@ -34,6 +35,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
       <body suppressHydrationWarning>
+        <ThemeSync />
         {children}
         <Toaster />
         <Analytics />

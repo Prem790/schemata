@@ -1,9 +1,8 @@
 import { MARK } from "@/lib/brand";
+import { cn } from "@/lib/utils";
 
 type LogoProps = {
   size?: number;
-  /** Draw the route on and pop the nodes in (about 1.5 s). Skipped when the visitor prefers reduced motion. */
-  animated?: boolean;
   className?: string;
 };
 
@@ -29,14 +28,10 @@ function Mark({ stroke, hollow }: { stroke: string; hollow: string }) {
   );
 }
 
-function classes(animated: boolean, className?: string) {
-  return ["shrink-0", animated ? "logo-anim" : "", className ?? ""].filter(Boolean).join(" ");
-}
-
 /** The app icon in the theme's main button colours: ink with a yellow mark in light, yellow with an ink mark in dark. */
-export function Logo({ size = 24, animated = false, className }: LogoProps) {
+export function Logo({ size = 24, className }: LogoProps) {
   return (
-    <svg width={size} height={size} viewBox={MARK.viewBox} aria-hidden className={classes(animated, className)}>
+    <svg width={size} height={size} viewBox={MARK.viewBox} aria-hidden className={cn("shrink-0", className)}>
       <rect width="64" height="64" rx={MARK.tileRadius} style={{ fill: "var(--primary)" }} />
       <Mark stroke="var(--primary-foreground)" hollow="var(--primary)" />
     </svg>
@@ -44,9 +39,9 @@ export function Logo({ size = 24, animated = false, className }: LogoProps) {
 }
 
 /** The mark alone, for placing straight on the page background (light or dark). */
-export function LogoMark({ size = 24, animated = false, className }: LogoProps) {
+export function LogoMark({ size = 24, className }: LogoProps) {
   return (
-    <svg width={size} height={size} viewBox={MARK.viewBox} aria-hidden className={classes(animated, className)}>
+    <svg width={size} height={size} viewBox={MARK.viewBox} aria-hidden className={cn("shrink-0", className)}>
       <Mark stroke="var(--foreground)" hollow="var(--background)" />
     </svg>
   );

@@ -5,6 +5,7 @@ import { track } from "@/lib/analytics/client";
 import type { RepoAnalysis } from "@/lib/db/repos";
 import type { Flow } from "@/lib/repo/guide";
 import { cn } from "@/lib/utils";
+import { useBackToClose } from "../useBackToClose";
 
 /**
  * What the map and the panel beside it share on a repository page: the open tab, the open part, the flow being read or
@@ -221,6 +222,7 @@ export function RepoStage({ data, embedded = false, children }: { data: RepoData
 export function StageFrame({ children }: { children: React.ReactNode }) {
   const { full, setFull } = useStage();
   const box = useRef<HTMLDivElement>(null);
+  useBackToClose(full, () => setFull(false));
   useEffect(() => {
     if (!full) return;
     void box.current?.requestFullscreen?.().catch(() => {});

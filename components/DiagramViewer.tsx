@@ -3,6 +3,7 @@
 import { Download, ExternalLink, Maximize, Minus, Plus, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { download } from "./shared";
+import { useBackToClose } from "./useBackToClose";
 
 /**
  * Full-screen viewer: fit, zoom, 100%, drag or scroll to pan. Esc closes; + / - / 0 zoom. On touch screens, pinch to
@@ -18,6 +19,7 @@ export function DiagramViewer({ src, svg, name, title, onClose }: { src: string;
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const pinch = useRef<{ dist: number; zoom: number } | null>(null);
   const lastTap = useRef({ at: 0, touch: false });
+  useBackToClose(true, onClose);
   const toggleFit = () => setZoom((z) => (z === "fit" ? 1 : "fit"));
 
   const fitScale = () => {

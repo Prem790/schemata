@@ -14,10 +14,13 @@ export function splitAnswer(text: string): { kind: "p" | "li"; text: string }[] 
     .map((l) => (/^[-•*]\s+/.test(l) ? { kind: "li" as const, text: l.replace(/^[-•*]\s+/, "") } : { kind: "p" as const, text: l }));
 }
 
+/** The tint is a shadow, not padding: padding would leave a gap that looks like a space before a comma or full stop. */
+export const CODE = "rounded-[2px] bg-muted font-mono text-[0.85em] shadow-[0_0_0_2px_var(--muted)] box-decoration-clone";
+
 function inline(text: string): ReactNode[] {
   return text.split(/(`[^`]+`)/g).map((part, i) =>
     part.startsWith("`") && part.endsWith("`") && part.length > 2 ? (
-      <code key={i} className="rounded bg-muted px-1 py-px font-mono text-[0.85em]">
+      <code key={i} className={CODE}>
         {part.slice(1, -1)}
       </code>
     ) : (

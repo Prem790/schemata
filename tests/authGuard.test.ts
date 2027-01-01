@@ -1,7 +1,8 @@
 // The guard in front of sign-in: what an attacker with many addresses can't get around, and which endpoints are open.
 import { readFileSync, readdirSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { OPEN, createAuthGuard, inbox, network } from "@/lib/auth/guard";
+import { OPEN, createAuthGuard, inbox } from "@/lib/auth/guard";
+import { network } from "@/lib/http/network";
 
 vi.mock("@/lib/auth/server", () => ({ getAuth: async () => null }));
 

@@ -1,10 +1,15 @@
 import { NextResponse } from "next/server";
+import { createAuthGuard } from "@/lib/auth/guard";
 import { getAuth } from "@/lib/auth/server";
 import { dbEnabled } from "@/lib/db/pool";
 import { trackEmailFailures } from "@/lib/email/failures";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+// Like Better Auth's own limits, off in development.
+const g = globalThis as unknown as { __authGuard?: ReturnType<typeof createAuthGuard> };
+const guard = (g.__authGuard ??= createAuthGuard({ limits: process.env.NODE_ENV === "production" }));
 
 /** Every sign-in endpoint (Better Auth, under /api/auth): email and password, codes, Google, GitHub, sign-out. */
 async function handler(req: Request): Promise<Response> {
@@ -13,7 +18,7 @@ async function handler(req: Request): Promise<Response> {
   }
   try {
     const auth = await getAuth();
-    const { result, emailFailed } = await trackEmailFailures(() => auth.handler(req));
+    const { result, emailFailed } = await trackEmailFailures(() => guard(req, (r) => auth.handler(r)));
     // A code email that didn't go out: say so, instead of letting the page claim it was sent.
     if (emailFailed) {
       return NextResponse.json(

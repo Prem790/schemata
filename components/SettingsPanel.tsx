@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { authClient, authErrorMessage } from "@/lib/auth/client";
+import { MAX_NAME_LENGTH } from "@/lib/auth/rules";
 import type { SessionUser } from "@/lib/session";
 import { Avatar } from "./Avatar";
 import { GitHubMark, GoogleMark } from "./BrandMarks";
@@ -86,7 +87,7 @@ function ProfileSection({ user }: { user: SessionUser }) {
           Name
         </label>
         <div className="mt-1.5 flex gap-2">
-          <Input id="name" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} autoComplete="name" className="max-w-sm" />
+          <Input id="name" value={name} onChange={(e) => setName(e.target.value)} maxLength={MAX_NAME_LENGTH} autoComplete="name" className="max-w-sm" />
           <Button type="submit" size="lg" className="min-w-24 max-md:h-11" disabled={!changed || !trimmed || busy}>
             {busy ? "Saving" : "Save"}
           </Button>

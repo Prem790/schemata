@@ -10,6 +10,8 @@ export const authClient = createAuthClient({ basePath: "/api/auth", plugins: [em
  * email has an account.
  */
 export function authErrorMessage(code: string | undefined, status?: number): string {
+  if (code === "ACCOUNT_LIMIT") return "Too many tries for this account. Wait 15 minutes, use “Forgot password?”, or continue with Google or GitHub.";
+  if (code === "EMAIL_LIMIT") return "We've sent several emails already. Use the latest code, or try again in an hour.";
   if (status === 429) return "Too many attempts. Wait a minute and try again.";
   switch ((code ?? "").toLowerCase()) {
     case "invalid_email_or_password":

@@ -72,7 +72,7 @@ export async function ownsConversation(userId: string, conversationId: string): 
  * that text (case-insensitive).
  */
 export async function listConversations(userId: string, limit = 50, query?: string): Promise<ConversationSummary[]> {
-  const q = query?.trim();
+  const q = query?.replaceAll("\0", "").trim();
   const params: unknown[] = [userId, limit];
   let match = "";
   if (q) {

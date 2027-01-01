@@ -165,7 +165,7 @@ export async function listGallery(limit: number, offset = 0, minStars = 10, lang
        ${galleryRows} AND ($3::text IS NULL OR a.language = $3)
       ORDER BY r.stars DESC, a.created_at DESC, r.owner, r.name
       LIMIT $4 OFFSET $5`,
-    [showMock(), minStars, language || null, limit, offset],
+    [showMock(), minStars, language?.replaceAll("\0", "") || null, limit, offset],
   );
   return rows;
 }

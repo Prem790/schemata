@@ -6,6 +6,7 @@ import { RepoScreen } from "@/components/repo/RepoScreen";
 import { pageAnalysis } from "./state";
 import { dbEnabled } from "@/lib/db/pool";
 import { currentUser } from "@/lib/session";
+import { lookupAllowance } from "./allowance";
 import { checkRepo } from "./check";
 import { isReservedOwner, parseRepoName, repoPagePath } from "./names";
 import { isIndexable } from "./state";
@@ -13,7 +14,7 @@ import { isIndexable } from "./state";
 type Params = Promise<{ owner: string; repo: string }>;
 
 /** One GitHub check per request, shared by the page and its metadata (and throttled to once in 10 minutes). */
-const load = cache(async (owner: string, name: string) => checkRepo(owner, name));
+const load = cache(async (owner: string, name: string) => checkRepo(owner, name, { mayAsk: lookupAllowance(new Request("http://localhost/", { headers: await headers() })) }));
 
 function names(owner: string, repo: string, via: "root" | "r") {
   // Our own first segments (chat, login, admin...) are never an owner at /<owner>/<repo>.

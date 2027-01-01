@@ -333,6 +333,20 @@ describe.skipIf(!url)("repository analysis (integration)", () => {
     expect(await shown()).toEqual([true, true, true]);
   });
 
+  it("asks GitHub about an unknown name once, and never more than the visitor may", async () => {
+    let before = apiCalls.length;
+    expect((await check.checkRepo("acme", "secret-two")).ok).toBe(false);
+    expect((await check.checkRepo("Acme", "Secret-Two")).ok).toBe(false);
+    expect(apiCalls.length).toBe(before + 1);
+    before = apiCalls.length;
+    const refused = await check.checkRepo("acme", "secret-three", { mayAsk: () => false });
+    expect(refused.ok ? "" : refused.reason).toBe("github_busy");
+    await q("UPDATE repos SET last_checked_at = now() - interval '11 minutes' WHERE name = 'shop'");
+    const known = await check.checkRepo("acme", "shop", { mayAsk: () => false });
+    expect(known.ok && known.stale).toBe(true); // a mapped one still opens
+    expect(apiCalls.length).toBe(before);
+  });
+
   it("lays stored analyses out again without calling the model (repo:relayout)", async () => {
     const rows = await repos.analysesForRelayout({ owner: "ACME", name: "shop" });
     expect(rows.length).toBeGreaterThan(0);

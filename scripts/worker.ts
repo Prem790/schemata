@@ -56,10 +56,12 @@ async function main() {
     rechecking = false;
   }, 60_000);
 
+  if (config.aiOff) log("AI is off (AI_OFF): jobs wait in the queue");
   log(`started (${config.workerConcurrency} at a time; kinds: ${Object.keys(HANDLERS).join(", ") || "none yet"})`);
   await runWorker({
     id,
-    handlers: HANDLERS,
+    // Switched off: jobs wait in the queue, and run when AI is on again.
+    handlers: config.aiOff ? {} : HANDLERS,
     concurrency: config.workerConcurrency,
     signal: stop.signal,
     log,

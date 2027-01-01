@@ -93,7 +93,7 @@ export async function POST(req: Request) {
   if (!limit.ok) {
     captureServer("limit_hit", distinctId, { kind: "repo", limit: limit.code });
     return withCookie(
-      fail(429, limit.code, limit.message, { retryAfterSec: limit.retryAfterSec, signInHelps: !userId && limit.code !== "repo_global_daily" && limit.code !== "spend_daily" }, { "Retry-After": String(limit.retryAfterSec) }),
+      fail(429, limit.code, limit.message, { retryAfterSec: limit.retryAfterSec, signInHelps: !userId && limit.code !== "repo_global_daily" && limit.code !== "spend_daily" && limit.code !== "ai_off" }, { "Retry-After": String(limit.retryAfterSec) }),
     );
   }
   const payload: RepoJobPayload = { repoId: repo.id, sha: repo.latestSha, distinctId, engineVersion: ENGINE_VERSION };

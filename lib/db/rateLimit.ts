@@ -1,4 +1,4 @@
-import { checkBudget, warnOnSpend } from "@/lib/db/usageLog";
+import { aiPaused, checkBudget, lockReservations, warnOnSpend } from "@/lib/db/usageLog";
 import type { PoolClient } from "pg";
 import { config } from "@/lib/config";
 import { db } from "./pool";
@@ -10,6 +10,7 @@ import { db } from "./pool";
 
 export type LimitCode =
   | "spend_daily"
+  | "ai_off"
   | "busy"
   | "user_burst"
   | "user_daily"
@@ -68,7 +69,9 @@ async function withEvent(
   try {
     await client.query("BEGIN");
     await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [lockKey]);
-    const denied = (await check(client)) ?? (await checkBudget(client, row.kind ?? "design"));
+    // The limits for a network and for everyone are shared by many people, so their own lock isn't enough.
+    await lockReservations(client);
+    const denied = config.aiOff ? aiPaused : ((await check(client)) ?? (await checkBudget(client, row.kind ?? "design")));
     if (denied) {
       await client.query("ROLLBACK");
       return denied;

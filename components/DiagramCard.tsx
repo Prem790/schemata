@@ -4,6 +4,7 @@ import { AlertTriangle, Code2, Image as ImageIcon, Minus, MoreHorizontal, Plus, 
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { svgSize } from "@/lib/diagramSheet";
+import { pictureOnly } from "@/lib/pictureOnly";
 import { openIssues } from "@/lib/replyText";
 import { diagramName } from "@/lib/progress";
 import { HOW_TO_READ } from "@/lib/uml/types";
@@ -56,7 +57,7 @@ export function DiagramCard({
       setSvgUrl(null);
       return;
     }
-    const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
+    const url = URL.createObjectURL(new Blob([pictureOnly(svg)], { type: "image/svg+xml" }));
     setSvgUrl(url);
     return () => URL.revokeObjectURL(url);
   }, [svg]);

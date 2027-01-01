@@ -1,7 +1,32 @@
 import { withSentryConfig } from "@sentry/nextjs/config";
 import type { NextConfig } from "next";
 
+/**
+ * Sent with every page. Scripts are not limited here: our pages are built once for everyone, so the small scripts Next
+ * puts in them can't carry a per-visit key. Everything a stranger writes is escaped or shown as a picture instead.
+ */
+const SECURITY_HEADERS = [
+  // The browser remembers to use HTTPS only (ignored on http://localhost).
+  { key: "Strict-Transport-Security", value: "max-age=31536000" },
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  // Other sites see that a visitor came from us, never which page: share links hold their key in the address.
+  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+  { key: "Permissions-Policy", value: "camera=(), geolocation=(), payment=(), usb=()" },
+];
+const NO_FRAMES = [
+  { key: "Content-Security-Policy", value: "frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'" },
+  { key: "X-Frame-Options", value: "DENY" },
+];
+
 const nextConfig: NextConfig = {
+  poweredByHeader: false,
+  async headers() {
+    return [
+      { source: "/:path*", headers: SECURITY_HEADERS },
+      // Only the map embed is made to be shown inside other sites. API answers set their own, stricter policy.
+      { source: "/((?!repos/embed/|api/).*)", headers: NO_FRAMES },
+    ];
+  },
   // Keep hot reload manifests separate from concurrent release builds.
   distDir: process.env.NODE_ENV === "development" ? ".next-dev" : ".next",
   // Standalone output keeps the Docker image small.

@@ -59,7 +59,8 @@ export async function linkCard({ title, titleSize, line, foot, map, theme = "dar
 
   return new ImageResponse(
     (
-      <div style={{ width: "100%", height: "100%", display: "flex", position: "relative", overflow: "hidden", background: page.bg, color: page.text, fontFamily: "Sans" }}>
+      // No "overflow: hidden": the picture ends at its edge anyway, and clipping every label took over a second.
+      <div style={{ width: "100%", height: "100%", display: "flex", position: "relative", background: page.bg, color: page.text, fontFamily: "Sans" }}>
         {s && picture && (
           <div style={{ position: "absolute", left: MAP_LEFT, top: 0, width: OG_SIZE.width - MAP_LEFT, height: OG_SIZE.height, display: "flex", background: sheet.bg, borderLeft: `1px solid ${page.line}` }} />
         )}

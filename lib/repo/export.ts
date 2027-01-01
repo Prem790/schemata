@@ -15,6 +15,23 @@ export const cssColours: PaperColours = { sheet: (k) => paperVar(k), tone: (l, k
 export const hexColours = (theme: Theme = "light"): PaperColours => ({ sheet: (k) => SHEET[theme][k], tone: (l, k) => TONES[theme][l][k] });
 
 /**
+ * An arrow's head as its own shape. In the link-preview image an SVG marker costs the web server about 50 ms per arrow;
+ * this looks the same and costs nothing.
+ */
+function arrowHead(d: string, width: number, colour: string): string {
+  const n = (d.match(/-?\d+(?:\.\d+)?/g) ?? []).map(Number);
+  const [x, y] = n.slice(-2);
+  let i = n.length - 4;
+  while (i > 0 && n[i] === x && n[i + 1] === y) i -= 2;
+  if (i < 0) return "";
+  const length = Math.hypot(x - n[i], y - n[i + 1]) || 1;
+  const [ux, uy] = [(x - n[i]) / length, (y - n[i + 1]) / length];
+  const [long, half] = [5.85 * width, 2.9 * width];
+  const at = (back: number, side: number) => `${round(x - ux * back - uy * side)},${round(y - uy * back + ux * side)}`;
+  return `<path d="M${at(0, 0)} L${at(long, half)} L${at(long, -half)} z" fill="${colour}"/>`;
+}
+
+/**
  * The diagram as SVG markup (no outer <svg>), in the paper look: pastel group areas with their titles, quiet
  * arrows (dashed when inferred, left out when secondary unless `allArrows`), small labels on the arrows, then the
  * boxes with their main file. All text is escaped; ids are prefixed so two diagrams on a page don't clash.
@@ -29,10 +46,12 @@ export function diagramSvgBody(
   opts: { interactive?: boolean; idPrefix?: string; allArrows?: boolean; schematic?: boolean; only?: "areas" | "lines" | "boxes" } = {},
 ): string {
   const id = opts.idPrefix ?? "rp";
+  // A blurred shadow costs the link-preview renderer about 0.2 s per box, all of it on the web server's only thread.
+  const flat = !!opts.only || !!opts.schematic;
   const areas: string[] = [];
   const lines: string[] = [];
   const boxes: string[] = [];
-  const out: string[] = [
+  const out: string[] = opts.schematic ? [] : [
     `<defs><marker id="${id}-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M0,0.5 L10,5 L0,9.5 z" fill="${c.sheet("line")}"/></marker>` +
       `<filter id="${id}-s" x="-10%" y="-20%" width="120%" height="150%"><feDropShadow dx="0" dy="1" stdDeviation="1.2" flood-color="#0f172a" flood-opacity="0.08"/></filter></defs>`,
   ];
@@ -41,7 +60,7 @@ export function diagramSvgBody(
   }
   const edges = s.edges.filter((e) => opts.allArrows || !e.secondary);
   for (const e of edges) {
-    lines.push(`<path d="${e.d}" fill="none" stroke="${c.sheet("line")}" stroke-width="${e.primary ? 1.85 : 1.3}"${e.dashed ? ` stroke-dasharray="4 4"` : ""} marker-end="url(#${id}-a)"/>`);
+    lines.push(`<path d="${e.d}" fill="none" stroke="${c.sheet("line")}" stroke-width="${e.primary ? 1.85 : 1.3}"${e.dashed ? ` stroke-dasharray="4 4"` : ""} ${opts.schematic ? "/>" + arrowHead(e.d, e.primary ? 1.85 : 1.3, c.sheet("line")) : `marker-end="url(#${id}-a)"/>`}`);
   }
   for (const e of edges) {
     if (!e.label || opts.schematic) continue;
@@ -59,9 +78,9 @@ export function diagramSvgBody(
   for (const n of s.nodes) {
     const actor = n.shape === "actor";
     const icon = c.tone(n.layer, "title");
-    if (opts.only) boxes.push(`<rect x="${n.x}" y="${n.y + 3}" width="${n.width}" height="${n.height}" rx="${actor ? n.height / 2 : 9}" fill="#0f172a" fill-opacity="0.14"/>`);
+    if (flat) boxes.push(`<rect x="${n.x}" y="${n.y + 3}" width="${n.width}" height="${n.height}" rx="${actor ? n.height / 2 : 9}" fill="#0f172a" fill-opacity="0.14"/>`);
     boxes.push(
-      `<rect x="${n.x}" y="${n.y}" width="${n.width}" height="${n.height}" rx="${actor ? n.height / 2 : 9}" fill="${c.tone(n.layer, "box")}" stroke="${c.tone(n.layer, "boxBorder")}" stroke-width="1"${opts.only ? "" : ` filter="url(#${id}-s)"`}/>`,
+      `<rect x="${n.x}" y="${n.y}" width="${n.width}" height="${n.height}" rx="${actor ? n.height / 2 : 9}" fill="${c.tone(n.layer, "box")}" stroke="${c.tone(n.layer, "boxBorder")}" stroke-width="1"${flat ? "" : ` filter="url(#${id}-s)"`}/>`,
     );
     if (opts.schematic) continue;
     const two = n.lines.length > 1;

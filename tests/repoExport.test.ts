@@ -80,9 +80,11 @@ describe("repository diagram exports", () => {
   it("draws the link-preview schematic without any text", () => {
     const body = diagramSvgBody(diagramShapes(graph, layout), hexColours("dark"), { idPrefix: "p", schematic: true });
     expect(body).not.toContain("<text");
-    expect(body.match(/<path [^>]*marker-end/g)).toHaveLength(1);
-    // Two areas and two boxes; no label or title plates.
-    expect(body.match(/<rect /g)).toHaveLength(4);
+    // One arrow with its head as a plain shape: markers, like blurred shadows, are very slow in that renderer.
+    expect(body).not.toMatch(/marker-end|filter=/);
+    expect(body.match(/<path d="M[^"]* L[^"]* L[^"]* z"/g)).toHaveLength(1);
+    // Two areas, and two boxes with their shadows; no label or title plates.
+    expect(body.match(/<rect /g)).toHaveLength(6);
   });
 });
 

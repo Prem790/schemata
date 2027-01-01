@@ -15,7 +15,7 @@ import { recordRun } from "@/lib/db/usageLog";
 import { rawFile } from "@/lib/github/repo";
 import { getRepoProvider } from "@/lib/llm/provider";
 import { parseRepoName } from "@/lib/repo/names";
-import { clientIp, currentUser } from "@/lib/session";
+import { clientNetwork, currentUser } from "@/lib/session";
 import { recordCalls } from "@/lib/usage/cost";
 
 const input = z.object({
@@ -52,9 +52,9 @@ async function reserve(
     const {
       rows: [counts],
     } = await client.query(
-      `SELECT count(*) AS total, count(*) FILTER (WHERE mine) AS attempts,
+      `SELECT count(*) AS total, count(*) FILTER (WHERE ip=$2) AS network, count(*) FILTER (WHERE mine) AS attempts,
        count(*) FILTER (WHERE mine AND status IS DISTINCT FROM 'failed') AS personal
-       FROM (SELECT status, CASE WHEN $1::uuid IS NULL THEN user_id IS NULL AND ip=$2 ELSE user_id=$1 END AS mine
+       FROM (SELECT status, ip, CASE WHEN $1::uuid IS NULL THEN user_id IS NULL AND ip=$2 ELSE user_id=$1 END AS mine
          FROM generation_events WHERE kind='repo_chat' AND started_at>now()-interval '24 hours') questions`,
       [user, ip],
     );
@@ -70,6 +70,8 @@ async function reserve(
         : "You've used today's " +
           allowance +
           " free questions. Sign in for more.";
+    else if (limits.network && counts.network >= limits.network)
+      error = "Questions on this network are used up for today.";
     else if (counts.attempts >= attempts)
       error =
         "You've reached today's limit of " +
@@ -82,6 +84,8 @@ async function reserve(
         code:
           counts.total >= limits.global
             ? "ask_global_daily"
+            : limits.network && counts.network >= limits.network && counts.personal < allowance
+              ? "ask_ip_daily"
             : counts.personal >= allowance
               ? user
                 ? "ask_user_daily"
@@ -167,8 +171,8 @@ export async function POST(req: Request) {
             : "241-800",
     });
   }
-  const ip = clientIp(req);
-  if (!user && !(await verifyTurnstile(body.data.turnstile_token, ip)).ok) {
+  const ip = clientNetwork(req);
+  if (!user && !(await verifyTurnstile(body.data.turnstile_token, req)).ok) {
     outcome("failed");
     return fail(403, "Verification failed. Reload and try again.");
   }

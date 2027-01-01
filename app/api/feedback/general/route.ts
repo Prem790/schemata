@@ -6,7 +6,7 @@ import { submitFeedback } from "@/lib/feedback/site";
 import { guestCookieHeader, guestIdentity } from "@/lib/guest/cookie";
 import { verifyTurnstile } from "@/lib/guest/turnstile";
 import { readJson } from "@/lib/http/json";
-import { clientIp, currentUser } from "@/lib/session";
+import { clientNetwork, currentUser } from "@/lib/session";
 
 const input = z.object({
   rating: z.number().int().min(1).max(5).optional(),
@@ -52,8 +52,8 @@ export async function POST(req: Request) {
   if (!parsed.success) return fail(400, "Check the message, rating and email.");
   const { message, path, email, rating, turnstile_token } = parsed.data;
   const user = await currentUser(req);
-  const ip = clientIp(req);
-  if (!user && !(await verifyTurnstile(turnstile_token, ip)).ok)
+  const ip = clientNetwork(req);
+  if (!user && !(await verifyTurnstile(turnstile_token, req)).ok)
     return fail(403, "Verification failed. Reload and try again.");
   const guest = user ? null : guestIdentity(req);
   const ok = await submitFeedback(

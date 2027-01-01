@@ -8,13 +8,14 @@ import { guestCookieHeader, guestIdentity } from "@/lib/guest/cookie";
 import { verifyTurnstile } from "@/lib/guest/turnstile";
 import { activeJob, deleteEvent, enqueue } from "@/lib/jobs/queue";
 import type { RepoJobPayload } from "@/lib/jobs/repoAnalysis";
+import { lookupAllowance } from "@/lib/repo/allowance";
 import { checkRepo } from "@/lib/repo/check";
 import { parseRepoName } from "@/lib/repo/names";
 import { isAdminEmail } from "@/lib/admin";
 import { analysisFor } from "@/lib/db/repos";
 import { ENGINE_VERSION, REPO_JOB_KIND } from "@/lib/repo/engine";
 import { repoJobKey } from "@/lib/repo/state";
-import { clientIp, currentUser } from "@/lib/session";
+import { clientNetwork, currentUser } from "@/lib/session";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -55,7 +56,7 @@ export async function POST(req: Request) {
     return res;
   };
 
-  const check = await checkRepo(names.owner, names.name);
+  const check = await checkRepo(names.owner, names.name, { mayAsk: lookupAllowance(req) });
   if (!check.ok) return fail(check.reason === "unavailable" ? 404 : 503, check.reason, check.message);
   const repo = check.repo;
   if (!repo.latestSha) return fail(503, "github_busy", "Couldn't read this repository's latest commit. Try again in a minute.");
@@ -68,7 +69,7 @@ export async function POST(req: Request) {
   if (running) return NextResponse.json({ status: "running", jobId: running.id });
 
   // A fresh analysis costs model time: guests prove they're a person, then everyone's daily allowance is checked.
-  const ip = clientIp(req);
+  const ip = clientNetwork(req);
   const distinctId = userId ?? visitor(req, "guest:" + guest!.id);
   if (admin) {
     const budget = await startUncountedRepoRun(userId, ip);
@@ -86,14 +87,14 @@ export async function POST(req: Request) {
     return NextResponse.json({ status: "queued", jobId: job.id }, { status: 202 });
   }
   if (guest) {
-    const bot = await verifyTurnstile(parsed.data.turnstile_token, ip);
+    const bot = await verifyTurnstile(parsed.data.turnstile_token, req);
     if (!bot.ok) return withCookie(fail(403, bot.code, bot.message));
   }
   const limit = await startRepoAnalysis({ userId, guestId: guest?.id ?? null }, ip);
   if (!limit.ok) {
     captureServer("limit_hit", distinctId, { kind: "repo", limit: limit.code });
     return withCookie(
-      fail(429, limit.code, limit.message, { retryAfterSec: limit.retryAfterSec, signInHelps: !userId && limit.code !== "repo_global_daily" && limit.code !== "spend_daily" && limit.code !== "ai_off" }, { "Retry-After": String(limit.retryAfterSec) }),
+      fail(429, limit.code, limit.message, { retryAfterSec: limit.retryAfterSec, signInHelps: !userId && limit.code !== "repo_global_daily" && limit.code !== "spend_daily" && limit.code !== "ai_off" && limit.code !== "repo_ip_daily" }, { "Retry-After": String(limit.retryAfterSec) }),
     );
   }
   const payload: RepoJobPayload = { repoId: repo.id, sha: repo.latestSha, distinctId, engineVersion: ENGINE_VERSION };

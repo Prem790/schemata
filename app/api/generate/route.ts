@@ -33,7 +33,7 @@ import {
   startGeneration,
   startGuestGeneration,
 } from "@/lib/db/rateLimit";
-import { clientIp, currentUserId, hasApiToken } from "@/lib/session";
+import { clientNetwork, currentUserId, hasApiToken } from "@/lib/session";
 import { renderPlantUml } from "@/lib/uml/render";
 import { type LlmCall, recordCalls, summarize } from "@/lib/usage/cost";
 import {
@@ -159,7 +159,7 @@ async function prepareSave(
     // Usage limits: per user, per network, app-wide, and one generation at a time.
     let limit;
     try {
-      limit = await startGeneration(userId, clientIp(req), viaApiKey);
+      limit = await startGeneration(userId, clientNetwork(req), viaApiKey);
     } catch (err) {
       console.error(
         "[generate] could not check limits:",
@@ -267,8 +267,8 @@ async function prepareGuest(
     state = decoded;
   }
 
-  const ip = clientIp(req);
-  const bot = await verifyTurnstile(body.turnstile_token, ip);
+  const ip = clientNetwork(req);
+  const bot = await verifyTurnstile(body.turnstile_token, req);
   if (!bot.ok) {
     return { response: error(bot.code === "bot_check_failed" ? 403 : 503, bot.code, bot.message) };
   }
@@ -338,7 +338,7 @@ async function guestResult(req: Request, guest: GuestRun) {
     issuedAt: Date.now(),
     versions: [...guest.state.versions, guest.collector.version()],
   };
-  const remaining = await guestUsage(guest.id, clientIp(req))
+  const remaining = await guestUsage(guest.id, clientNetwork(req))
     .then((u) => u.remaining)
     .catch(() => null);
   return { token: encodeGuestState(state), remaining };

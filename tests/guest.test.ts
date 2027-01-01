@@ -9,6 +9,9 @@ import { MOCK_SPEC } from "@/lib/llm/mock";
 const withCookie = (value: string) => new Request("http://localhost/", { headers: { cookie: `other=1; ${value}` } });
 const cookiePart = (header: string) => header.split(";")[0];
 
+/** A request as it arrives from this address. */
+const from = (ip: string) => new Request("http://site.test/", { headers: ip === "unknown" ? {} : { "x-real-ip": ip } });
+
 describe("guest cookie", () => {
   it("issues a signed id and reads it back", () => {
     const fresh = guestIdentity(new Request("http://localhost/"));
@@ -118,13 +121,13 @@ describe("Turnstile check", () => {
   it("asks Cloudflare and passes only on success", async () => {
     vi.stubEnv("TURNSTILE_SECRET_KEY", "1x0000000000000000000000000000000AA");
     const fetch = cloudflare(async () => Response.json({ success: true }));
-    expect(await verifyTurnstile("token", "203.0.113.5")).toEqual({ ok: true });
+    expect(await verifyTurnstile("token", from("203.0.113.5"))).toEqual({ ok: true });
     const body = fetch.mock.calls[0][1]!.body as URLSearchParams;
     expect(body.get("response")).toBe("token");
     expect(body.get("remoteip")).toBe("203.0.113.5");
 
     cloudflare(async () => Response.json({ success: false, "error-codes": ["invalid-input-response"] }));
-    expect(await verifyTurnstile("token", "203.0.113.5")).toMatchObject({ ok: false, code: "bot_check_failed" });
+    expect(await verifyTurnstile("token", from("203.0.113.5"))).toMatchObject({ ok: false, code: "bot_check_failed" });
   });
 
   it("fails without a token, and fails closed when Cloudflare can't be reached", async () => {
@@ -132,15 +135,15 @@ describe("Turnstile check", () => {
     const fetch = cloudflare(async () => {
       throw new Error("network down");
     });
-    expect(await verifyTurnstile(undefined, "203.0.113.5")).toMatchObject({ ok: false, code: "bot_check_failed" });
+    expect(await verifyTurnstile(undefined, from("203.0.113.5"))).toMatchObject({ ok: false, code: "bot_check_failed" });
     expect(fetch).not.toHaveBeenCalled();
-    expect(await verifyTurnstile("token", "203.0.113.5")).toMatchObject({ ok: false, code: "bot_check_unavailable" });
+    expect(await verifyTurnstile("token", from("203.0.113.5"))).toMatchObject({ ok: false, code: "bot_check_unavailable" });
   });
 
   it("is skipped in development without keys, and refuses guests in production without keys", async () => {
     vi.stubEnv("TURNSTILE_SECRET_KEY", "");
-    expect(await verifyTurnstile(undefined, "203.0.113.5")).toEqual({ ok: true });
+    expect(await verifyTurnstile(undefined, from("203.0.113.5"))).toEqual({ ok: true });
     vi.stubEnv("NODE_ENV", "production");
-    expect(await verifyTurnstile("token", "203.0.113.5")).toMatchObject({ ok: false, code: "bot_check_not_configured" });
+    expect(await verifyTurnstile("token", from("203.0.113.5"))).toMatchObject({ ok: false, code: "bot_check_not_configured" });
   });
 });

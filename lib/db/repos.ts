@@ -270,7 +270,7 @@ export async function analysesForRelayout(repo: { owner: string; name: string } 
   return rows;
 }
 
-/** Replaces an analysis's stored layout (the graph, model output and costs are left as they are). */
-export async function saveLayout(analysisId: string, layout: RepoLayout): Promise<void> {
-  await (await db()).query("UPDATE repo_analyses SET layout = $2 WHERE id = $1", [analysisId, JSON.stringify(layout)]);
+/** Replaces an analysis's stored layout, and its graph when given (the model's other output and the costs are left as they are). */
+export async function saveLayout(analysisId: string, layout: RepoLayout, graph?: RepoGraph): Promise<void> {
+  await (await db()).query("UPDATE repo_analyses SET layout = $2, graph = COALESCE($3, graph) WHERE id = $1", [analysisId, JSON.stringify(layout), graph ? JSON.stringify(graph) : null]);
 }

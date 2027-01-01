@@ -1,11 +1,12 @@
 // Recomputes stored diagram layouts from the stored graphs, with no model calls, so layout and drawing improvements
-// (box sizes, spacing...) reach analyses already made. Admin and command line only.
+// (box sizes, spacing...) reach analyses already made. Also puts old descriptions that quote code into plain words. Admin and command line only.
 //   npm run repo:relayout -- owner/repo
 //   npm run repo:relayout -- --all
 import { closeDb } from "@/lib/db/pool";
 import { analysesForRelayout, saveLayout } from "@/lib/db/repos";
 import { layoutGraph, layoutQuality } from "@/lib/repo/layout";
 import { parseRepoName } from "@/lib/repo/names";
+import { plainDescription } from "@/lib/repo/signals";
 
 async function main() {
   const args = process.argv.slice(2);
@@ -20,8 +21,10 @@ async function main() {
   let done = 0;
   for (const r of rows) {
     try {
-      const layout = await layoutGraph(r.graph);
-      await saveLayout(r.id, layout);
+      const graph = { ...r.graph, parts: r.graph.parts.map((p) => ({ ...p, description: plainDescription(p.description) })) };
+      const layout = await layoutGraph(graph);
+      const reworded = graph.parts.some((p, i) => p.description !== r.graph.parts[i].description);
+      await saveLayout(r.id, layout, reworded ? graph : undefined);
       const q = layoutQuality(r.graph, layout);
       done++;
       console.log(`${r.owner}/${r.name} @ ${r.sha.slice(0, 7)} (engine v${r.engineVersion}): ${layout.width}×${layout.height}, ${q.throughBoxes} arrows through boxes, ${q.crossings} crossings`);

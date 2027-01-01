@@ -2,7 +2,7 @@ import type { Profile } from "./candidates";
 import type { RepoGraph } from "./graph";
 import { type ImportGraph, prefixAssigner } from "./imports";
 import { type Channel, RULES, isUtilityModule } from "./rules";
-import { type Signal, anchors, isDocumentationSource } from "./signals";
+import { type Signal, anchors, describeRoles, isDocumentationSource } from "./signals";
 import type { Understanding } from "./understand";
 
 /**
@@ -62,8 +62,7 @@ export function refineModules(u: Understanding, signals: Signal[], limit: number
     let id = `role-${modules.length + 1}`;
     while (taken.has(id)) id += "-x";
     taken.add(id);
-    const first = signals.find((s) => s.file === file && (preserve || !s.remote))!;
-    modules.push({ id, label, layer: entry ? "entry" : "core", main: file, paths: [file], fileCount: 1, description: `${label}: found at ${first.call} in ${file}.` });
+    modules.push({ id, label, layer: entry ? "entry" : "core", main: file, paths: [file], fileCount: 1, description: describeRoles(roles) });
     added.push(label);
   }
   return { modules, added };

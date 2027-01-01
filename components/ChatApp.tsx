@@ -29,16 +29,8 @@ import { UserMessage } from "./UserMessage";
 import { VersionMenu, versionsOf } from "./VersionMenu";
 const ShareButton = dynamic(() => import("./ExportMenus").then((m) => m.ShareButton));
 
-export type Health = {
-  ok: boolean;
-  plantuml: boolean;
-  llmConfigured: boolean;
-  model: string;
-  maxDiagrams: number;
-  historyEnabled: boolean;
-  db: boolean;
-  sessionSecret: boolean;
-};
+/** The part of /api/health this page uses. */
+type Health = { maxDiagrams: number };
 
 const SIDEBAR_KEY = "uml-chat:sidebar";
 

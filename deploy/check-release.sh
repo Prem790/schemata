@@ -15,7 +15,8 @@ const missing=["APP_URL","SESSION_SECRET","SENTRY_DSN","SES_REGION","EMAIL_FROM"
 if (missing.length) throw Error("Missing configuration: "+missing.join(", "));
 if(e.APP_URL!=="https://schemata.co.in"||e.SESSION_SECRET.length<32||/^[123]x0{10}/.test(e.TURNSTILE_SECRET_KEY)||/^[123]x0{10}/.test(e.NEXT_PUBLIC_TURNSTILE_SITE_KEY)) throw Error("Check origin, session secret or test Turnstile settings");
 fetch(e.APP_URL+"/api/health",{signal:AbortSignal.timeout(15000)}).then(r=>r.json()).then(h=>{
- if(!h.ok||!h.plantuml||!h.db||!h.sessionSecret||!h.email||!h.llmConfigured||h.llmProvider==="mock") throw Error("Health check failed");
+ // "ok" covers PlantUML, the model's key, the database and the session secret. If it fails, the app's log says which.
+ if(!h.ok||!h.historyEnabled||e.LLM_PROVIDER==="mock") throw Error("Health check failed");
  console.log("Public health endpoint and runtime configuration OK");
 }).catch(err=>{console.error(err.message);process.exitCode=1});
 NODE

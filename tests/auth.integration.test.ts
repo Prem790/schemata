@@ -17,6 +17,7 @@ vi.mock("@/lib/email/send", () => ({
   sendEmail: async (e: Email) => {
     sent.push(e);
   },
+  sendEmailLater: (e: Email) => void sent.push(e),
 }));
 
 /** The 6-digit code in the latest email to this address. */
@@ -149,8 +150,10 @@ describe.skipIf(!url)("sign-in (integration)", () => {
     const first = lastCode(email);
     expect(emailsTo(email)[0].subject).toMatch(/verify/i);
 
-    // Signing in before verifying is refused and sends a fresh code; the old code stops working.
+    // Signing in before verifying is refused; a fresh code is sent only when the page asks. The old code stops working.
     expect(await errorCode(signIn(email, "correct horse 1"))).toBe("EMAIL_NOT_VERIFIED");
+    expect(emailsTo(email)).toHaveLength(1);
+    await auth.api.sendVerificationOTP({ body: { email, type: "email-verification" } });
     const second = lastCode(email);
     expect(second).not.toBe(first);
     expect(await errorCode(auth.api.verifyEmailOTP({ body: { email, otp: first } }))).toBe("INVALID_OTP");

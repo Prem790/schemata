@@ -4,7 +4,7 @@ import type { Pool } from "pg";
 import { captureServer } from "@/lib/analytics/server";
 import { config } from "@/lib/config";
 import { db, dbEnabled } from "@/lib/db/pool";
-import { sendEmail } from "@/lib/email/send";
+import { sendEmail, sendEmailLater } from "@/lib/email/send";
 import { codeEmail, existingAccountEmail } from "@/lib/email/templates";
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from "./rules";
 
@@ -155,8 +155,8 @@ export function createAuth(pool: Pool, overrides?: { socialProviders?: BetterAut
     },
     emailVerification: {
       sendOnSignUp: true,
-      // Signing in with a password before verifying sends a fresh code.
-      sendOnSignIn: true,
+      // Signing in before verifying doesn't send a code by itself: the page asks for one, which is limited per address.
+      sendOnSignIn: false,
       autoSignInAfterVerification: true,
     },
     socialProviders: overrides?.socialProviders ?? {
@@ -181,8 +181,12 @@ export function createAuth(pool: Pool, overrides?: { socialProviders?: BetterAut
         overrideDefaultEmailVerification: true,
         // Codes never create accounts; sign-up goes through the password form or Google/GitHub.
         disableSignUp: true,
-        sendVerificationOTP: async ({ email, otp, type }) => {
-          await sendEmail(codeEmail(email, otp, type, CODE_MINUTES));
+        // Asking for a code answers before the email goes out: waiting for it (or saying it failed) only when the
+        // account exists would show that it does. Sign-up emails every address, so there the page can wait.
+        sendVerificationOTP: async ({ email, otp, type }, ctx) => {
+          const message = codeEmail(email, otp, type, CODE_MINUTES);
+          if (ctx?.request?.url.endsWith("/sign-up/email")) await sendEmail(message);
+          else sendEmailLater(message);
         },
       }),
     ],

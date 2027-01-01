@@ -4,7 +4,7 @@ import { AlertCircle, ArrowLeft, Eye, EyeOff, Info } from "lucide-react";
 import { identify } from "@/lib/analytics/client";
 import { useEffect, useState } from "react";
 import { authClient, authErrorMessage } from "@/lib/auth/client";
-import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from "@/lib/auth/rules";
+import { MAX_NAME_LENGTH, MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from "@/lib/auth/rules";
 import { safeNext } from "@/lib/nextPath";
 import { cn } from "@/lib/utils";
 import { BrandLoader } from "./BrandLoader";
@@ -121,18 +121,24 @@ export function AuthCard({ initial, embedded = false, onContinue, aside }: { ini
   };
 
   const logIn = async () => {
+    let unverified = false;
     const ok = await run(
       "login",
       () => authClient.signIn.email({ email, password }),
       (c) => {
         if (c !== "EMAIL_NOT_VERIFIED") return false;
-        // Not verified yet: a fresh code was just sent, so go straight to entering it.
-        go("verify", `Confirm your email first. ${sentTo(email)}`);
-        setResendIn(RESEND_SECONDS);
+        unverified = true;
         return true;
       },
     );
-    if (ok) enterApp();
+    if (ok) return enterApp();
+    if (!unverified) return;
+    // The password is right but the email isn't confirmed yet: ask for a fresh code, then enter it.
+    go("verify");
+    if (await run("login", () => authClient.emailOtp.sendVerificationOtp({ email, type: "email-verification" }))) {
+      setInfo(`Confirm your email first. ${sentTo(email)}`);
+      setResendIn(RESEND_SECONDS);
+    }
   };
 
   const signUp = async () => {
@@ -337,7 +343,7 @@ export function AuthCard({ initial, embedded = false, onContinue, aside }: { ini
 
         <form onSubmit={submit} className={cn("space-y-4", !(tabs && providers?.length !== 0) && "mt-6")}>
           {step === "signup" &&
-            field("Name", <Input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={80} placeholder="Your name" />)}
+            field("Name", <Input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={MAX_NAME_LENGTH} placeholder="Your name" />)}
           {(step === "login" || step === "signup" || step === "forgot") && emailField}
           {step === "login" &&
             passwordField(

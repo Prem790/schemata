@@ -1,6 +1,8 @@
 import { type Layer, type Point, type RepoGraph, type RepoLayout, partBox } from "./graph";
 import { type IconKind, actorIcon } from "./icons";
-import { cardText, textWidth } from "./layoutText";
+import { TITLE_FONT, placeTitle, titlePlate } from "./layoutGeometry";
+import { cardText } from "./layoutText";
+export { TITLE_FONT };
 import { layerForKind } from "./palette";
 
 /**
@@ -87,8 +89,7 @@ export function diagramShapes(graph: RepoGraph, layout: RepoLayout): DiagramShap
     const b = layout.groups[g.id];
     // Layout v2 never has an area for actors; older layouts drew one, kept for them.
     if (!b || (layout.v === 2 && actorGroup(g.id))) continue;
-    const text = titleText(g.label, b.width - 28);
-    bands.push({ id: g.id, ...b, label: g.label, layer: tones.get(g.id) ?? layerOf(g.id), title: { x: b.x + 8, y: b.y + 6, width: Math.ceil(textWidth(text, TITLE_FONT) + 14), height: 19, text } });
+    bands.push({ id: g.id, ...b, label: g.label, layer: tones.get(g.id) ?? layerOf(g.id), title: titlePlate(g.label, b) });
   }
 
   const nodes: DiagramNode[] = [];
@@ -115,11 +116,13 @@ export function diagramShapes(graph: RepoGraph, layout: RepoLayout): DiagramShap
     const text = g?.label ?? "";
     let box: { x: number; y: number; width: number; height: number } | null = null;
     if (text && e.label) box = e.label;
-    else if (text) {
-      // Older layouts have no label boxes: put it on the middle of the longest straight piece.
+    else if (text && e.label === undefined) {
+      // The oldest layouts have no label boxes (null means there was no clear spot, so nothing is drawn): put it on the
+      // middle of the longest straight piece, inside the map.
       const m = longestMid(e.points);
       const width = text.length * 6.2 + 12;
-      box = { x: m.x - width / 2, y: m.y - 9, width, height: 18 };
+      const keep = (at: number, size: number, room: number) => Math.max(0, Math.min(at - size / 2, room - size));
+      box = { x: keep(m.x, width, layout.width), y: keep(m.y, 18, layout.height), width, height: 18 };
     }
     const cx = box ? box.x + box.width / 2 : 0;
     const cy = box ? box.y + box.height / 2 : 0;
@@ -128,55 +131,12 @@ export function diagramShapes(graph: RepoGraph, layout: RepoLayout): DiagramShap
     edges.push({ primary: !!g?.primary, index, from: e.from, to: e.to, d: roundedPath(e.points), dashed: g?.source === "inferred", secondary: !!g?.secondary, label });
   });
 
-  // Titles: the top-left corner, unless an arrow crosses it; then the first free gap along the top edge.
-  for (const band of bands) {
-    const t = band.title;
-    const spots: number[] = [];
-    for (let x = band.x + 8; x + t.width <= band.x + band.width - 8; x += 6) spots.push(x);
-    // The first spot no arrow or arrow label crosses; with none free, the one crossed by the fewest (its plate covers
-    // them).
-    const labels = edges.flatMap((e) => (e.label ? [e.label] : []));
-    let best = { x: t.x, hits: Number.POSITIVE_INFINITY };
-    for (const x of spots) {
-      const spot = { ...t, x };
-      const hits = layout.edges.filter((e) => crosses(e.points, spot)).length + labels.filter((l) => boxesTouch(l, spot)).length;
-      if (hits < best.hits) best = { x, hits };
-      if (!hits) break;
-    }
-    t.x = Math.round(best.x);
-  }
+  // Titles: the top-left corner, or the nearest spot along the top that no arrow or label crosses.
+  const lines = edges.map((e) => ({ points: layout.edges[e.index].points, secondary: e.secondary }));
+  const labels = edges.flatMap((e) => (e.label && !e.secondary ? [e.label] : []));
+  for (const band of bands) band.title.x = placeTitle(band.label, band, lines, labels).x;
 
   return { width: layout.width, height: layout.height, bands, nodes, edges };
-}
-
-/** Size of a group title, in the map's own units. */
-export const TITLE_FONT = 11.5;
-/** A group's name as the analysis wrote it, cut to fit along the top of its area. */
-function titleText(label: string, room: number): string {
-  const chars = Array.from(label);
-  let text = label;
-  while (chars.length > 1 && textWidth(text, TITLE_FONT) > room) {
-    chars.pop();
-    text = `${chars.join("").trimEnd()}…`;
-  }
-  return text;
-}
-
-const boxesTouch = (a: { x: number; y: number; width: number; height: number }, b: { x: number; y: number; width: number; height: number }) =>
-  a.x < b.x + b.width + 2 && b.x < a.x + a.width + 2 && a.y < b.y + b.height + 2 && b.y < a.y + a.height + 2;
-
-/** Whether an orthogonal route passes through a box. */
-function crosses(points: Point[], b: { x: number; y: number; width: number; height: number }): boolean {
-  for (let i = 0; i + 1 < points.length; i++) {
-    const a = points[i];
-    const c = points[i + 1];
-    const minX = Math.min(a.x, c.x);
-    const maxX = Math.max(a.x, c.x);
-    const minY = Math.min(a.y, c.y);
-    const maxY = Math.max(a.y, c.y);
-    if (maxX >= b.x - 2 && minX <= b.x + b.width + 2 && maxY >= b.y - 2 && minY <= b.y + b.height + 2) return true;
-  }
-  return false;
 }
 
 function longestMid(points: Point[]): Point {

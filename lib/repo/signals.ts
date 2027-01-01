@@ -125,6 +125,7 @@ export function collectSignals(src: Pick<RepoSource, "files">, paths: Iterable<s
     let quote = "";
     const lines = text.split(/\r?\n/);
     for (let i = 0; i < lines.length; i++) {
+      if (lines[i].length > 2000) continue; // packed or generated code
       const s = lines[i].trim();
       if (quote) {
         if (s.includes(quote)) quote = "";

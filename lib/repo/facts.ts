@@ -167,7 +167,7 @@ function readDependencies(byName: (re: RegExp) => SourceFile[]): RepoFacts["depe
     if (m) for (const x of m[1].matchAll(/["']([^"']+)["']/g)) push(pyName(x[1]), "python", false, f.path);
   }
   for (const f of byName(/^go\.mod$/)) {
-    const block = /^require\s*\(([\s\S]*?)\)/m.exec(f.text!)?.[1] ?? "";
+    const block = /^require\s*\(([\s\S]{0,20000}?)\)/m.exec(f.text!)?.[1] ?? "";
     for (const m of [...block.matchAll(/^\s*(\S+)\s+v\S+(.*)$/gm), ...f.text!.matchAll(/^require\s+(\S+)\s+v\S+(.*)$/gm)]) push(m[1], "go", /indirect/.test(m[2]), f.path);
   }
   for (const f of byName(/^pom\.xml$/)) {

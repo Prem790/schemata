@@ -5,7 +5,14 @@
 export const DEFAULT_AFTER_SIGN_IN = "/chat";
 
 export function safeNext(value: string | null | undefined, fallback = DEFAULT_AFTER_SIGN_IN): string {
-  if (!value || !value.startsWith("/") || value.startsWith("//") || value.includes("\\")) return fallback;
+  // Browsers drop tabs and line breaks inside an address ("/<tab>/other.site" opens other.site) and read \ as /.
+  if (!value || !value.startsWith("/") || /[\u0000-\u001f\u007f\\]/.test(value)) return fallback;
+  // The same parser the browser uses has the last word on where it leads.
+  try {
+    if (new URL(value, "https://this.site").origin !== "https://this.site") return fallback;
+  } catch {
+    return fallback;
+  }
   const path = value.split(/[?#]/)[0];
   if (path === "/login" || path === "/signup") return fallback;
   return value;

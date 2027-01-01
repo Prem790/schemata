@@ -6,6 +6,7 @@ import { config } from "@/lib/config";
 import { closeDb, db } from "@/lib/db/pool";
 import { HANDLERS } from "@/lib/jobs/handlers";
 import { runWorker } from "@/lib/jobs/worker";
+import { recheckRepos } from "@/lib/repo/check";
 
 const id = `${os.hostname()}:${process.pid}`;
 const log = (msg: string) => console.log(`[worker] ${msg}`);
@@ -46,6 +47,15 @@ async function main() {
   const stop = new AbortController();
   for (const sig of ["SIGTERM", "SIGINT"] as const) process.once(sig, () => (log(`${sig}: stopping`), stop.abort()));
 
+  // One round at a time; a failed round is only logged, the next minute tries again.
+  let rechecking = false;
+  const recheck = setInterval(async () => {
+    if (rechecking) return;
+    rechecking = true;
+    await recheckRepos().catch((err) => console.error("[worker] repository check failed:", (err as Error)?.message ?? err));
+    rechecking = false;
+  }, 60_000);
+
   log(`started (${config.workerConcurrency} at a time; kinds: ${Object.keys(HANDLERS).join(", ") || "none yet"})`);
   await runWorker({
     id,
@@ -58,6 +68,7 @@ async function main() {
       Sentry.captureException(err, job ? { tags: { job_kind: job.kind }, extra: { job_id: job.id } } : undefined);
     },
   });
+  clearInterval(recheck);
   await Sentry.flush(2000).catch(() => {});
   await closeDb();
   log("stopped");

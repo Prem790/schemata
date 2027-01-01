@@ -19,6 +19,7 @@ vi.mock("@/lib/session", async (actual) => ({
 const SHA1 = "1".repeat(40);
 const SHA2 = "2".repeat(40);
 let head = SHA1;
+let gone = false;
 const apiCalls: string[] = [];
 
 const TREE = [
@@ -60,6 +61,7 @@ function fakeGitHub(input: string | URL | Request, init?: RequestInit): Promise<
   }
   const path = u.replace("https://api.github.com", "");
   apiCalls.push(path);
+  if (gone && path.toLowerCase().startsWith("/repos/acme/shop")) return Promise.resolve(new Response("{}", { status: 404 }));
   const info = /^\/repos\/[Aa]cme\/(shop|huge)$/.exec(path);
   if (info) {
     if (etag === `"r-${info[1]}"`) return Promise.resolve(new Response(null, { status: 304, headers: { etag } }));
@@ -311,6 +313,25 @@ describe.skipIf(!url)("repository analysis (integration)", () => {
     expect(a.graph.parts.filter((p) => p.kind === "code").length).toBeGreaterThanOrEqual(3);
     signedInEmail = "someone@example.com";
   }, 30_000);
+
+  it("hides the map everywhere once GitHub says the repository is private, and shows it again when it is public", async () => {
+    const shown = async () => [
+      !!(await repos.getRepo("acme", "shop")),
+      (await repos.listGallery(50, 0, 0)).some((r) => r.name === "shop"),
+      (await check.checkRepo("acme", "shop")).ok,
+    ];
+    expect(await shown()).toEqual([true, true, true]);
+    gone = true;
+    await q("UPDATE repos SET last_checked_at = now() - interval '2 days' WHERE name = 'shop'");
+    await check.recheckRepos(50); // nobody opened the page: the worker finds out
+    const before = apiCalls.length;
+    expect(await shown()).toEqual([false, false, false]);
+    expect(apiCalls.length).toBe(before); // and GitHub isn't asked again for 10 minutes
+    gone = false;
+    await q("UPDATE repos SET last_checked_at = now() - interval '11 minutes' WHERE name = 'shop'");
+    expect((await check.checkRepo("acme", "shop")).ok).toBe(true);
+    expect(await shown()).toEqual([true, true, true]);
+  });
 
   it("lays stored analyses out again without calling the model (repo:relayout)", async () => {
     const rows = await repos.analysesForRelayout({ owner: "ACME", name: "shop" });

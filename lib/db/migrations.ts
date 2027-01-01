@@ -412,4 +412,11 @@ export const MIGRATIONS: { id: string; sql: string }[] = [
       );
     `,
   },
+  {
+    id: "017_repo_unavailable",
+    sql: `
+      -- Set when GitHub says a repository is private or gone: its saved map is then not shown anywhere.
+      ALTER TABLE repos ADD COLUMN unavailable_at timestamptz;
+    `,
+  },
 ];

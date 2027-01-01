@@ -4,7 +4,7 @@ import { rawFile } from "@/lib/github/repo";
 import { createRateLimit } from "@/lib/mcp/rateLimit";
 import { repoServer } from "@/lib/mcp/repoServer";
 import { parseRepoName } from "@/lib/repo/names";
-import { clientIp } from "@/lib/session";
+import { clientNetwork } from "@/lib/session";
 
 const take = createRateLimit();
 const fail = (status: number, message: string, headers?: HeadersInit) =>
@@ -12,7 +12,7 @@ const fail = (status: number, message: string, headers?: HeadersInit) =>
 
 /** The MCP server of one analysed repository. Stateless: each POST gets its own server and transport. */
 export async function POST(req: Request, { params }: { params: Promise<{ owner: string; repo: string }> }) {
-  const allowed = take(clientIp(req));
+  const allowed = take(clientNetwork(req));
   if (!allowed.ok) return fail(429, "Too many requests, retry later.", { "Retry-After": String(allowed.retryAfter) });
   const { owner, repo: slug } = await params;
   const names = parseRepoName(owner, slug);

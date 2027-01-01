@@ -1,14 +1,27 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { db, dbEnabled } from "@/lib/db/pool";
 import { ENGINE_VERSION } from "@/lib/repo/engine";
+import { clientIp } from "@/lib/http/clientIp";
+import { network } from "@/lib/http/network";
+import { takeVisit } from "@/lib/http/visits";
 import { publicRepoRequest } from "@/lib/repo/publicCache";
 
 export const config = {
   runtime: "nodejs",
-  matcher: ["/:owner/:repo", "/r/:owner/:repo"],
+  // Everything but the built files, which never change and cost nothing.
+  matcher: ["/((?!_next/static/|icons/|favicon.ico).*)"],
 };
 
 export async function middleware(req: NextRequest) {
+  if (process.env.NODE_ENV === "production") {
+    const visit = takeVisit(network(clientIp(req)));
+    if (!visit.ok) {
+      return new NextResponse("Too many requests. Wait a minute and try again.", {
+        status: 429,
+        headers: { "Retry-After": String(visit.retryAfter), "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" },
+      });
+    }
+  }
   const response = NextResponse.next();
   const names = publicRepoRequest(req);
   if (!names || !dbEnabled()) return response;

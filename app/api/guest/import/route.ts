@@ -6,6 +6,7 @@ import { importGuestChat } from "@/lib/db/guestImport";
 import { readGuestId } from "@/lib/guest/cookie";
 import { MAX_STATE_BYTES, MAX_STATE_CHARS, decodeGuestState } from "@/lib/guest/state";
 import { readJson } from "@/lib/http/json";
+import { takeImport } from "@/lib/http/visits";
 import { currentUserId } from "@/lib/session";
 
 export const runtime = "nodejs";
@@ -27,6 +28,7 @@ export async function POST(req: Request) {
   const userId = await currentUserId(req);
   if (!userId) return error(401, "not_signed_in", "Sign in to save this chat.");
 
+  if (!takeImport(userId).ok) return error(429, "too_many_imports", "You've saved a lot of guest chats today. Try again tomorrow.");
   const json = await readJson(req, MAX_STATE_BYTES);
   if (json.tooLarge) return error(413, "body_too_large", "This guest chat is too large to save.");
   const body = ImportRequest.safeParse(json.value);

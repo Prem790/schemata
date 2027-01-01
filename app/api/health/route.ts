@@ -6,12 +6,19 @@ import { plantumlHealthy } from "@/lib/uml/render";
 
 export const dynamic = "force-dynamic";
 
+/** The last look, kept for 10 seconds: each one draws a diagram, and this address is open to everyone. */
+let recent: { at: number; result: Promise<[boolean, boolean]> } | null = null;
+function look() {
+  recent = { at: Date.now(), result: Promise.all([plantumlHealthy(), dbHealthy()]) };
+  return recent.result;
+}
+
 /**
  * GET /api/health: does everything work (PlantUML, the model's key, the database and the session secret)? In production
  * the answer doesn't say how the server is set up; what is wrong is written to the server log.
  */
 export async function GET() {
-  const [plantuml, db] = await Promise.all([plantumlHealthy(), dbHealthy()]);
+  const [plantuml, db] = await (recent && Date.now() - recent.at < 10_000 ? recent.result : look());
   const llmConfigured =
     config.llmProvider === "mock" || Boolean(config.llmProvider === "openai" ? config.openaiApiKey : config.geminiApiKey);
   const historyEnabled = dbEnabled();

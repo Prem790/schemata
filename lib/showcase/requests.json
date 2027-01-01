@@ -455,36 +455,136 @@
  },
  "layout": {
   "v": 2,
+  "parts": {
+   "python-app": {
+    "x": 121.5,
+    "y": 10,
+    "width": 123,
+    "height": 36
+   },
+   "api-facade": {
+    "x": 116,
+    "y": 114,
+    "width": 134,
+    "height": 52
+   },
+   "session-orchestration": {
+    "x": 83,
+    "y": 268,
+    "width": 200,
+    "height": 52
+   },
+   "transport-adapters": {
+    "x": 91.5,
+    "y": 730,
+    "width": 183,
+    "height": 52
+   },
+   "request-response-models": {
+    "x": 410,
+    "y": 422,
+    "width": 246,
+    "height": 52
+   },
+   "authentication-handlers": {
+    "x": 77,
+    "y": 576,
+    "width": 212,
+    "height": 52
+   },
+   "cookie-jar-bridge": {
+    "x": 449.5,
+    "y": 576,
+    "width": 167,
+    "height": 52
+   },
+   "hook-dispatch": {
+    "x": 461.5,
+    "y": 268,
+    "width": 143,
+    "height": 52
+   },
+   "request-utilities": {
+    "x": 101.5,
+    "y": 422,
+    "width": 163,
+    "height": 52
+   },
+   "http-data-types": {
+    "x": 101.5,
+    "y": 884,
+    "width": 163,
+    "height": 52
+   },
+   "http-server": {
+    "x": 465,
+    "y": 734,
+    "width": 136,
+    "height": 44
+   }
+  },
+  "groups": {
+   "g1": {
+    "x": 34,
+    "y": 82,
+    "width": 298,
+    "height": 98
+   },
+   "g2": {
+    "x": 67,
+    "y": 236,
+    "width": 553.5,
+    "height": 98
+   },
+   "g3": {
+    "x": 85.5,
+    "y": 390,
+    "width": 586.5,
+    "height": 98
+   },
+   "g4": {
+    "x": 61,
+    "y": 544,
+    "width": 571.5,
+    "height": 98
+   },
+   "g5": {
+    "x": 75.5,
+    "y": 698,
+    "width": 541.5,
+    "height": 98
+   },
+   "g6": {
+    "x": 55.5,
+    "y": 852,
+    "width": 255,
+    "height": 98
+   }
+  },
   "edges": [
    {
-    "to": "http-server",
     "from": "transport-adapters",
-    "label": {
-     "x": 355.54,
-     "y": 635,
-     "width": 97,
-     "height": 18
-    },
+    "to": "http-server",
     "points": [
      {
       "x": 274.5,
-      "y": 644
+      "y": 756
      },
      {
       "x": 465,
-      "y": 644
+      "y": 756
      }
-    ]
+    ],
+    "label": {
+     "x": 338.395,
+     "y": 747,
+     "width": 97,
+     "height": 18
+    }
    },
    {
-    "to": "api-facade",
     "from": "python-app",
-    "label": {
-     "x": 128,
-     "y": 58.760000000000005,
-     "width": 110,
-     "height": 18
-    },
+    "to": "api-facade",
     "points": [
      {
       "x": 183,
@@ -494,17 +594,17 @@
       "x": 183,
       "y": 114
      }
-    ]
+    ],
+    "label": {
+     "x": 128,
+     "y": 64.88,
+     "width": 110,
+     "height": 18
+    }
    },
    {
-    "to": "session-orchestration",
     "from": "api-facade",
-    "label": {
-     "x": 125,
-     "y": 180.68,
-     "width": 116,
-     "height": 18
-    },
+    "to": "session-orchestration",
     "points": [
      {
       "x": 183,
@@ -512,242 +612,247 @@
      },
      {
       "x": 183,
-      "y": 240
+      "y": 268
      }
-    ]
+    ],
+    "label": {
+     "x": 125,
+     "y": 208,
+     "width": 116,
+     "height": 18
+    }
    },
    {
-    "to": "authentication-handlers",
     "from": "session-orchestration",
-    "label": {
-     "x": 12,
-     "y": 297.88,
-     "width": 90,
-     "height": 18
-    },
+    "to": "authentication-handlers",
     "points": [
      {
       "x": 83,
-      "y": 280
+      "y": 308
      },
      {
       "x": 57,
-      "y": 280
+      "y": 308
      },
      {
       "x": 57,
-      "y": 504
+      "y": 588
      },
      {
       "x": 77,
-      "y": 504
+      "y": 588
      }
-    ]
+    ],
+    "label": {
+     "x": 12,
+     "y": 355,
+     "width": 90,
+     "height": 18
+    }
    },
    {
-    "to": "cookie-jar-bridge",
     "from": "authentication-handlers",
-    "label": {
-     "x": 317.75,
-     "y": 509,
-     "width": 103,
-     "height": 18
-    },
+    "to": "cookie-jar-bridge",
     "points": [
      {
       "x": 289,
-      "y": 518
+      "y": 602
      },
      {
       "x": 449.5,
-      "y": 518
+      "y": 602
      }
-    ]
+    ],
+    "label": {
+     "x": 332.195,
+     "y": 593,
+     "width": 103,
+     "height": 18
+    }
    },
    {
-    "to": "transport-adapters",
     "from": "cookie-jar-bridge",
-    "label": {
-     "x": 251,
-     "y": 554.36,
-     "width": 116,
-     "height": 18
-    },
+    "to": "transport-adapters",
     "points": [
      {
       "x": 449.5,
-      "y": 532
+      "y": 616
      },
      {
       "x": 309,
-      "y": 532
+      "y": 616
      },
      {
       "x": 309,
-      "y": 630
+      "y": 742
      },
      {
       "x": 274.5,
-      "y": 630
+      "y": 742
      }
-    ]
+    ],
+    "label": {
+     "x": 201.7,
+     "y": 670,
+     "width": 116,
+     "height": 18
+    }
    },
    {
-    "to": "transport-adapters",
     "from": "session-orchestration",
-    "label": null,
+    "to": "transport-adapters",
     "points": [
      {
       "x": 283,
-      "y": 252
+      "y": 308
      },
      {
-      "x": 337,
-      "y": 252
+      "x": 323,
+      "y": 308
      },
      {
-      "x": 337,
-      "y": 658
+      "x": 323,
+      "y": 770
      },
      {
       "x": 274.5,
-      "y": 658
+      "y": 770
      }
-    ]
+    ],
+    "label": {
+     "x": 268,
+     "y": 488.41999999999996,
+     "width": 110,
+     "height": 18
+    }
    },
    {
-    "to": "request-response-models",
     "from": "transport-adapters",
+    "to": "request-response-models",
+    "points": [
+     {
+      "x": 253,
+      "y": 782
+     },
+     {
+      "x": 253,
+      "y": 798
+     },
+     {
+      "x": 645,
+      "y": 798
+     },
+     {
+      "x": 645,
+      "y": 490
+     },
+     {
+      "x": 631,
+      "y": 490
+     },
+     {
+      "x": 631,
+      "y": 474
+     }
+    ],
     "label": {
      "x": 397.5,
-     "y": 677,
+     "y": 789,
      "width": 103,
      "height": 18
-    },
-    "points": [
-     {
-      "x": 253,
-      "y": 670
-     },
-     {
-      "x": 253,
-      "y": 686
-     },
-     {
-      "x": 645,
-      "y": 686
-     },
-     {
-      "x": 645,
-      "y": 434
-     },
-     {
-      "x": 631,
-      "y": 434
-     },
-     {
-      "x": 631,
-      "y": 418
-     }
-    ]
+    }
    },
    {
-    "to": "hook-dispatch",
     "from": "request-response-models",
+    "to": "hook-dispatch",
+    "points": [
+     {
+      "x": 533,
+      "y": 422
+     },
+     {
+      "x": 533,
+      "y": 320
+     }
+    ],
     "label": {
      "x": 494.5,
-     "y": 320,
+     "y": 362,
      "width": 77,
      "height": 18
-    },
+    }
+   },
+   {
+    "from": "request-response-models",
+    "to": "cookie-jar-bridge",
     "points": [
      {
       "x": 533,
-      "y": 366
+      "y": 474
      },
      {
       "x": 533,
-      "y": 292
+      "y": 576
      }
-    ]
-   },
-   {
-    "to": "cookie-jar-bridge",
-    "from": "request-response-models",
+    ],
     "label": {
      "x": 481.5,
-     "y": 446,
+     "y": 516,
      "width": 103,
      "height": 18
-    },
-    "points": [
-     {
-      "x": 533,
-      "y": 418
-     },
-     {
-      "x": 533,
-      "y": 492
-     }
-    ]
+    }
    },
    {
-    "to": "authentication-handlers",
     "from": "request-response-models",
+    "to": "authentication-handlers",
+    "points": [
+     {
+      "x": 435,
+      "y": 474
+     },
+     {
+      "x": 435,
+      "y": 560
+     },
+     {
+      "x": 267,
+      "y": 560
+     },
+     {
+      "x": 267,
+      "y": 576
+     }
+    ],
     "label": {
-     "x": 332.74,
-     "y": 467,
+     "x": 408.325,
+     "y": 492.52,
      "width": 97,
      "height": 18
-    },
-    "points": [
-     {
-      "x": 435,
-      "y": 418
-     },
-     {
-      "x": 435,
-      "y": 476
-     },
-     {
-      "x": 267,
-      "y": 476
-     },
-     {
-      "x": 267,
-      "y": 492
-     }
-    ]
+    }
    },
    {
-    "to": "hook-dispatch",
     "from": "session-orchestration",
-    "label": {
-     "x": 314.25,
-     "y": 257,
-     "width": 116,
-     "height": 18
-    },
+    "to": "hook-dispatch",
     "points": [
      {
       "x": 283,
-      "y": 266
+      "y": 294
      },
      {
       "x": 461.5,
-      "y": 266
+      "y": 294
      }
-    ]
+    ],
+    "label": {
+     "x": 314.25,
+     "y": 285,
+     "width": 116,
+     "height": 18
+    }
    },
    {
-    "to": "request-response-models",
     "from": "api-facade",
-    "label": {
-     "x": 389,
-     "y": 145,
-     "width": 103,
-     "height": 18
-    },
+    "to": "request-response-models",
     "points": [
      {
       "x": 250,
@@ -759,343 +864,243 @@
      },
      {
       "x": 631,
-      "y": 366
+      "y": 422
      }
-    ]
+    ],
+    "label": {
+     "x": 389,
+     "y": 145,
+     "width": 103,
+     "height": 18
+    }
    },
    {
-    "to": "http-data-types",
     "from": "request-utilities",
-    "label": {
-     "x": 10,
-     "y": 674.2,
-     "width": 38,
-     "height": 18
-    },
+    "to": "http-data-types",
     "points": [
      {
       "x": 101.5,
-      "y": 392
+      "y": 448
      },
      {
       "x": 29,
-      "y": 392
+      "y": 448
      },
      {
       "x": 29,
-      "y": 756
+      "y": 896
      },
      {
       "x": 101.5,
-      "y": 756
+      "y": 896
      }
-    ]
-   },
-   {
-    "to": "request-utilities",
-    "from": "request-response-models",
+    ],
     "label": {
-     "x": 344.44,
-     "y": 383,
+     "x": 10,
+     "y": 743.6400000000001,
      "width": 38,
      "height": 18
-    },
+    }
+   },
+   {
+    "from": "request-response-models",
+    "to": "request-utilities",
     "points": [
      {
       "x": 410,
-      "y": 392
+      "y": 448
      },
      {
       "x": 264.5,
-      "y": 392
+      "y": 448
      }
-    ]
-   },
-   {
-    "to": "http-data-types",
-    "from": "request-response-models",
+    ],
     "label": {
-     "x": 449.75,
-     "y": 747,
+     "x": 331.345,
+     "y": 439,
      "width": 38,
      "height": 18
-    },
+    }
+   },
+   {
+    "from": "request-response-models",
+    "to": "http-data-types",
     "points": [
      {
       "x": 656,
-      "y": 406
+      "y": 462
      },
      {
       "x": 673,
-      "y": 406
+      "y": 462
      },
      {
       "x": 673,
-      "y": 756
+      "y": 896
      },
      {
       "x": 264.5,
-      "y": 756
+      "y": 896
      }
-    ]
+    ],
+    "label": {
+     "x": 449.75,
+     "y": 887,
+     "width": 38,
+     "height": 18
+    }
    },
    {
-    "to": "request-utilities",
     "from": "session-orchestration",
+    "to": "request-utilities",
+    "points": [
+     {
+      "x": 183,
+      "y": 320
+     },
+     {
+      "x": 183,
+      "y": 422
+     }
+    ],
     "label": {
      "x": 164,
-     "y": 306.68,
+     "y": 362,
      "width": 38,
      "height": 18
-    },
-    "points": [
-     {
-      "x": 183,
-      "y": 292
-     },
-     {
-      "x": 183,
-      "y": 366
-     }
-    ]
+    }
    },
    {
-    "to": "http-data-types",
     "from": "session-orchestration",
-    "label": {
-     "x": 262,
-     "y": 719,
-     "width": 38,
-     "height": 18
-    },
+    "to": "http-data-types",
     "points": [
      {
-      "x": 283,
-      "y": 280
+      "x": 267,
+      "y": 268
      },
      {
-      "x": 323,
-      "y": 280
+      "x": 267,
+      "y": 252
      },
      {
-      "x": 323,
-      "y": 728
+      "x": 687,
+      "y": 252
      },
      {
-      "x": 239,
-      "y": 728
+      "x": 687,
+      "y": 910
      },
      {
-      "x": 239,
-      "y": 744
+      "x": 264.5,
+      "y": 910
      }
-    ]
-   },
-   {
-    "to": "cookie-jar-bridge",
-    "from": "request-utilities",
+    ],
     "label": {
-     "x": 271.2,
-     "y": 397,
+     "x": 676.55,
+     "y": 572,
      "width": 38,
      "height": 18
-    },
+    }
+   },
+   {
+    "from": "request-utilities",
+    "to": "cookie-jar-bridge",
     "points": [
      {
       "x": 264.5,
-      "y": 406
+      "y": 462
      },
      {
       "x": 393,
-      "y": 406
+      "y": 462
      },
      {
       "x": 393,
-      "y": 504
+      "y": 588
      },
      {
       "x": 449.5,
-      "y": 504
+      "y": 588
      }
-    ]
-   },
-   {
-    "to": "http-data-types",
-    "from": "transport-adapters",
+    ],
     "label": {
-     "x": 164,
-     "y": 684.68,
+     "x": 374,
+     "y": 516,
      "width": 38,
      "height": 18
-    },
+    }
+   },
+   {
+    "from": "transport-adapters",
+    "to": "http-data-types",
     "points": [
      {
       "x": 183,
-      "y": 670
+      "y": 782
      },
      {
       "x": 183,
-      "y": 744
+      "y": 884
      }
-    ]
-   },
-   {
-    "to": "request-utilities",
-    "from": "transport-adapters",
+    ],
     "label": {
-     "x": 48.25,
-     "y": 621,
+     "x": 164,
+     "y": 824,
      "width": 38,
      "height": 18
-    },
+    }
+   },
+   {
+    "from": "transport-adapters",
+    "to": "request-utilities",
     "points": [
      {
       "x": 91.5,
-      "y": 630
+      "y": 742
      },
      {
       "x": 43,
-      "y": 630
+      "y": 742
      },
      {
       "x": 43,
-      "y": 406
+      "y": 462
      },
      {
       "x": 101.5,
-      "y": 406
+      "y": 462
      }
-    ]
-   },
-   {
-    "to": "request-utilities",
-    "from": "authentication-handlers",
+    ],
     "label": {
-     "x": 164,
-     "y": 432.68,
+     "x": 32.55,
+     "y": 643.4,
      "width": 38,
      "height": 18
-    },
+    }
+   },
+   {
+    "from": "authentication-handlers",
+    "to": "request-utilities",
     "points": [
      {
       "x": 183,
-      "y": 492
+      "y": 576
      },
      {
       "x": 183,
-      "y": 418
+      "y": 474
      }
-    ]
+    ],
+    "label": {
+     "x": 164,
+     "y": 516,
+     "width": 38,
+     "height": 18
+    }
    }
   ],
-  "parts": {
-   "api-facade": {
-    "x": 116,
-    "y": 114,
-    "width": 134,
-    "height": 52
-   },
-   "python-app": {
-    "x": 121.5,
-    "y": 10,
-    "width": 123,
-    "height": 36
-   },
-   "http-server": {
-    "x": 465,
-    "y": 622,
-    "width": 136,
-    "height": 44
-   },
-   "hook-dispatch": {
-    "x": 461.5,
-    "y": 240,
-    "width": 143,
-    "height": 52
-   },
-   "http-data-types": {
-    "x": 101.5,
-    "y": 744,
-    "width": 163,
-    "height": 52
-   },
-   "cookie-jar-bridge": {
-    "x": 449.5,
-    "y": 492,
-    "width": 167,
-    "height": 52
-   },
-   "request-utilities": {
-    "x": 101.5,
-    "y": 366,
-    "width": 163,
-    "height": 52
-   },
-   "transport-adapters": {
-    "x": 91.5,
-    "y": 618,
-    "width": 183,
-    "height": 52
-   },
-   "session-orchestration": {
-    "x": 83,
-    "y": 240,
-    "width": 200,
-    "height": 52
-   },
-   "authentication-handlers": {
-    "x": 77,
-    "y": 492,
-    "width": 212,
-    "height": 52
-   },
-   "request-response-models": {
-    "x": 410,
-    "y": 366,
-    "width": 246,
-    "height": 52
-   }
-  },
-  "width": 683,
-  "groups": {
-   "g1": {
-    "x": 100,
-    "y": 82,
-    "width": 166,
-    "height": 98
-   },
-   "g2": {
-    "x": 67,
-    "y": 208,
-    "width": 553.5,
-    "height": 98
-   },
-   "g3": {
-    "x": 85.5,
-    "y": 334,
-    "width": 586.5,
-    "height": 98
-   },
-   "g4": {
-    "x": 61,
-    "y": 460,
-    "width": 571.5,
-    "height": 98
-   },
-   "g5": {
-    "x": 75.5,
-    "y": 586,
-    "width": 541.5,
-    "height": 98
-   },
-   "g6": {
-    "x": 85.5,
-    "y": 712,
-    "width": 195,
-    "height": 98
-   }
-  },
-  "height": 820
+  "width": 725,
+  "height": 960
  },
  "flow": {
   "steps": [

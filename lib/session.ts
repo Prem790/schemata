@@ -7,13 +7,14 @@ export type SessionUser = { id: string; email: string; name: string | null; imag
 
 /**
  * The signed-in user for this request (from the Better Auth session cookie), or null. Without a database there are
- * no accounts, so this is always null. A failed lookup (database down) is logged and treated as signed out.
+ * no accounts, so this is always null. An account whose email was never confirmed counts as signed out: its email decides
+ * who is an admin. A failed lookup (database down) is logged and treated as signed out.
  */
 export async function currentUser(req: Request): Promise<SessionUser | null> {
   if (!dbEnabled()) return null;
   try {
     const session = await (await getAuth()).api.getSession({ headers: req.headers });
-    if (!session) return null;
+    if (!session?.user.emailVerified) return null;
     const { id, email, name, image } = session.user;
     return { id, email, name: name || null, image: image ?? null };
   } catch (err) {

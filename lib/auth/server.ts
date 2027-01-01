@@ -59,6 +59,9 @@ export function createAuth(pool: Pool, overrides?: { socialProviders?: BetterAut
     user: {
       modelName: "users",
       fields: { emailVerified: "email_verified", createdAt: "created_at", updatedAt: "updated_at" },
+      // Google and GitHub must have confirmed the email. Without this, someone could make an account with another
+      // person's address, and still be able to sign in to it after that person starts using it.
+      validateUserInfo: ({ user, source }) => (source.method === "oauth" && !user.emailVerified ? { error: "account_not_linked" } : undefined),
     },
     session: {
       modelName: "auth_sessions",

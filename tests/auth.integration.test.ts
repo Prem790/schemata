@@ -286,6 +286,19 @@ describe.skipIf(!url)("sign-in (integration)", () => {
     expect(rows).toEqual([{ email_verified: true, name: "Fresh" }]);
   });
 
+  it("never makes an account from an email Google or GitHub hasn't confirmed, and ignores unconfirmed sessions", async () => {
+    googleProfiles["g-nobody"] = { id: "google-nobody", email: "nobody-yet@example.com", emailVerified: false, name: "X" };
+    expect(await errorCode(google("g-nobody"))).not.toBe("no error");
+    expect((await pg.query("SELECT 1 FROM users WHERE email = 'nobody-yet@example.com'")).rowCount).toBe(0);
+
+    googleProfiles["g-later"] = { id: "google-later", email: "later@example.com", emailVerified: true, name: "Later" };
+    const cookie = cookieOf((await google("g-later")).headers);
+    const me = () => session.currentUser(new Request("http://localhost/", { headers: { cookie } }));
+    expect((await me())?.email).toBe("later@example.com");
+    await pg.query("UPDATE users SET email_verified = false WHERE email = 'later@example.com'");
+    expect(await me()).toBeNull();
+  });
+
   it("rate-limits sign-in per visitor IP (from X-Real-IP), not for everyone together", async () => {
     const { createAuth } = await import("@/lib/auth/server");
     const limited = createAuth(await pool.db(), { rateLimit: true });

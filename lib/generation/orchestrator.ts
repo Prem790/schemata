@@ -331,6 +331,9 @@ async function routeToLine(lines: ParentContext[], message: string, deps: Deps):
   }
 }
 
+/** About six times the length the model is asked to keep to. */
+const MAX_REPLY_CHARS = 6000;
+
 /** Asks whether a follow-up is a question; returns the answer text for a question, null for a change (or on any error). */
 async function answerIfQuestion(parent: ParentContext, message: string, deps: Deps): Promise<string | null> {
   try {
@@ -345,7 +348,7 @@ async function answerIfQuestion(parent: ParentContext, message: string, deps: De
       thinking: "none",
     });
     const out = IntentOutput.parse(res.data);
-    return out.kind === "question" && out.answer.trim() ? out.answer.trim() : null;
+    return out.kind === "question" && out.answer.trim() ? out.answer.trim().slice(0, MAX_REPLY_CHARS) : null;
   } catch {
     return null; // when unsure, treat it as a change (the old behaviour)
   }

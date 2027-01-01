@@ -12,7 +12,7 @@ export function dbEnabled(): boolean {
 
 function pool(): Pool {
   if (!g.__umlPool) {
-    g.__umlPool = new Pool({ connectionString: config.databaseUrl, max: 5, idleTimeoutMillis: 30_000 });
+    g.__umlPool = new Pool({ connectionString: config.databaseUrl, max: 5, idleTimeoutMillis: 30_000, connectionTimeoutMillis: 10_000 });
   }
   return g.__umlPool;
 }

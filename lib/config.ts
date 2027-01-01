@@ -201,6 +201,8 @@ export const config = {
       global: Number.isSafeInteger(cap) && cap >= 0 ? cap : 0,
       guest: int("RATE_ASK_GUEST_PER_DAY", 3),
       user: int("RATE_ASK_USER_PER_DAY", 20),
+      /** Everyone on one network together (0: no limit). */
+      network: Math.max(0, Number(process.env.RATE_ASK_IP_PER_DAY || 40) || 0),
       guestAttempts: int("RATE_ASK_GUEST_ATTEMPTS_PER_DAY", 6),
       userAttempts: int("RATE_ASK_USER_ATTEMPTS_PER_DAY", 40),
     };
@@ -225,6 +227,8 @@ export const config = {
       repoUserPerDay: n("RATE_REPO_USER_PER_DAY", 5),
       repoGuestPerDay: n("RATE_REPO_GUEST_PER_DAY", 1),
       repoGuestIpPerDay: n("RATE_REPO_GUEST_IP_PER_DAY", 3),
+      /** Everyone on one network together, signed in or not: stops one person with many accounts. */
+      repoIpPerDay: n("RATE_REPO_IP_PER_DAY", 10),
       repoGlobalPerDay: n("RATE_REPO_GLOBAL_PER_DAY", 50),
     };
   },

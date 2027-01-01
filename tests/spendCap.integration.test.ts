@@ -125,6 +125,22 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("rolling spend cap", () => {
     const maps = await Promise.all(users.map((u) => startRepoAnalysis({ userId: u.id, guestId: null }, ip)));
     expect(maps.filter((r) => r.ok)).toHaveLength(5);
   });
+  it("lets one network use only its share of the day's maps and questions, whatever the number of accounts", async () => {
+    vi.stubEnv("RATE_REPO_IP_PER_DAY", "3");
+    vi.stubEnv("RATE_ASK_IP_PER_DAY", "3");
+    const people = await Promise.all(Array.from({ length: 6 }, (_, i) => upsertUser(`same${i}@example.com`)));
+    const maps = [];
+    for (const u of people) maps.push(await startRepoAnalysis({ userId: u.id, guestId: null }, ip));
+    expect(maps.map((r) => (r.ok ? "ok" : r.code))).toEqual(["ok", "ok", "ok", "repo_ip_daily", "repo_ip_daily", "repo_ip_daily"]);
+    expect((await startRepoAnalysis({ userId, guestId: null }, "192.0.2.99")).ok).toBe(true);
+    const answers = [];
+    for (const u of people.slice(0, 4)) {
+      userId = u.id;
+      answers.push(await question());
+    }
+    expect(answers.map((r) => r.status)).toEqual([200, 200, 200, 429]);
+    expect((await answers[3].json()).code).toBe("ask_ip_daily");
+  });
   it("stops everything new, for everyone, when AI is switched off", async () => {
     vi.stubEnv("AI_OFF", "1");
     const off = { ok: false, code: "ai_off" };

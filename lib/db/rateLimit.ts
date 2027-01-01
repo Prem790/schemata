@@ -21,6 +21,7 @@ export type LimitCode =
   | "repo_user_daily"
   | "repo_guest_daily"
   | "repo_guest_ip_daily"
+  | "repo_ip_daily"
   | "repo_global_daily";
 
 /** What a counted run is: a design (prompt to diagrams) or a repository analysis. Each kind has its own limits. */
@@ -240,6 +241,12 @@ export async function startRepoAnalysis(who: { userId: string | null; guestId: s
           if (r.n >= limits.repoGuestIpPerDay) {
             return deny("repo_guest_ip_daily", "Free repository analyses on this network are used up for today. Sign in to analyse more, it's free.", r.oldest, 86400);
           }
+        }
+      }
+      if (limits.repoIpPerDay > 0) {
+        const r = await countEvents(client, `ip = $1 AND ${NOT_FAILED}`, [ip], "24 hours", "repo");
+        if (r.n >= limits.repoIpPerDay) {
+          return deny("repo_ip_daily", "New repository analyses on this network are used up for today. Repositories already analysed still open.", r.oldest, 86400);
         }
       }
       if (limits.repoGlobalPerDay > 0) {

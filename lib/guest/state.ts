@@ -15,6 +15,8 @@ import { sign, verifySignature } from "./sign";
 export const GUEST_MAX_DIAGRAMS = 4;
 /** Upper bound on a token's size (a chat of a few designs with their SVGs is far below this). */
 export const MAX_STATE_CHARS = 3_000_000;
+/** The largest request that carries a token: escaping its quotes, and letters that take several bytes, make it bigger. */
+export const MAX_STATE_BYTES = 8_000_000;
 const MAX_VERSIONS = 12;
 const MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const PURPOSE = "guest-state";

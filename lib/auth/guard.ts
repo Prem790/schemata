@@ -1,3 +1,4 @@
+import { readJson } from "@/lib/http/json";
 import { clientIp } from "@/lib/session";
 import { MAX_NAME_LENGTH } from "./rules";
 
@@ -119,15 +120,10 @@ export function createAuthGuard({ limits }: { limits: boolean }) {
     if (!OPEN.has(`${req.method} ${path}`)) return refuse(404, "NOT_FOUND", "Not found.");
     if (req.method !== "POST") return handle(req);
 
-    if (Number(req.headers.get("content-length") ?? 0) > MAX_BODY) return refuse(413, "TOO_LARGE", "That request is too large.");
-    const raw = await req.text();
-    if (raw.length > MAX_BODY) return refuse(413, "TOO_LARGE", "That request is too large.");
-    let parsed: unknown;
-    try {
-      parsed = raw ? JSON.parse(raw) : {};
-    } catch {
-      parsed = null;
-    }
+    // An empty body is fine (signing out sends none).
+    const json = req.body ? await readJson(req, MAX_BODY) : { value: {} };
+    if (json.tooLarge) return refuse(413, "TOO_LARGE", "That request is too large.");
+    const parsed = json.empty ? {} : json.value;
     const body = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? fields(path, parsed as Record<string, unknown>) : null;
     if (!body) return refuse(400, "INVALID_REQUEST", "That request isn't valid.");
 

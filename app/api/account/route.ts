@@ -3,6 +3,7 @@ import { z } from "zod";
 import { captureServer } from "@/lib/analytics/server";
 import { dbEnabled } from "@/lib/db/pool";
 import * as store from "@/lib/db/store";
+import { readJson } from "@/lib/http/json";
 import { currentUser } from "@/lib/session";
 
 export const runtime = "nodejs";
@@ -22,7 +23,7 @@ export async function DELETE(req: Request) {
   const user = await currentUser(req);
   if (!user) return NextResponse.json({ error: { code: "not_signed_in", message: "Sign in first." } }, { status: 401 });
 
-  const parsed = Body.safeParse(await req.json().catch(() => null));
+  const parsed = Body.safeParse((await readJson(req)).value);
   if (!parsed.success || parsed.data.confirmEmail.trim().toLowerCase() !== user.email.toLowerCase()) {
     return NextResponse.json(
       { error: { code: "email_mismatch", message: "Type your account's email exactly to confirm." } },

@@ -14,6 +14,7 @@ import { type ParentContext, appendChange } from "@/lib/generation/update";
 import { guestCookieHeader, guestIdentity } from "@/lib/guest/cookie";
 import {
   GUEST_MAX_DIAGRAMS,
+  MAX_STATE_BYTES,
   type GuestState,
   createGuestCollector,
   decodeGuestState,
@@ -21,6 +22,7 @@ import {
   guestDesignLines,
   lastGuestPrompt,
 } from "@/lib/guest/state";
+import { readJson } from "@/lib/http/json";
 import { verifyTurnstile } from "@/lib/guest/turnstile";
 import { PROMPT_VERSION } from "@/lib/llm/prompts";
 import { getProvider } from "@/lib/llm/provider";
@@ -352,13 +354,10 @@ async function guestResult(req: Request, guest: GuestRun) {
  * Usage limits apply (see lib/db/rateLimit.ts); over a limit the answer is 429 with a Retry-After header.
  */
 export async function POST(req: Request) {
-  let raw: unknown;
-  try {
-    raw = await req.json();
-  } catch {
-    return error(400, "invalid_json", "Request body must be JSON.");
-  }
-  const parsed = GenerateRequest.safeParse(raw);
+  const json = await readJson(req, MAX_STATE_BYTES);
+  if (json.tooLarge) return error(413, "body_too_large", "This request is too large.");
+  if (json.value === null) return error(400, "invalid_json", "Request body must be JSON.");
+  const parsed = GenerateRequest.safeParse(json.value);
   if (!parsed.success)
     return error(
       400,

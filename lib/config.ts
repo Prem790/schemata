@@ -176,6 +176,10 @@ export const config = {
     const name = "NEXT_PUBLIC_TURNSTILE_SITE_KEY";
     return process.env[name] || undefined;
   },
+  /** Emergency stop (deploy/ai.sh): no new design, map or answer starts, and no model is called. Everything saved still opens. */
+  get aiOff(): boolean {
+    return /^(1|true|yes|on)$/i.test(process.env.AI_OFF?.trim() ?? "");
+  },
   get spendCaps() {
     return {
       total: usd("SPEND_CAP_USD_PER_DAY", 10),

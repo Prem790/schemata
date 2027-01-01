@@ -1,6 +1,20 @@
-import { GoogleGenAI, ThinkingLevel } from "@google/genai";
+import { FinishReason, GoogleGenAI, ThinkingLevel } from "@google/genai";
 import { config } from "@/lib/config";
-import { type JsonRequest, type JsonResponse, type LlmProvider, withTimeout, isDesignCall } from "./provider";
+import {
+  MAX_OUTPUT_TOKENS,
+  type FailedAttempt,
+  type JsonRequest,
+  type JsonResponse,
+  type LlmProvider,
+  TimeoutError,
+  WastedCallError,
+  checkInput,
+  isDesignCall,
+  parseAnswer,
+  timeoutTokens,
+  withAttempts,
+  withTimeout,
+} from "./provider";
 
 const RETRYABLE = new Set([429, 500, 503, 504]);
 const BACKOFF_MS = [1500, 4000];
@@ -64,11 +78,13 @@ export class GeminiProvider implements LlmProvider {
   }
 
   async generateJson(req: JsonRequest): Promise<JsonResponse> {
+    checkInput(req);
     const configured = [this.model, ...(this.fallbackModel && this.fallbackModel !== this.model ? [this.fallbackModel] : [])];
     // Circuit breaker: skip a model that failed recently, as long as another one is left to try.
     const now = Date.now();
     const models = configured.filter((m, i) => i === configured.length - 1 || (skipUntil.get(m) ?? 0) <= now);
-    const failedAttempts: NonNullable<JsonResponse["failedAttempts"]> = [];
+    const failedAttempts: FailedAttempt[] = [];
+    let down = true;
     let lastError: unknown;
 
     for (const [i, model] of models.entries()) {
@@ -87,13 +103,16 @@ export class GeminiProvider implements LlmProvider {
           const retry = retryable && attempt < backoff.length;
           const wait = retry ? backoff[attempt] : 0;
           // Time lost = the failed call itself + the wait before the next try.
-          failedAttempts.push({ model, error: status ? `${status} ${message}`.slice(0, 160) : message.slice(0, 160), ms: Date.now() - started + wait });
+          failedAttempts.push({ model, error: status ? `${status} ${message}`.slice(0, 160) : message.slice(0, 160), ms: Date.now() - started + wait,
+            ...(err instanceof WastedCallError ? { tokensIn: err.tokensIn, tokensOut: err.tokensOut } : {}) });
+          // A bad answer says nothing about the model being down: one strange request must not switch it off for everyone.
+          down = !(err instanceof WastedCallError) || err.timedOut;
           if (!retry) break;
           await new Promise((r) => setTimeout(r, wait));
         }
       }
       if (!isLast) {
-        skipUntil.set(model, Date.now() + CIRCUIT_MS);
+        if (down) skipUntil.set(model, Date.now() + CIRCUIT_MS);
         const lost = failedAttempts.filter((f) => f.model === model).reduce((n, f) => n + f.ms, 0);
         console.warn(`[gemini] ${model} failed (${failedAttempts.at(-1)?.error}); using ${models[i + 1]} and skipping ${model} for ${CIRCUIT_MS / 60_000} min. Lost ${(lost / 1000).toFixed(1)}s.`);
       }
@@ -102,15 +121,15 @@ export class GeminiProvider implements LlmProvider {
     // Every model hit its quota / rate limit: say so plainly instead of a raw API error.
     if (failedAttempts.length && failedAttempts.every((f) => f.error.startsWith("429"))) {
       const tried = [...new Set(failedAttempts.map((f) => f.model))].join(" and ");
-      throw new Error(`Gemini quota exceeded for ${tried}. Wait a minute and try again, or check your plan and rate limits in Google AI Studio.`);
+      throw withAttempts(new Error(`Gemini quota exceeded for ${tried}. Wait a minute and try again, or check your plan and rate limits in Google AI Studio.`), failedAttempts);
     }
     // Several models tried: say what happened to each, so "Google is slow" is obvious from the message.
     const tried = [...new Set(failedAttempts.map((f) => f.model))];
     if (tried.length > 1) {
       const each = tried.map((m) => `${m}: ${shortReason(failedAttempts.filter((f) => f.model === m).at(-1)!.error)}`).join("; ");
-      throw new Error(`Every Gemini model failed (${each}). Google may be overloaded; try again in a minute.`);
+      throw withAttempts(new Error(`Every Gemini model failed (${each}). Google may be overloaded; try again in a minute.`), failedAttempts);
     }
-    throw new Error(status ? `Gemini error ${status}: ${message}` : message);
+    throw withAttempts(new Error(status ? `Gemini error ${status}: ${message}` : message), failedAttempts);
   }
 
   /** For tests: forget which models were skipped. */
@@ -121,12 +140,15 @@ export class GeminiProvider implements LlmProvider {
   private async call(model: string, req: JsonRequest, hasFallback = false): Promise<JsonResponse> {
     const started = Date.now();
     const thinking = thinkingConfig(model, req.thinking);
+    const stop = new AbortController();
     const request = this.client.models.generateContent({
       model,
       contents: req.user,
       config: {
         systemInstruction: req.system,
         temperature: req.temperature,
+        maxOutputTokens: MAX_OUTPUT_TOKENS[req.purpose],
+        abortSignal: stop.signal,
         responseMimeType: "application/json",
         responseJsonSchema: req.jsonSchema,
         ...(thinking ? { thinkingConfig: thinking } : {}),
@@ -135,20 +157,21 @@ export class GeminiProvider implements LlmProvider {
     const full = req.timeoutMs ?? (isDesignCall(req.purpose) ? config.specTimeoutMs : config.llmTimeoutMs);
     // With a fallback waiting, don't sit on a slow main model for the full timeout: give up sooner and switch.
     const timeout = hasFallback ? Math.min(full, config.failoverTimeoutMs) : full;
-    const res = await withTimeout(request, timeout, `Gemini ${req.purpose} call (${model})`);
-    const text = res.text ?? "";
-    let data: unknown;
-    try {
-      data = JSON.parse(text);
-    } catch {
-      throw new Error(`Gemini returned invalid JSON for the ${req.purpose} step.`);
-    }
+    const res = await withTimeout(request, timeout, `Gemini ${req.purpose} call (${model})`).catch((err) => {
+      if (!(err instanceof TimeoutError)) throw err;
+      stop.abort();
+      const t = timeoutTokens(req, timeout);
+      throw new WastedCallError(err.message, t.tokensIn, t.tokensOut, true);
+    });
+    const tokensIn = res.usageMetadata?.promptTokenCount ?? 0;
+    // Google bills thinking tokens as output, so they are counted with the answer.
+    const tokensOut = (res.usageMetadata?.candidatesTokenCount ?? 0) + (res.usageMetadata?.thoughtsTokenCount ?? 0);
+    const cutOff = res.candidates?.[0]?.finishReason === FinishReason.MAX_TOKENS;
     return {
-      data,
+      data: parseAnswer(cutOff ? "" : (res.text ?? ""), "Gemini", req.purpose, tokensIn, tokensOut, cutOff),
       model,
-      tokensIn: res.usageMetadata?.promptTokenCount ?? 0,
-      // Google bills thinking tokens as output, so they are counted with the answer.
-      tokensOut: (res.usageMetadata?.candidatesTokenCount ?? 0) + (res.usageMetadata?.thoughtsTokenCount ?? 0),
+      tokensIn,
+      tokensOut,
       ms: Date.now() - started,
     };
   }

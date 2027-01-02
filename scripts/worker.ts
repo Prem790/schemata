@@ -5,6 +5,8 @@ import * as Sentry from "@sentry/node";
 import { config } from "@/lib/config";
 import { closeDb, db } from "@/lib/db/pool";
 import { HANDLERS } from "@/lib/jobs/handlers";
+import { tidy } from "@/lib/db/tidy";
+import { scrubEvent, scrubText } from "@/lib/scrub";
 import { runWorker } from "@/lib/jobs/worker";
 import { recheckRepos } from "@/lib/repo/check";
 
@@ -17,6 +19,7 @@ if (process.env.SENTRY_DSN) {
     environment: process.env.NODE_ENV,
     serverName: "worker",
     tracesSampleRate: 0,
+    beforeSend: (event) => scrubEvent(event),
     // Errors only: no tracing, so the automatic instrumentation (which also doesn't work in a bundled file) is off.
     defaultIntegrations: false,
     enableOpenTelemetrySetup: false,
@@ -49,10 +52,15 @@ async function main() {
 
   // One round at a time; a failed round is only logged, the next minute tries again.
   let rechecking = false;
+  let tidied = 0;
   const recheck = setInterval(async () => {
     if (rechecking) return;
     rechecking = true;
     await recheckRepos().catch((err) => console.error("[worker] repository check failed:", (err as Error)?.message ?? err));
+    if (Date.now() - tidied > 10 * 60_000) {
+      tidied = Date.now();
+      await tidy().catch((err) => console.error("[worker] housekeeping failed:", (err as Error)?.message ?? err));
+    }
     rechecking = false;
   }, 60_000);
 
@@ -66,7 +74,7 @@ async function main() {
     signal: stop.signal,
     log,
     onError: (err, job) => {
-      console.error("[worker] error:", (err as Error)?.message ?? err);
+      console.error("[worker] error:", scrubText((err as Error)?.message ?? String(err)));
       Sentry.captureException(err, job ? { tags: { job_kind: job.kind }, extra: { job_id: job.id } } : undefined);
     },
   });
@@ -77,7 +85,7 @@ async function main() {
 }
 
 main().catch(async (err) => {
-  console.error("[worker] fatal:", err);
+  console.error("[worker] fatal:", scrubText((err as Error)?.stack ?? String(err)));
   Sentry.captureException(err);
   await Sentry.flush(2000).catch(() => {});
   process.exit(1);

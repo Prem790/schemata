@@ -183,8 +183,8 @@ export function RepoActions({
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
       {check}
-      <Button variant="secondary" size="sm" onClick={() => void start()}>
-        <RefreshCw className="size-3.5" aria-hidden /> {error ? "Try again" : mode === "admin" ? "Regenerate" : "Update"}
+      <Button variant={mode === "admin" ? "secondary" : "attention"} size={mode === "admin" ? "sm" : "default"} className={mode === "admin" ? undefined : "max-md:h-11 max-md:px-4"} onClick={() => void start()}>
+        <RefreshCw className="size-4" aria-hidden /> {error ? "Try again" : mode === "admin" ? "Regenerate" : "Update"}
       </Button>
       {problem}
     </div>

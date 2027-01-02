@@ -10,6 +10,8 @@ const buttonVariants = cva(
       variant: {
         // The only button that glows. Pressing it puts the glow out.
         default: "bg-primary text-primary-foreground shadow-main hover:bg-[color-mix(in_srgb,var(--primary),white_8%)] active:shadow-xs disabled:shadow-none",
+        // Yellow in both themes: the one thing on the page that waits for the visitor.
+        attention: "bg-signal font-semibold text-foreground shadow-sm ring-1 ring-foreground/25 hover:bg-[color-mix(in_srgb,var(--signal),white_25%)] dark:text-primary-foreground dark:ring-0",
         destructive: "bg-destructive text-destructive-foreground shadow-xs hover:bg-destructive/90",
         outline: "border border-input bg-transparent shadow-xs hover:bg-accent hover:text-accent-foreground",
         secondary: "bg-secondary text-foreground shadow-xs hover:bg-[color-mix(in_srgb,var(--secondary),var(--foreground)_8%)]",

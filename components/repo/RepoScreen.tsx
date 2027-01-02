@@ -1,5 +1,5 @@
 import "./repo.css";
-import { AlertTriangle, ExternalLink, Info } from "lucide-react";
+import { AlertTriangle, CircleCheck, ExternalLink, Info, LoaderCircle } from "lucide-react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { SiteFooter } from "@/components/landing/SiteNav";
@@ -55,7 +55,7 @@ export async function RepoScreen({ check, requested, user }: { check: RepoCheck;
   return (
     <RepoShell user={user} back={canonical}>
       <RepoVisit path={canonical} recordHit={engine != null && process.env.POSTHOG_KEY ? recordHit : undefined} />
-      <Body repo={repo} state={state} user={user} admin={admin} usage={usage} path={canonical} />
+      <Body repo={repo} state={state} checked={!check.stale} user={user} admin={admin} usage={usage} path={canonical} />
     </RepoShell>
   );
 }
@@ -110,7 +110,7 @@ function TitleBar({ repo, analysis, notice, children }: { repo: RepoRow; analysi
   );
 }
 
-function Body({ repo, state, user, admin, usage, path }: { repo: RepoRow; state: RepoState; user: SessionUser | null; admin: boolean; usage: RepoUsage | null; path: string }) {
+function Body({ repo, state, checked, user, admin, usage, path }: { repo: RepoRow; state: RepoState; checked: boolean; user: SessionUser | null; admin: boolean; usage: RepoUsage | null; path: string }) {
   const actions = (mode: "generate" | "refresh" | "upgrade" | "admin") => (
     <RepoActions
       owner={repo.owner}
@@ -138,21 +138,23 @@ function Body({ repo, state, user, admin, usage, path }: { repo: RepoRow; state:
   const g = a.graph;
   // While a job runs, an admin's own bar shows its progress, so the notice doesn't repeat it.
   const updates = !admin || !state.job;
-  const notice = state.outdated ? (
-    <Notice title="Out of date" text="This map is out of date: the repository has newer commits.">
+  const making = state.job?.status === "queued" || state.job?.status === "running";
+  const notice = making ? (
+    <Notice kind="making" title="New map on its way" text="This map stays until the new one is ready.">
+      {updates && actions("refresh")}
+    </Notice>
+  ) : state.outdated ? (
+    <Notice kind="attention" title="Out of date" text="This map is out of date: the repository has newer commits.">
       {updates && actions("refresh")}
     </Notice>
   ) : state.olderEngine ? (
-    <Notice title="Better map available" text="Schemata reads repositories better than when this map was made.">
+    <Notice kind="attention" title="Better map available" text="Schemata reads repositories better than when this map was made.">
       {updates && actions("upgrade")}
     </Notice>
-  ) : (
-    !admin && state.job && (
-      <Notice title="New map on its way" text="This one stays until the new one is ready.">
-        {actions("refresh")}
-      </Notice>
-    )
-  );
+  ) : checked && a.sha === repo.latestSha ? (
+    // Only said when GitHub confirmed the latest commit in the last few minutes.
+    <Notice kind="current" title="Up to date with the latest commit" text="Up to date with the latest commit." />
+  ) : null;
   return (
     <RepoStage key={a.id + String(a.createdAt)} data={{ graph: g, facts: a.facts, notes: a.insights, sha: a.sha, owner: repo.owner, name: repo.name }}>
       {/* Paint the title, the map and the summary together: without this the summary can arrive a frame later. */}
@@ -202,12 +204,19 @@ function Body({ repo, state, user, admin, usage, path }: { repo: RepoRow; state:
   );
 }
 
+const NOTICE = {
+  attention: { icon: AlertTriangle, colour: "text-warning" },
+  making: { icon: LoaderCircle, colour: "text-foreground" },
+  current: { icon: CircleCheck, colour: "text-success" },
+};
+
 /** One line beside the commit, so the map keeps its place on the screen. The full sentence is in the tooltip and for screen readers. */
-function Notice({ title, text, children }: { title: string; text: string; children?: React.ReactNode }) {
+function Notice({ kind, title, text, children }: { kind: keyof typeof NOTICE; title: string; text: string; children?: React.ReactNode }) {
+  const { icon: Icon, colour } = NOTICE[kind];
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 text-sm">
-      <p className="inline-flex items-center gap-1.5 font-semibold text-warning" title={text}>
-        <AlertTriangle className="size-4 shrink-0" aria-hidden />
+    <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+      <p className={`inline-flex items-center gap-1.5 font-semibold ${colour}`} title={text}>
+        <Icon className="size-4 shrink-0" aria-hidden />
         <span aria-hidden>{title}</span>
         <span className="sr-only">{text}</span>
       </p>

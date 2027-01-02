@@ -1,5 +1,7 @@
 import { config } from "@/lib/config";
-import { type FailedAttempt, type JsonRequest, type LlmProvider, attemptsOf } from "@/lib/llm/provider";
+import { type FailedAttempt, type JsonRequest, type LlmProvider, TimeoutError, WastedCallError, attemptsOf } from "@/lib/llm/provider";
+import { PlainError, reportProblem } from "@/lib/problems";
+import { scrubText } from "@/lib/scrub";
 
 /** USD per million tokens for one model. */
 export type Price = { input: number; output: number };
@@ -56,6 +58,32 @@ export function callCost(model: string, tokensIn: number, tokensOut: number, pri
 }
 
 /**
+ * The error a visitor may read. The provider's own words can hold part of our key, our account's name or its limits, so
+ * they go to the log and to Sentry instead. The original stays as the cause, for retries.
+ */
+function aiProblem(err: unknown): Error {
+  if (err instanceof PlainError) return err;
+  const e = err as Error & { status?: number };
+  const text = e?.message ?? String(err);
+  const plain = (message: string) => Object.assign(new PlainError(message, { cause: err }), { failedAttempts: attemptsOf(err) });
+  if (/\brefused the\b/i.test(text)) return plain("The AI declined this request. Try describing it differently.");
+  if (err instanceof WastedCallError && !err.timedOut) {
+    console.warn("[ai] unusable answer:", scrubText(text).slice(0, 200));
+    return plain("The AI's answer couldn't be used. Try again.");
+  }
+  if (e instanceof TimeoutError || (err instanceof WastedCallError && err.timedOut) || /timed out|timeout/i.test(text)) {
+    reportProblem("ai", "no answer in time", err);
+    return plain("The AI took too long to answer. Try again in a minute.");
+  }
+  if (e?.status === 429 || /\b429\b|quota|rate limit|overloaded/i.test(text)) {
+    reportProblem("ai", "limit or quota reached", err);
+    return plain("The AI is busy right now. Try again in a minute.");
+  }
+  reportProblem("ai", "call failed", err);
+  return plain("The AI can't be reached right now. Try again in a minute.");
+}
+
+/**
  * The same provider, with every call recorded in `calls` (failed calls too, with the tokens they are charged for), priced with `prices`.
  * Wraps the provider for one request, so it sees every call the generation makes, however it ends.
  */
@@ -66,7 +94,7 @@ export function recordCalls(llm: LlmProvider, prices: Record<string, Price>): { 
     model: llm.model,
     async generateJson(req) {
       // The last gate: also stops what was already running when AI was switched off.
-      if (config.aiOff) throw new Error(AI_OFF_MESSAGE);
+      if (config.aiOff) throw new PlainError(AI_OFF_MESSAGE);
       const started = Date.now();
       // Tries that failed but are charged all the same. Each is its own row, at its own model's price.
       const wasted = (attempts: FailedAttempt[]) => {
@@ -90,12 +118,14 @@ export function recordCalls(llm: LlmProvider, prices: Record<string, Price>): { 
           ok: true,
           costUsd: callCost(model, res.tokensIn, res.tokensOut, prices),
         });
-        return res;
+        // What went wrong on the way is for us, not for the visitor.
+        for (const a of res.failedAttempts ?? []) reportProblem("ai", "a model failed, another answered", new Error(`${a.model}: ${a.error}`));
+        return res.failedAttempts ? { ...res, failedAttempts: res.failedAttempts.map((a) => ({ ...a, error: "no usable answer" })) } : res;
       } catch (err) {
         const before = calls.length;
         wasted(attemptsOf(err));
         if (calls.length === before) calls.push({ purpose: req.purpose, diagramType: req.diagramType ?? null, model: llm.model, tokensIn: 0, tokensOut: 0, ms: Date.now() - started, ok: false, costUsd: 0 });
-        throw err;
+        throw aiProblem(err);
       }
     },
   };

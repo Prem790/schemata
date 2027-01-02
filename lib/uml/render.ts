@@ -1,5 +1,6 @@
 import plantumlEncoder from "plantuml-encoder";
 import { config } from "@/lib/config";
+import { reportProblem } from "@/lib/problems";
 
 export type RenderResult =
   | { ok: true; svg: string; ms: number }
@@ -39,10 +40,11 @@ export async function renderPlantUml(code: string): Promise<RenderResult> {
   try {
     res = await fetch(url, { signal: AbortSignal.timeout(config.renderTimeoutMs) });
   } catch (err) {
+    reportProblem("plantuml", "no answer", err);
     return {
       ok: false,
       unavailable: true,
-      error: `PlantUML server unreachable at ${config.plantumlUrl} (${(err as Error).message})`,
+      error: "The diagram couldn't be drawn right now. Try again in a minute.",
       ms: Date.now() - started,
     };
   }

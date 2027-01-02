@@ -1,4 +1,5 @@
 import { config } from "@/lib/config";
+import { PlainError } from "@/lib/problems";
 
 export type JsonRequest = {
   /** Which step this call is for; the mock provider uses it to pick a canned answer. */
@@ -71,7 +72,7 @@ export const MAX_INPUT_CHARS = 400_000;
 export const MAX_ANSWER_CHARS = 200_000;
 
 export function checkInput(req: JsonRequest): void {
-  if (req.system.length + req.user.length > MAX_INPUT_CHARS) throw new Error("This is too much text for one request. Start a new chat.");
+  if (req.system.length + req.user.length > MAX_INPUT_CHARS) throw new PlainError("This is too much text for one request. Start a new chat.");
 }
 
 /** What a call we stopped waiting for probably cost: what we sent, and the answer written until then (rough, on the high side). */

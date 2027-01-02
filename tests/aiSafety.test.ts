@@ -43,7 +43,7 @@ describe("useless answers still cost money", () => {
 
   it("counts an estimate for a call it stopped waiting for", async () => {
     const { llm, calls } = openai("hang");
-    await expect(llm.generateJson({ ...req, timeoutMs: 40 })).rejects.toThrow(/timed out/);
+    await expect(llm.generateJson({ ...req, timeoutMs: 40 })).rejects.toThrow(/took too long/);
     expect(calls[0].ok).toBe(false);
     expect(calls[0].costUsd).toBeGreaterThan(0);
   });

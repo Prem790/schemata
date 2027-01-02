@@ -1,5 +1,6 @@
 import { config } from "@/lib/config";
 import type { LlmProvider } from "@/lib/llm/provider";
+import { plainMessage } from "@/lib/problems";
 import {
   qualityRepairPrompt,
   diagramSystem,
@@ -253,7 +254,7 @@ export async function runGeneration(
     review = result.review;
     if (autoAdded.length) fixed = true;
   } catch (err) {
-    deps.emit({ event: "error", data: { message: `Could not build the design spec: ${(err as Error).message}` } });
+    deps.emit({ event: "error", data: { message: plainMessage(err, "The design couldn't be made from the AI's answer. Try again.") } });
     deps.emit({
       event: "done",
       data: { status: "failed", timings: { spec: Date.now() - specStarted }, totalMs: Date.now() - started, breakdown: timer.breakdown([]) },
@@ -297,7 +298,7 @@ export async function runGeneration(
   const diagrams = settled.map((s, i) =>
     s.status === "fulfilled"
       ? s.value
-      : failedResult(ids[i].id, ids[i].type, (s.reason as Error)?.message ?? "Unknown error"),
+      : failedResult(ids[i].id, ids[i].type, plainMessage(s.reason, DRAW_FAILED)),
   );
 
   const okCount = diagrams.filter((d) => d.status !== "failed").length;
@@ -333,6 +334,7 @@ async function routeToLine(lines: ParentContext[], message: string, deps: Deps):
 
 /** About six times the length the model is asked to keep to. */
 const MAX_REPLY_CHARS = 6000;
+const DRAW_FAILED = "The diagram couldn't be drawn from the AI's answer. Try again.";
 
 /** Asks whether a follow-up is a question; returns the answer text for a question, null for a change (or on any error). */
 async function answerIfQuestion(parent: ParentContext, message: string, deps: Deps): Promise<string | null> {
@@ -515,7 +517,7 @@ async function reviewAndFix(
       // The fix may add sections the requested diagrams don't use (e.g. entities); keep the design to its scope.
       if (types.length) candidate = trimToScope(candidate, types);
     } catch (err) {
-      notes.push(`Design fix failed (${(err as Error).message.slice(0, 120)}); the problems below are still open.`);
+      notes.push("The design fix didn't work; the problems below are still open.");
       break; // keep the best design so far; its remaining issues are reported
     }
     const cleaned = cleanUpSpec(candidate, history);
@@ -654,8 +656,8 @@ async function generateDiagram(
         : diagramUserPrompt(prompt, spec, required)) + feedbackNote(feedbackHints),
     );
   } catch (err) {
-    record({ code: "", error: (err as Error).message, stage: "llm" });
-    return finish({ status: "failed", plantuml: null, svg: null, error: (err as Error).message, missing: required });
+    record({ code: "", error: plainMessage(err, DRAW_FAILED), stage: "llm" });
+    return finish({ status: "failed", plantuml: null, svg: null, error: plainMessage(err, DRAW_FAILED), missing: required });
   }
 
   for (;;) {
@@ -722,10 +724,10 @@ async function generateDiagram(
         svg ? qualityRepairPrompt(code, missing, issues, spec) : repairUserPrompt(code, syntaxError ?? "unknown error", line),
       );
     } catch (err) {
-      record({ code, error: (err as Error).message, stage: "llm" });
+      record({ code, error: plainMessage(err, DRAW_FAILED), stage: "llm" });
       return (
         finishBest() ??
-        finish({ status: "failed", plantuml: code, svg: null, error: (err as Error).message, missing: required })
+        finish({ status: "failed", plantuml: code, svg: null, error: plainMessage(err, DRAW_FAILED), missing: required })
       );
     }
   }

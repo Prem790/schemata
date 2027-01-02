@@ -1,6 +1,7 @@
 import { cache } from "react";
 import { type RepoAnalysis, type RepoRow, servedAnalysis } from "@/lib/db/repos";
 import { type Job, latestJob } from "@/lib/jobs/queue";
+import { jobError } from "./jobError";
 import { ENGINE_VERSION } from "./engine";
 
 /**
@@ -38,7 +39,7 @@ export async function repoState(repo: RepoRow): Promise<RepoState> {
     analysis,
     outdated,
     olderEngine,
-    job: showJob ? { id: job.id, status: job.status, progress: job.progress, error: job.error } : null,
+    job: showJob ? { id: job.id, status: job.status, progress: job.progress, error: job.status === "failed" ? jobError(job.error) : null } : null,
   };
 }
 

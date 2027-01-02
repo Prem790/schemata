@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useTurnstile } from "@/components/Turnstile";
+import { JOB_FAILED } from "@/lib/repo/jobError";
 
 const repos = (n: number) => `${n} ${n === 1 ? "repository" : "repositories"}`;
 
@@ -60,7 +61,7 @@ export function RepoActions({
   const router = useRouter();
   const [phase, setPhase] = useState<"idle" | "starting" | "running">(initial && initial.status !== "failed" ? "running" : "idle");
   const [progress, setProgress] = useState<string | null>(initial?.progress ?? null);
-  const [error, setError] = useState<{ message: string; signIn?: boolean; limited?: boolean } | null>(initial?.status === "failed" ? { message: friendly(initial.error) } : null);
+  const [error, setError] = useState<{ message: string; signIn?: boolean; limited?: boolean } | null>(initial?.status === "failed" ? { message: initial.error ?? JOB_FAILED } : null);
   // The bot check's script loads only when a guest clicks, so viewing a repository page never downloads it.
   const [armed, setArmed] = useState(false);
   const turnstile = useTurnstile(guest ? (armed ? turnstileSiteKey : undefined) : null);
@@ -80,7 +81,7 @@ export function RepoActions({
         if (s.state === "ready" || s.state === "none") return finish();
         if (s.state === "failed") {
           setPhase("idle");
-          setError({ message: friendly(s.error) });
+          setError({ message: s.error ?? JOB_FAILED });
           return;
         }
         setProgress(s.progress ?? (s.state === "queued" ? "Waiting for a free worker" : null));
@@ -188,12 +189,4 @@ export function RepoActions({
       {problem}
     </div>
   );
-}
-
-/** Errors from the worker, in words for people. */
-function friendly(error: string | null | undefined): string {
-  if (!error) return "The analysis didn't finish. Try again.";
-  if (/private|doesn't exist|refused|empty|no commits/i.test(error)) return error;
-  if (/rate limit/i.test(error)) return "GitHub is busy right now. Try again in a few minutes.";
-  return "The analysis didn't finish. Try again; it won't count against your allowance.";
 }

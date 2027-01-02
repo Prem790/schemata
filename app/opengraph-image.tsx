@@ -1,5 +1,5 @@
 import { linkCard } from "@/lib/og/card";
-import { ROUTE_CARD } from "@/lib/showcase/map";
+import { BUILT_IN } from "@/lib/showcase/map";
 
 // The link-preview image for chats and social posts (built once, at build time). The map is the homepage's own.
 export const alt = "Schemata. Map the repo. Design the rest.";
@@ -12,6 +12,6 @@ export default function OpenGraphImage() {
     titleSize: 62,
     line: "Follow a request through real code, or describe an idea and get the UML for it.",
     foot: "schemata.co.in",
-    map: ROUTE_CARD,
+    map: BUILT_IN.card,
   });
 }

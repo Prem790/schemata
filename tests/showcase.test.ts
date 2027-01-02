@@ -6,9 +6,12 @@ import { ANSWER } from "@/lib/showcase/answer";
 import { PRODUCTS, ROWS } from "@/lib/showcase/compare";
 import { DESIGN, KIT } from "@/lib/showcase/design";
 import { SHOWCASE_MAPS, SHOWCASE_REPO } from "@/lib/showcase/list";
-import { CITED, LAYERS, LEGS, MAP, STEPS, arrowExample } from "@/lib/showcase/map";
+import { BUILT_IN, makeShowcase } from "@/lib/showcase/map";
+import saved from "@/lib/showcase/requests.json";
 import { componentFromSpec, sequenceFromSpec } from "@/lib/uml/fromSpec";
 import { CAB_SPEC } from "./fixtures/cabSpec";
+
+const { map: MAP, steps: STEPS, legs: LEGS, layers: LAYERS, cited: CITED, solid, dotted } = BUILT_IN;
 
 // The homepage shows saved, real output. These catch a refresh (npm run showcase) that would leave a hole in it.
 describe("homepage examples", () => {
@@ -36,9 +39,16 @@ describe("homepage examples", () => {
   });
 
   it("shows one arrow read from the code, with its proof, and one that was inferred", () => {
-    const solid = arrowExample("code");
     expect(solid.file).toBeTruthy();
-    expect(arrowExample("inferred").file).toBeNull();
+    expect(dotted.file).toBeNull();
+  });
+
+  it("turns down a live map that would leave a hole in the page", () => {
+    const data = saved as unknown as Parameters<typeof makeShowcase>[0];
+    expect(makeShowcase(data)).not.toBeNull();
+    expect(makeShowcase({ ...data, flow: { ...data.flow, steps: data.flow.steps.slice(0, 3) } })).toBeNull();
+    expect(makeShowcase({ ...data, flow: { ...data.flow, steps: [...data.flow.steps, { ...data.flow.steps[0], part: "gone" }] } })).toBeNull();
+    expect(makeShowcase({ ...data, graph: { ...data.graph, edges: data.graph.edges.filter((e) => e.source === "code") } })).toBeNull();
   });
 
   it("lists the Build Kit's real files and quotes one word for word", () => {

@@ -1,4 +1,4 @@
-import { LAYERS, LEGS, MAP, STEPS } from "@/lib/showcase/map";
+import type { Showcase } from "@/lib/showcase/map";
 
 /*
  * The homepage's one real map, drawn on the server. Its markup is in the page once (MapSource), and every section
@@ -7,29 +7,29 @@ import { LAYERS, LEGS, MAP, STEPS } from "@/lib/showcase/map";
 
 const layers = ["areas", "lines", "boxes"] as const;
 
-export function MapSource() {
+export function MapSource({ show }: { show: Showcase }) {
   return (
     <svg width="0" height="0" className="absolute" aria-hidden focusable="false">
       {layers.map((l) => (
-        <g key={l} id={`sm-${l}`} dangerouslySetInnerHTML={{ __html: LAYERS[l] }} />
+        <g key={l} id={`sm-${l}`} dangerouslySetInnerHTML={{ __html: show.layers[l] }} />
       ))}
     </svg>
   );
 }
 
-export function Layer({ name, className }: { name: (typeof layers)[number]; className?: string }) {
+export function Layer({ show: { map }, name, className }: { show: Showcase; name: (typeof layers)[number]; className?: string }) {
   return (
-    <svg viewBox={`0 0 ${MAP.width} ${MAP.height}`} width={MAP.width} height={MAP.height} className={className} aria-hidden focusable="false">
+    <svg viewBox={`0 0 ${map.width} ${map.height}`} width={map.width} height={map.height} className={className} aria-hidden focusable="false">
       <use href={`#sm-${name}`} />
     </svg>
   );
 }
 
 /** The flow's arrows, lit. `data-leg` is the step an arrow leads to. */
-export function RouteLines() {
+export function RouteLines({ show }: { show: Showcase }) {
   return (
     <g fill="none" strokeLinejoin="round" strokeLinecap="round">
-      {LEGS.map((l, i) => (
+      {show.legs.map((l, i) => (
         <g key={i} className="leg" data-leg={i + 1}>
           <path className="leg-band" d={l.d} />
           <path className="leg-line" d={l.d} />
@@ -48,10 +48,10 @@ export function RouteLines() {
   );
 }
 
-export function RouteBoxes() {
+export function RouteBoxes({ show }: { show: Showcase }) {
   return (
     <g fill="none">
-      {STEPS.map((s, i) => (
+      {show.steps.map((s, i) => (
         <g key={s.part} className="stop" data-stop={i}>
           <Outline {...s.box} round={s.actor} />
         </g>
@@ -71,14 +71,15 @@ export function Outline({ x, y, width, height, round = false }: { x: number; y: 
 }
 
 /** The flat map with the flow lit, all in one plane. */
-export function FlatMap() {
+export function FlatMap({ show }: { show: Showcase }) {
+  const { map } = show;
   return (
-    <svg viewBox={`0 0 ${MAP.width} ${MAP.height}`} width={MAP.width} height={MAP.height} className="block overflow-visible" aria-hidden focusable="false">
+    <svg viewBox={`0 0 ${map.width} ${map.height}`} width={map.width} height={map.height} className="block overflow-visible" aria-hidden focusable="false">
       <use href="#sm-areas" />
       <use href="#sm-lines" />
-      <RouteLines />
+      <RouteLines show={show} />
       <use href="#sm-boxes" />
-      <RouteBoxes />
+      <RouteBoxes show={show} />
     </svg>
   );
 }

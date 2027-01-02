@@ -6,6 +6,7 @@ import { captureServer, visitor } from "@/lib/analytics/server";
 import { guestCookieHeader, guestIdentity } from "@/lib/guest/cookie";
 import { checkBudget, warnOnSpend } from "@/lib/db/usageLog";
 import { verifyTurnstile } from "@/lib/guest/turnstile";
+import { orUnavailable } from "@/lib/http/unavailable";
 import { readJson } from "@/lib/http/json";
 import { z } from "zod";
 import { config } from "@/lib/config";
@@ -110,14 +111,16 @@ async function reserve(
     await warnOnSpend(client);
     return { id: event.id as string };
   } catch (e) {
-    await client.query("ROLLBACK");
+    await client.query("ROLLBACK").catch(() => {});
     throw e;
   } finally {
     client.release();
   }
 }
 
-export async function POST(req: Request) {
+export const POST = orUnavailable(ask, (message) => fail(503, message));
+
+async function ask(req: Request) {
   if (!req.headers.get("content-type")?.startsWith("application/json"))
     return fail(400, "Invalid request");
   const json = await readJson(req);

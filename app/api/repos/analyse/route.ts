@@ -8,6 +8,7 @@ import { guestCookieHeader, guestIdentity } from "@/lib/guest/cookie";
 import { verifyTurnstile } from "@/lib/guest/turnstile";
 import { activeJob, deleteEvent, enqueue } from "@/lib/jobs/queue";
 import type { RepoJobPayload } from "@/lib/jobs/repoAnalysis";
+import { orUnavailable } from "@/lib/http/unavailable";
 import { lookupAllowance } from "@/lib/repo/allowance";
 import { checkRepo } from "@/lib/repo/check";
 import { parseRepoName } from "@/lib/repo/names";
@@ -39,7 +40,7 @@ const fail = (status: number, code: string, message: string, extra: Record<strin
  * (an analysis of the same commit is under way, nothing counted), or 202 { status: "queued", jobId } (counted, except
  * for admins: their runs only count towards the budget).
  */
-export async function POST(req: Request) {
+export const POST = orUnavailable(async (req: Request) => {
   if (!dbEnabled()) return fail(503, "not_configured", "Repository analysis needs a database on this server.");
   const json = await readJson(req);
   if (json.tooLarge) return fail(413, "body_too_large", "Request body exceeds 8 KB.");
@@ -106,4 +107,4 @@ export async function POST(req: Request) {
   }
   captureServer("repo_analysis_started", distinctId, { repo: `${repo.owner}/${repo.name}`, stars: repo.stars, kind: userId ? "user" : "guest" });
   return withCookie(NextResponse.json({ status: "queued", jobId: job.id }, { status: 202 }));
-}
+});

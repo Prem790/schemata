@@ -1,5 +1,6 @@
 import { dbEnabled } from "@/lib/db/pool";
 import { getRepo, servedAnalysis } from "@/lib/db/repos";
+import { orUnavailable } from "@/lib/http/unavailable";
 import { repoSvg } from "@/lib/repo/export";
 import { parseRepoName } from "@/lib/repo/names";
 
@@ -7,7 +8,7 @@ import { parseRepoName } from "@/lib/repo/names";
  * A saved map as a picture, for the gallery's cards. Reads what is stored and nothing else. The address names the
  * commit, so a browser may keep it; the short life is for maps drawn again at the same commit by a newer engine.
  */
-export async function GET(req: Request) {
+export const GET = orUnavailable(async (req: Request) => {
   const q = new URL(req.url).searchParams;
   const names = parseRepoName(q.get("owner") ?? "", q.get("name") ?? "");
   const sha = q.get("sha") ?? "";
@@ -25,4 +26,4 @@ export async function GET(req: Request) {
       "X-Content-Type-Options": "nosniff",
     },
   });
-}
+});

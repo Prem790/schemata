@@ -22,6 +22,8 @@ import {
   guestDesignLines,
   lastGuestPrompt,
 } from "@/lib/guest/state";
+import { startOnce } from "@/lib/http/once";
+import { reportProblem } from "@/lib/problems";
 import { readJson } from "@/lib/http/json";
 import { verifyTurnstile } from "@/lib/guest/turnstile";
 import { PROMPT_VERSION } from "@/lib/llm/prompts";
@@ -45,6 +47,9 @@ import {
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
+
+/** For a failure we didn't foresee. The details are in Sentry. */
+const BROKEN = "Something went wrong on our side. Try again in a minute.";
 
 function error(status: number, code: string, message: string) {
   return NextResponse.json({ error: { code, message } }, { status });
@@ -161,10 +166,7 @@ async function prepareSave(
     try {
       limit = await startGeneration(userId, clientNetwork(req), viaApiKey);
     } catch (err) {
-      console.error(
-        "[generate] could not check limits:",
-        (err as Error).message,
-      );
+      reportProblem("database", "could not check limits", err);
       return {
         response: error(
           503,
@@ -211,10 +213,7 @@ async function prepareSave(
       eventId,
     };
   } catch (err) {
-    console.error(
-      "[generate] could not prepare saving:",
-      (err as Error).message,
-    );
+    reportProblem("database", "could not prepare saving", err);
     // Without a user or a limit check we don't generate; past that point, the diagrams are still produced.
     if (!userId || !eventId)
       return {
@@ -277,7 +276,7 @@ async function prepareGuest(
   try {
     limit = await startGuestGeneration(guest.id, ip);
   } catch (err) {
-    console.error("[generate] could not check guest limits:", (err as Error).message);
+    reportProblem("database", "could not check guest limits", err);
     return { response: error(503, "limits_unavailable", "Can't check usage limits right now. Try again in a minute.") };
   }
   if (!limit.ok) return { response: limitError(visitor(req, "guest:" + guest.id), limit) };
@@ -393,7 +392,8 @@ export async function POST(req: Request) {
   try {
     llm = await getProvider();
   } catch (err) {
-    return error(500, "llm_not_configured", (err as Error).message);
+    reportProblem("ai", "not set up", err);
+    return error(503, "llm_not_configured", "New designs can't be made right now. Try again later.");
   }
 
   // Signed in, the owner's API token, or a guest (only where there is a database to count guest designs).
@@ -416,10 +416,18 @@ export async function POST(req: Request) {
     followUp: !!(body.conversation_id || body.guest_state),
   };
 
+  // A double click, or a request the browser sent twice: one design, paid for once.
+  const { turnstile_token: _, ...same } = body;
+  const done = startOnce(userId ?? guestId?.id ?? body.user_email ?? "api", same);
+  if (!done) return withGuestCookie(error(409, "duplicate", "You just sent this. The design is already being made."));
+
   const save = guestId
     ? await prepareGuest(req, body, normalized.types, guestId)
     : await prepareSave(req, body, normalized.types, userId);
-  if (save.response) return withGuestCookie(save.response);
+  if (save.response) {
+    done();
+    return withGuestCookie(save.response);
+  }
   const recorder = save.target ? createRecorder(save.target, llm.model) : null;
   const guest = save.guest;
   const prompt = save.generationPrompt ?? body.prompt;
@@ -446,12 +454,17 @@ export async function POST(req: Request) {
         lines,
         { feedbackHints: save.feedbackHints },
       );
+    } catch (err) {
+      Sentry.captureException(err);
+      recorder?.record({ event: "error", data: { message: BROKEN } });
+      return withGuestCookie(error(500, "generation_failed", BROKEN));
     } finally {
+      done();
       await finish(save.eventId, result?.status ?? "failed", startedAt, usage.calls, who);
     }
     await recorder?.flush();
     const guestOut = guest ? await guestResult(req, guest) : null;
-    const done = events.find((e) => e.event === "done");
+    const ended = events.find((e) => e.event === "done");
     return withGuestCookie(
       NextResponse.json({
         status: result.status,
@@ -481,7 +494,7 @@ export async function POST(req: Request) {
         answer: result.answer ?? null,
         spec: result.spec,
         diagrams: result.diagrams.map(({ attempts, ...d }) => d),
-        timings: done?.event === "done" ? done.data : null,
+        timings: ended?.event === "done" ? ended.data : null,
         guest_state: guestOut?.token ?? null,
         guest_remaining: guestOut?.remaining ?? null,
       }),
@@ -533,8 +546,9 @@ export async function POST(req: Request) {
         );
       } catch (err) {
         Sentry.captureException(err);
-        emit({ event: "error", data: { message: (err as Error).message } });
+        emit({ event: "error", data: { message: BROKEN } });
       } finally {
+        done();
         const ended = doneEvent as GenerationEvent | null;
         await finish(save.eventId, ended?.event === "done" ? ended.data.status : "failed", startedAt, usage.calls, who);
         if (recorder && !(await recorder.flush())) {

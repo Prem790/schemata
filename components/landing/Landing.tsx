@@ -9,7 +9,8 @@ import { ANSWER } from "@/lib/showcase/answer";
 import { CHECKED, PRODUCTS, ROWS, SOURCES, WHEN } from "@/lib/showcase/compare";
 import { DESIGN, KIT } from "@/lib/showcase/design";
 import { SHOWCASE_MAPS, SHOWCASE_REPO } from "@/lib/showcase/list";
-import { CITED, MAP, STEPS, arrowExample } from "@/lib/showcase/map";
+import type { Pictures } from "@/lib/showcase/live";
+import type { Showcase } from "@/lib/showcase/map";
 import { DIAGRAM_GROUPS, DIAGRAM_LABELS } from "@/lib/uml/types";
 import { HeroInput } from "./HeroInput";
 import { HeroRoute, Walkthrough } from "./Route";
@@ -17,7 +18,6 @@ import { FlatMap, Layer, MapCrop, MapSource, Outline, RouteBoxes, RouteLines } f
 import { SiteFooter } from "./SiteNav";
 
 const [owner, name] = SHOWCASE_REPO.split("/");
-const size = { width: MAP.width, height: MAP.height };
 
 export const QUESTIONS: [string, React.ReactNode][] = [
   [
@@ -57,10 +57,11 @@ function Title({ children, text }: { children: React.ReactNode; text?: React.Rea
 
 const quiet = "inline-flex min-h-11 items-center gap-1.5 font-semibold underline decoration-input underline-offset-4 transition-colors hover:text-link";
 
-export function Landing({ maxTypes }: { maxTypes: number }) {
-  const solid = arrowExample("code");
-  const dotted = arrowExample("inferred");
-  const cited = CITED[0];
+/** `show` and `pictures`: the live maps (lib/showcase/live.ts). */
+export function Landing({ maxTypes, show, pictures }: { maxTypes: number; show: Showcase; pictures: Pictures }) {
+  const { map, steps, solid, dotted } = show;
+  const size = { width: map.width, height: map.height };
+  const cited = show.cited[0];
   const folders = [...new Set(KIT.files.map((f) => f.split("/").slice(0, -1).join("/")))].filter(Boolean);
   return (
     <div className="launch">
@@ -69,7 +70,7 @@ export function Landing({ maxTypes }: { maxTypes: number }) {
       <main>
         <section className="hero">
           <div className="repo-paper">
-            <MapSource />
+            <MapSource show={show} />
           </div>
           <div className="hero-copy">
             <h1>
@@ -80,17 +81,17 @@ export function Landing({ maxTypes }: { maxTypes: number }) {
             <p className="lead">Follow a request through real code, or describe an idea and get the UML for it.</p>
             <HeroInput maxTypes={maxTypes} />
           </div>
-          <HeroRoute steps={STEPS} title={MAP.flow} repo={SHOWCASE_REPO} size={size}>
+          <HeroRoute steps={steps} title={map.flow} repo={SHOWCASE_REPO} size={size}>
             <div data-pan className="slab repo-paper">
               <div className="slab-sheet map-paper" />
-              <Layer name="areas" />
-              <svg viewBox={`0 0 ${MAP.width} ${MAP.height}`} className="slab-lines" aria-hidden focusable="false">
+              <Layer show={show} name="areas" />
+              <svg viewBox={`0 0 ${map.width} ${map.height}`} className="slab-lines" aria-hidden focusable="false">
                 <use href="#sm-lines" />
-                <RouteLines />
+                <RouteLines show={show} />
               </svg>
-              <svg viewBox={`0 0 ${MAP.width} ${MAP.height}`} className="slab-boxes" aria-hidden focusable="false">
+              <svg viewBox={`0 0 ${map.width} ${map.height}`} className="slab-boxes" aria-hidden focusable="false">
                 <use href="#sm-boxes" />
-                <RouteBoxes />
+                <RouteBoxes show={show} />
               </svg>
             </div>
           </HeroRoute>
@@ -99,8 +100,8 @@ export function Landing({ maxTypes }: { maxTypes: number }) {
         <section className="wide" id="maps">
           <Title text="A map comes with its main flows, played step by step. This is one from psf/requests. Each step names the part and its file, and says whether the arrow was seen in the code.">Follow one request through the code</Title>
           <div className="mt-8">
-            <Walkthrough steps={STEPS} source={githubUrl(owner, name, MAP.sha, "")} size={size}>
-              <FlatMap />
+            <Walkthrough steps={steps} source={githubUrl(owner, name, map.sha, "")} size={size}>
+              <FlatMap show={show} />
             </Walkthrough>
           </div>
           <FunnelLink intent="try_example" href={`/${SHOWCASE_REPO}`} prefetch={false} className={`${quiet} mt-4`}>
@@ -118,7 +119,7 @@ export function Landing({ maxTypes }: { maxTypes: number }) {
                 <p className="mt-3 text-sm text-muted-foreground">
                   From{" "}
                   {ANSWER.paths.map((p) => (
-                    <a key={p} href={githubUrl(owner, name, MAP.sha, p)} target="_blank" rel="noopener noreferrer" className="break-all font-mono text-xs text-foreground underline decoration-input underline-offset-4 hover:text-link">
+                    <a key={p} href={githubUrl(owner, name, map.sha, p)} target="_blank" rel="noopener noreferrer" className="break-all font-mono text-xs text-foreground underline decoration-input underline-offset-4 hover:text-link">
                       {p}
                     </a>
                   ))}
@@ -148,14 +149,13 @@ export function Landing({ maxTypes }: { maxTypes: number }) {
           </div>
           <ul className="gallery-wall">
             {SHOWCASE_MAPS.map((m) => {
-              const file = m.slug.split("/")[1];
               return (
                 <li key={m.slug}>
                   <FunnelLink intent="try_example" href={`/${m.slug}`} prefetch={false} className="map-card group">
                     <span className="map-card-picture">
                       {(["light", "dark"] as const).map((t) => (
                         // eslint-disable-next-line @next/next/no-img-element
-                        <img key={t} src={`/showcase/${file}-${t}.svg`} alt="" loading="lazy" decoding="async" className={t === "light" ? "dark:hidden" : "hidden dark:block"} />
+                        <img key={t} src={pictures[m.slug][t]} alt="" loading="lazy" decoding="async" className={t === "light" ? "dark:hidden" : "hidden dark:block"} />
                       ))}
                     </span>
                     <span className="block p-5">

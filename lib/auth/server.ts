@@ -3,6 +3,9 @@ import { emailOTP, haveIBeenPwned } from "better-auth/plugins";
 import type { Pool } from "pg";
 import { captureServer } from "@/lib/analytics/server";
 import { config } from "@/lib/config";
+import { recordAction } from "@/lib/db/audit";
+import { clientNetwork } from "@/lib/http/clientIp";
+import { network } from "@/lib/http/network";
 import { db, dbEnabled } from "@/lib/db/pool";
 import { sendEmail, sendEmailLater } from "@/lib/email/send";
 import { codeEmail, existingAccountEmail } from "@/lib/email/templates";
@@ -111,12 +114,24 @@ export function createAuth(pool: Pool, overrides?: { socialProviders?: BetterAut
       },
       // A Google or GitHub account was just linked to an existing user: never change their name, and use the
       // provider's picture only when they have none.
+      // Every way of signing in makes a session: a password, a confirmed code, Google or GitHub.
+      session: {
+        create: {
+          after: async (session, ctx) => {
+            const path = ctx?.path ?? "";
+            const provider = (ctx?.params as { id?: string } | undefined)?.id;
+            const how = path.includes("callback") ? (provider ?? "social") : path.includes("verify-email") ? "confirmed email" : "password";
+            await recordAction("signed_in", { userId: session.userId, ip: session.ipAddress ? network(session.ipAddress) : null, detail: how });
+          },
+        },
+      },
       user: {
         // Product analytics: a new account, and how it was made (email, google or github).
         create: {
           after: async (user, ctx) => {
             const path = ctx?.path ?? "";
             const provider = (ctx?.params as { id?: string } | undefined)?.id;
+            await recordAction("account_created", { userId: user.id, email: user.email, detail: path.includes("callback") ? (provider ?? "social") : "email" });
             captureServer("user_signed_up", user.id, { method: path.includes("callback") ? (provider ?? "social") : "email" });
           },
         },
@@ -151,6 +166,9 @@ export function createAuth(pool: Pool, overrides?: { socialProviders?: BetterAut
       maxPasswordLength: MAX_PASSWORD_LENGTH,
       // A reset signs the user out everywhere, so whoever knew the old password is cut off.
       revokeSessionsOnPasswordReset: true,
+      onPasswordReset: async ({ user }, request) => {
+        await recordAction("password_reset", { userId: user.id, email: user.email, ip: request ? clientNetwork(request) : null });
+      },
       // Sign-up never says whether an email is registered; the owner of the address is told by email instead.
       onExistingUserSignUp: async ({ user }) => {
         await sendEmail(existingAccountEmail(user.email, appUrl));

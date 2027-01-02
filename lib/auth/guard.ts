@@ -101,7 +101,7 @@ function fields(path: string, body: Record<string, unknown>): Record<string, unk
   return body;
 }
 
-export function createAuthGuard({ limits }: { limits: boolean }) {
+export function createAuthGuard({ limits, onWrongPassword }: { limits: boolean; onWrongPassword?: (email: string, req: Request) => Promise<void> }) {
   const passwords = new Counter(PASSWORD);
   const emailsTo = new Counter(EMAILS_TO);
   const emailsBy = new Counter(EMAILS_BY);
@@ -130,6 +130,7 @@ export function createAuthGuard({ limits }: { limits: boolean }) {
       const res = await next();
       if (res.ok) passwords.clear(email);
       else if (res.status !== 401) passwords.giveBack(email); // not a wrong password
+      else await onWrongPassword?.(email, req);
       return res;
     }
     if (SENDS_EMAIL.has(path)) {

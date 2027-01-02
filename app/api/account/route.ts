@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { captureServer } from "@/lib/analytics/server";
+import { recordAction } from "@/lib/db/audit";
 import { dbEnabled } from "@/lib/db/pool";
 import * as store from "@/lib/db/store";
 import { readJson } from "@/lib/http/json";
-import { currentUser } from "@/lib/session";
+import { clientNetwork, currentUser } from "@/lib/session";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -38,6 +39,7 @@ export async function DELETE(req: Request) {
     return NextResponse.json({ error: { code: "db_unavailable", message: "Couldn't delete the account. Try again in a minute." } }, { status: 503 });
   }
 
+  await recordAction("account_deleted", { email: user.email, ip: clientNetwork(req) });
   captureServer("account_deleted", user.id);
   const res = NextResponse.json({ deleted: true });
   for (const name of COOKIES) {

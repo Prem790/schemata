@@ -13,6 +13,26 @@ export type Leg = { d: string; label: { x: number; y: number; width: number; hei
 export type ArrowExample = { from: string; to: string; file: string | null; target: string | null; view: Box };
 export type Showcase = ReturnType<typeof build>;
 
+/**
+ * The shapes (width / height) the arrow examples' frame takes between a small phone and a wide screen: `.arrow-crop` in
+ * app/launch.css has a fixed height and a width that follows the page.
+ */
+export const ARROW_FRAME = { narrowest: 1, widest: 2.4 };
+
+/**
+ * The view around some boxes, with room added until all of them stay visible in every frame above. MapCrop fills its
+ * frame ("slice"), so a view wider than the frame loses its sides, and a taller one its top and bottom.
+ */
+function framed(boxes: Box[], margin = 24): Box {
+  const left = Math.min(...boxes.map((b) => b.x)) - margin;
+  const top = Math.min(...boxes.map((b) => b.y)) - margin;
+  const w = Math.max(...boxes.map((b) => b.x + b.width)) + margin - left;
+  const h = Math.max(...boxes.map((b) => b.y + b.height)) + margin - top;
+  const width = Math.max(w, h * ARROW_FRAME.widest);
+  const height = Math.max(h, w / ARROW_FRAME.narrowest);
+  return { x: left - (width - w) / 2, y: top - (height - h) / 2, width, height };
+}
+
 function build({ sha, graph, layout, flow }: Data) {
   const shapes = diagramShapes(graph, layout);
   const node = (id: string): DiagramNode => shapes.nodes.find((n) => n.id === id)!;
@@ -36,14 +56,13 @@ function build({ sha, graph, layout, flow }: Data) {
     // An arrow between two parts of the repository says more than one from a person.
     const e = onRoute.find((x) => [x.from, x.to].every((id) => node(id).shape === "part")) ?? onRoute[0];
     const [a, b] = [node(e.from), node(e.to)];
-    const x = Math.min(a.x, b.x) - 24;
-    const y = Math.min(a.y, b.y) - 24;
+    const label = shapes.edges.find((x) => x.from === e.from && x.to === e.to)?.label;
     return {
       from: a.label,
       to: b.label,
       file: e.evidence?.file ?? null,
       target: e.evidence && "target" in e.evidence ? (e.evidence.target ?? null) : null,
-      view: { x, y, width: Math.max(a.x + a.width, b.x + b.width) + 24 - x, height: Math.max(a.y + a.height, b.y + b.height) + 24 - y },
+      view: framed(label ? [a, b, label] : [a, b]),
     };
   };
 

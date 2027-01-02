@@ -419,4 +419,30 @@ export const MIGRATIONS: { id: string; sql: string }[] = [
       ALTER TABLE repos ADD COLUMN unavailable_at timestamptz;
     `,
   },
+  {
+    id: "018_audit_and_imports",
+    sql: `
+      -- Important actions: sign-ins, password resets, deleted accounts, admin visits. "who" is a code made from the
+      -- email, which can be compared but not read back. Rows are deleted after 90 days.
+      CREATE TABLE audit_log (
+        id       bigserial PRIMARY KEY,
+        at       timestamptz NOT NULL DEFAULT now(),
+        action   text NOT NULL,
+        user_id  uuid REFERENCES users(id) ON DELETE SET NULL,
+        who      text,
+        ip       text,
+        detail   text
+      );
+      CREATE INDEX audit_log_at ON audit_log (at);
+      CREATE INDEX audit_log_user ON audit_log (user_id);
+
+      -- Which guest chat a conversation was saved from, so saving the same one twice makes one conversation.
+      ALTER TABLE conversations ADD COLUMN import_key text;
+      CREATE UNIQUE INDEX conversations_import ON conversations (user_id, import_key) WHERE deleted_at IS NULL;
+
+      -- Errors saved before this held the AI provider's own words or our internal addresses.
+      UPDATE versions SET error = 'The design couldn''t be made.' WHERE error ~* 'openai|gemini|api key|https?://|ECONN|timed out after';
+      UPDATE diagrams SET error = 'The diagram couldn''t be drawn.' WHERE error ~* 'openai|gemini|api key|https?://|ECONN|timed out after';
+    `,
+  },
 ];

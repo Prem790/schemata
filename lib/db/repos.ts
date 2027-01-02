@@ -159,6 +159,11 @@ export async function galleryLanguages(minStars = 10): Promise<string[]> {
   return rows.map(r => r.language);
 }
 
+export async function countGallery(minStars = 10, language?: string): Promise<number> {
+  const { rows } = await (await db()).query<{ n: number }>(`SELECT count(*)::int AS n ${galleryRows} AND ($3::text IS NULL OR a.language = $3)`, [showMock(), minStars, language?.replaceAll("\0", "") || null]);
+  return rows[0].n;
+}
+
 export async function listGallery(limit: number, offset = 0, minStars = 10, language?: string): Promise<GalleryItem[]> {
   const { rows } = await (await db()).query<GalleryItem>(
     `SELECT r.owner, r.name, r.stars, a.summary, a.language, a.sha, a.drawn, a.created_at AS "analysedAt"

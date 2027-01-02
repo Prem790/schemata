@@ -5,8 +5,11 @@ import { repoPagePath } from "@/lib/repo/names";
 
 const SITE = process.env.APP_URL || "https://schemata.co.in";
 
-// Rebuilt at most once an hour.
-export const revalidate = 3600;
+// Made when it is asked for. A copy made during the build would have no repositories, and every deploy would bring it back.
+export const dynamic = "force-dynamic";
+/** The repositories are read again after this long; between, the last list is used. */
+const KEEP_MS = 10 * 60_000;
+let kept: { at: number; repos: Awaited<ReturnType<typeof listGallery>> } | null = null;
 
 /** Public pages, the repository gallery, and every analysed repository with 10+ stars (the indexable ones). */
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
@@ -20,10 +23,11 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   ];
   if (!dbEnabled()) return pages;
   try {
-    const repos = await listGallery(5000);
+    if (!kept || Date.now() - kept.at > KEEP_MS) kept = { at: Date.now(), repos: await listGallery(5000) };
+    const repos = kept.repos;
     return [
       ...pages,
-      ...repos.map((r) => ({ url: `${SITE}${repoPagePath(r.owner, r.name)}`, lastModified: r.analysedAt, changeFrequency: "weekly" as const, priority: 0.6 })),
+      ...repos.map((r) => ({ url: `${SITE}${repoPagePath(r.owner, r.name)}`, lastModified: r.analysedAt, changeFrequency: "daily" as const, priority: 0.6 })),
     ];
   } catch {
     return pages;

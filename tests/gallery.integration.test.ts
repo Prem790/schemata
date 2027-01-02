@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { db } from "@/lib/db/pool";
-import { galleryLanguages, listGallery } from "@/lib/db/repos";
+import { countGallery, galleryLanguages, listGallery } from "@/lib/db/repos";
 import { isolatedDatabase } from "./helpers/askDb";
 describe.skipIf(!process.env.TEST_DATABASE_URL)("gallery selection", () => {
   isolatedDatabase();
@@ -26,6 +26,7 @@ INSERT INTO repo_analyses(repo_id,sha,graph,facts,created_at) SELECT id,'abc','{
       "newer",
       "another",
     ]);
+    expect([await countGallery(), await countGallery(10, "Go"), await countGallery(10, "Rust")]).toEqual([3, 2, 0]);
     expect(await galleryLanguages()).toEqual(["Go", "Python"]);
     expect((await listGallery(1, 1, 10, "Go")).map((r) => r.name)).toEqual([
       "another",

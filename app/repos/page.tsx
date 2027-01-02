@@ -6,7 +6,7 @@ import { LanguageFilter } from "@/components/repo/LanguageFilter";
 import { MapCard } from "@/components/repo/MapCard";
 import { RepoShell } from "@/components/repo/RepoScreen";
 import { dbEnabled } from "@/lib/db/pool";
-import { galleryLanguages, listGallery } from "@/lib/db/repos";
+import { countGallery, galleryLanguages, listGallery } from "@/lib/db/repos";
 import { currentUser } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
@@ -16,7 +16,7 @@ export const metadata: Metadata = {
   alternates: { canonical: "/repos" },
 };
 
-const PER_PAGE = 24;
+const PER_PAGE = 10;
 const pageLink = "inline-flex min-h-11 items-center gap-2 rounded-md px-3 font-semibold transition-colors hover:bg-accent";
 
 /** The gallery: analysed public repositories with 10 or more stars, most stars first. */
@@ -24,9 +24,10 @@ export default async function ReposPage({ searchParams }: { searchParams: Promis
   const params = await searchParams;
   const page = Math.max(1, Math.min(250, Number.parseInt(params.page ?? "1", 10) || 1));
   const language = typeof params.language === "string" ? params.language.trim().slice(0, 80) : "";
-  const [items, languages] = dbEnabled()
-    ? await Promise.all([listGallery(PER_PAGE + 1, (page - 1) * PER_PAGE, 10, language), galleryLanguages()])
-    : [[], []];
+  const [items, languages, total] = dbEnabled()
+    ? await Promise.all([listGallery(PER_PAGE, (page - 1) * PER_PAGE, 10, language), galleryLanguages(), countGallery(10, language)])
+    : [[], [], 0];
+  const pages = Math.ceil(total / PER_PAGE);
   const pageUrl = (n: number) => "/repos?" + new URLSearchParams({ page: String(n), ...(language ? { language } : {}) });
   const user = dbEnabled() ? await currentUser(new Request("http://localhost/", { headers: await headers() })) : null;
   return (
@@ -54,7 +55,7 @@ export default async function ReposPage({ searchParams }: { searchParams: Promis
         <>
           <h2 className="sr-only">Maps, most stars first</h2>
           <ul className="gallery-list">
-            {items.slice(0, PER_PAGE).map((r, i) => (
+            {items.map((r, i) => (
               <li key={`${r.owner}/${r.name}`}>
                 <MapCard repo={r} first={i < 3} />
               </li>
@@ -62,17 +63,20 @@ export default async function ReposPage({ searchParams }: { searchParams: Promis
           </ul>
         </>
       )}
-      {items.length > 0 && (page > 1 || items.length > PER_PAGE) && (
-        <nav className="flex justify-between" aria-label="Pages">
+      {items.length > 0 && pages > 1 && (
+        <nav className="grid grid-cols-[1fr_auto_1fr] items-center" aria-label="Pages">
           {page > 1 ? (
-            <Link href={pageUrl(page - 1)} className={pageLink}>
+            <Link href={pageUrl(page - 1)} className={`${pageLink} justify-self-start`}>
               <ArrowLeft className="size-4" aria-hidden /> Previous
             </Link>
           ) : (
             <span />
           )}
-          {items.length > PER_PAGE && (
-            <Link href={pageUrl(page + 1)} className={pageLink}>
+          <span className="text-sm tabular-nums text-muted-foreground">
+            Page {page} of {pages}
+          </span>
+          {page < pages && (
+            <Link href={pageUrl(page + 1)} className={`${pageLink} justify-self-end`}>
               Next <ArrowRight className="size-4" aria-hidden />
             </Link>
           )}

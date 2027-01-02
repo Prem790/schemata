@@ -1,11 +1,25 @@
 import { config } from "@/lib/config";
-import { type JsonRequest, type JsonResponse, type LlmProvider, withTimeout, isDesignCall } from "./provider";
+import {
+  MAX_OUTPUT_TOKENS,
+  type FailedAttempt,
+  type JsonRequest,
+  type JsonResponse,
+  type LlmProvider,
+  TimeoutError,
+  WastedCallError,
+  checkInput,
+  isDesignCall,
+  parseAnswer,
+  timeoutTokens,
+  withAttempts,
+  withTimeout,
+} from "./provider";
 
 const RETRYABLE = new Set([429, 500, 502, 503, 504]);
 const BACKOFF_MS = [1500, 4000];
 /** Optional request settings; models differ in which they accept, so a rejected one is dropped and remembered. */
-type OptionalParam = "temperature" | "reasoning_effort" | "response_format";
-const OPTIONAL: OptionalParam[] = ["temperature", "reasoning_effort", "response_format"];
+type OptionalParam = "temperature" | "reasoning_effort" | "response_format" | "max_completion_tokens";
+const OPTIONAL: OptionalParam[] = ["temperature", "reasoning_effort", "response_format", "max_completion_tokens"];
 const unsupported = new Map<string, Set<OptionalParam>>();
 
 class OpenAIError extends Error {
@@ -44,7 +58,8 @@ export class OpenAIProvider implements LlmProvider {
   }
 
   async generateJson(req: JsonRequest): Promise<JsonResponse> {
-    const failedAttempts: NonNullable<JsonResponse["failedAttempts"]> = [];
+    checkInput(req);
+    const failedAttempts: FailedAttempt[] = [];
     let lastError: unknown;
     for (let attempt = 0; attempt <= BACKOFF_MS.length; attempt++) {
       const started = Date.now();
@@ -56,14 +71,15 @@ export class OpenAIProvider implements LlmProvider {
         const status = (err as OpenAIError).status;
         const retry = status !== undefined && RETRYABLE.has(status) && attempt < BACKOFF_MS.length;
         const wait = retry ? BACKOFF_MS[attempt] : 0;
-        failedAttempts.push({ model: this.model, error: (err as Error).message.slice(0, 160), ms: Date.now() - started + wait });
+        failedAttempts.push({ model: this.model, error: (err as Error).message.slice(0, 160), ms: Date.now() - started + wait,
+          ...(err instanceof WastedCallError ? { tokensIn: err.tokensIn, tokensOut: err.tokensOut } : {}) });
         if (!retry) break;
         await new Promise((r) => setTimeout(r, wait));
       }
     }
     const e = lastError as OpenAIError;
-    if (e?.status === 429) throw new Error(`OpenAI rate limit or quota reached for ${this.model}: ${e.message}`);
-    throw lastError;
+    if (e?.status === 429) throw withAttempts(new Error(`OpenAI rate limit or quota reached for ${this.model}: ${e.message}`), failedAttempts);
+    throw withAttempts(lastError, failedAttempts);
   }
 
   /** One call; if the model rejects an optional setting, drop it (and remember) and call again. */
@@ -100,6 +116,8 @@ export class OpenAIProvider implements LlmProvider {
         ? { type: "json_object" }
         : { type: "json_schema", json_schema: { name: `${req.purpose}_output`, schema: req.jsonSchema, strict: false } },
     };
+    // Older OpenAI-compatible servers only know the previous name of this setting.
+    body[skip.has("max_completion_tokens") ? "max_tokens" : "max_completion_tokens"] = MAX_OUTPUT_TOKENS[req.purpose];
     if (!skip.has("temperature")) body.temperature = req.temperature;
     if (!skip.has("reasoning_effort") && req.thinking) body.reasoning_effort = req.thinking;
 
@@ -111,14 +129,15 @@ export class OpenAIProvider implements LlmProvider {
       body: JSON.stringify(body),
       signal: controller.signal,
     });
-    let res: Response;
-    try {
-      res = await withTimeout(request, timeout, `OpenAI ${req.purpose} call (${this.model})`);
-    } catch (err) {
+    // The answer's text is part of the wait: a server can send its headers at once and the rest never.
+    const answer = request.then(async (res) => ({ res, json: await res.json().catch(() => null) }));
+    const { res, json } = await withTimeout(answer, timeout, `OpenAI ${req.purpose} call (${this.model})`).catch((err) => {
       controller.abort();
-      throw err;
-    }
-    const payload = (await res.json().catch(() => null)) as {
+      if (!(err instanceof TimeoutError)) throw err;
+      const t = timeoutTokens(req, timeout);
+      throw new WastedCallError(err.message, t.tokensIn, t.tokensOut, true);
+    });
+    const payload = json as {
       error?: { message?: string; param?: string };
       choices?: { message?: { content?: string | null; refusal?: string | null }; finish_reason?: string }[];
       usage?: { prompt_tokens?: number; completion_tokens?: number };
@@ -127,20 +146,14 @@ export class OpenAIProvider implements LlmProvider {
       throw new OpenAIError(`OpenAI error ${res.status}: ${payload?.error?.message ?? res.statusText}`, res.status, payload?.error?.param ?? undefined);
     }
     const choice = payload?.choices?.[0];
-    if (choice?.message?.refusal) throw new OpenAIError(`OpenAI refused the ${req.purpose} step: ${choice.message.refusal}`);
-    if (choice?.finish_reason === "length") throw new OpenAIError(`OpenAI answer for the ${req.purpose} step was cut off (too long).`);
-    const text = choice?.message?.content ?? "";
-    let data: unknown;
-    try {
-      data = JSON.parse(text);
-    } catch {
-      throw new OpenAIError(`OpenAI returned invalid JSON for the ${req.purpose} step.`);
-    }
+    const tokensIn = payload?.usage?.prompt_tokens ?? 0;
+    const tokensOut = payload?.usage?.completion_tokens ?? 0;
+    if (choice?.message?.refusal) throw new WastedCallError(`OpenAI refused the ${req.purpose} step: ${choice.message.refusal.slice(0, 200)}`, tokensIn, tokensOut);
     return {
-      data,
+      data: parseAnswer(choice?.message?.content ?? "", "OpenAI", req.purpose, tokensIn, tokensOut, choice?.finish_reason === "length"),
       model: this.model,
-      tokensIn: payload?.usage?.prompt_tokens ?? 0,
-      tokensOut: payload?.usage?.completion_tokens ?? 0,
+      tokensIn,
+      tokensOut,
       ms: Date.now() - started,
     };
   }

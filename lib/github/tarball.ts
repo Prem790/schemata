@@ -137,6 +137,9 @@ function toText(body: Buffer): string | null {
   return new TextDecoder("utf-8", { fatal: false }).decode(body);
 }
 
+/** A long file name is kept in memory while it is read; real ones are under 4 KB. */
+const MAX_NAME_BYTES = 1024 * 1024;
+
 type Entry = { path: string; type: "file" | "dir" | "other"; size: number; mtime: number };
 /** For each entry: skip it, stop reading, or take its body. */
 type Visit = (entry: Entry) => "skip" | "stop" | ((body: Buffer) => void);
@@ -180,6 +183,7 @@ export async function walkTar(source: AsyncIterable<Buffer>, visit: Visit): Prom
       const mtime = readNumber(block.subarray(136, 148));
       const pad = (512 - (size % 512)) % 512;
       if (flag === "x" || flag === "L") {
+        if (size > MAX_NAME_BYTES) throw new Error("The archive has a file name that is far too long.");
         current = { entry: null, meta: flag === "x" ? "pax" : "long", remaining: size, pad, chunks: [], take: null };
         continue;
       }

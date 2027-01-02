@@ -19,3 +19,17 @@ export function moduleWords(value: string) {
     .replace(/\b(api|sdk|http|cli|llm)\b/g, (w) => w.toUpperCase())
     .replace(/\butils$/, "utilities");
 }
+
+/** Words too small to say what a label or a name is about. */
+const SMALL = new Set(["a", "an", "the", "and", "or", "of", "to", "for", "from", "in", "on", "by", "with", "its"]);
+const stems = (s: string) =>
+  (s.toLowerCase().match(/[a-z0-9]+/g) ?? []).filter((w) => !SMALL.has(w)).map((w) => (w.length > 3 ? w.replace(/ies$/, "y").replace(/([^s])s$/, "$1") : w));
+
+/**
+ * One arrow as a sentence: "Router calls Session store." When the arrow's label already names its target ("creates
+ * sessions" into "Session orchestration"), the name would be said twice, so it reads "Public API → Session orchestration: creates sessions."
+ */
+export function arrowSentence(from: string, label: string, to: string): string {
+  const target = new Set(stems(to));
+  return stems(label).some((w) => target.has(w)) ? `${from} → ${to}: ${label}.` : `${from} ${label} ${to}.`;
+}

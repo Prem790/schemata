@@ -483,15 +483,3 @@ export function boundaryName(spec: DesignSpec): string {
   const short = words.slice(0, 3).join(" ");
   return `${short || "Our"} system`;
 }
-
-// ---------------------------------------------------------------- explanations
-
-export function codeDrawnExplanation(type: "component" | "sequence", spec: DesignSpec): string {
-  const flows = drawableFlows(spec);
-  if (type === "sequence") {
-    const main = flows[0]?.name ?? "the main flow";
-    return `This sequence diagram follows the main scenario of ${spec.title}, "${main}", from the user's action to the result, with the failures that change the outcome in "alt" boxes. Solid arrows are calls that wait for an answer, open arrows are messages nobody waits for, and dashed arrows are the answers that matter.`;
-  }
-  const comps = spec.components.slice(0, 2).map((c) => c.name).join(" and ");
-  return `This component diagram shows the parts of ${spec.title} (such as ${comps}) inside the system boundary, with data stores, and the outside systems around it. Every arrow is a lasting dependency taken from the flows (answers and updates sent back are not drawn): dotted arrows into a circle mean "uses this interface", and each label says what the dependency is for.`;
-}

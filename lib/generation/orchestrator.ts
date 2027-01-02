@@ -1,5 +1,6 @@
 import { config } from "@/lib/config";
 import type { LlmProvider } from "@/lib/llm/provider";
+import { plainMessage } from "@/lib/problems";
 import {
   qualityRepairPrompt,
   diagramSystem,
@@ -18,6 +19,7 @@ import {
   REVIEW_SYSTEM,
   reviewUserPrompt,
   reviewLine,
+  diagramNotesPrompt,
 } from "@/lib/llm/prompts";
 import { ReviewOutput, ReviewOutputJsonSchema, type ReviewIssue } from "@/lib/schemas";
 import { DesignSpec, DesignSpecJsonSchema, DiagramOutput, IntentOutput, IntentOutputJsonSchema, DiagramOutputJsonSchema, SpecPatch, SpecPatchJsonSchema, SpecUpdateOutput, SpecUpdateOutputJsonSchema } from "@/lib/schemas";
@@ -31,8 +33,9 @@ import { cleanPlantUml, fixKnownSyntax, precheck } from "@/lib/uml/precheck";
 import type { RenderResult } from "@/lib/uml/render";
 import type { DiagramType } from "@/lib/uml/types";
 import { checkSpec, consolidateDatabases, normalizeFlows, participantNames, pruneUnused } from "./specCheck";
-import { codeDrawnExplanation, componentFromSpec, sequenceFromSpec } from "@/lib/uml/fromSpec";
-import { OTHER_GENERATORS, canDrawFromSpec, otherExplanation } from "@/lib/uml/fromSpecOther";
+import { aboutDiagram, noteFor } from "@/lib/uml/about";
+import { componentFromSpec, sequenceFromSpec } from "@/lib/uml/fromSpec";
+import { OTHER_GENERATORS, canDrawFromSpec } from "@/lib/uml/fromSpecOther";
 import { lintObjectDiagram } from "@/lib/uml/objectLint";
 import { type Breakdown, createTimer } from "./timing";
 import { type DiagramPlan, type ParentContext, appendChange, diffSpecs, isNewSystem, mentionedTypes, planDiagrams } from "./update";
@@ -251,7 +254,7 @@ export async function runGeneration(
     review = result.review;
     if (autoAdded.length) fixed = true;
   } catch (err) {
-    deps.emit({ event: "error", data: { message: `Could not build the design spec: ${(err as Error).message}` } });
+    deps.emit({ event: "error", data: { message: plainMessage(err, "The design couldn't be made from the AI's answer. Try again.") } });
     deps.emit({
       event: "done",
       data: { status: "failed", timings: { spec: Date.now() - specStarted }, totalMs: Date.now() - started, breakdown: timer.breakdown([]) },
@@ -295,7 +298,7 @@ export async function runGeneration(
   const diagrams = settled.map((s, i) =>
     s.status === "fulfilled"
       ? s.value
-      : failedResult(ids[i].id, ids[i].type, (s.reason as Error)?.message ?? "Unknown error"),
+      : failedResult(ids[i].id, ids[i].type, plainMessage(s.reason, DRAW_FAILED)),
   );
 
   const okCount = diagrams.filter((d) => d.status !== "failed").length;
@@ -329,6 +332,10 @@ async function routeToLine(lines: ParentContext[], message: string, deps: Deps):
   }
 }
 
+/** About six times the length the model is asked to keep to. */
+const MAX_REPLY_CHARS = 6000;
+const DRAW_FAILED = "The diagram couldn't be drawn from the AI's answer. Try again.";
+
 /** Asks whether a follow-up is a question; returns the answer text for a question, null for a change (or on any error). */
 async function answerIfQuestion(parent: ParentContext, message: string, deps: Deps): Promise<string | null> {
   try {
@@ -343,7 +350,7 @@ async function answerIfQuestion(parent: ParentContext, message: string, deps: De
       thinking: "none",
     });
     const out = IntentOutput.parse(res.data);
-    return out.kind === "question" && out.answer.trim() ? out.answer.trim() : null;
+    return out.kind === "question" && out.answer.trim() ? out.answer.trim().slice(0, MAX_REPLY_CHARS) : null;
   } catch {
     return null; // when unsure, treat it as a change (the old behaviour)
   }
@@ -359,7 +366,7 @@ async function updateSpec(parent: ParentContext, change: string, deps: Deps, typ
   const res = await deps.llm.generateJson({
     purpose: "spec",
     system: SPEC_SYSTEM + SPEC_UPDATE_RULES,
-    user: specUpdatePrompt(parent.effectivePrompt, parent.spec, change) + fillNote(types, parent.spec),
+    user: specUpdatePrompt(parent.effectivePrompt, parent.spec, change) + fillNote(types, parent.spec) + diagramNotesPrompt(types),
     jsonSchema: SpecUpdateOutputJsonSchema,
     temperature: 0.1,
     thinking: "low",
@@ -414,7 +421,7 @@ async function buildSpec(prompt: string, deps: Deps, types: DiagramType[]): Prom
   const res = await deps.llm.generateJson({
     purpose: "spec",
     system: SPEC_SYSTEM,
-    user: specUserPrompt(prompt) + scopeNote(types),
+    user: specUserPrompt(prompt) + scopeNote(types) + diagramNotesPrompt(types),
     jsonSchema: DesignSpecJsonSchema,
     temperature: 0.1,
     thinking: "low",
@@ -510,7 +517,7 @@ async function reviewAndFix(
       // The fix may add sections the requested diagrams don't use (e.g. entities); keep the design to its scope.
       if (types.length) candidate = trimToScope(candidate, types);
     } catch (err) {
-      notes.push(`Design fix failed (${(err as Error).message.slice(0, 120)}); the problems below are still open.`);
+      notes.push("The design fix didn't work; the problems below are still open.");
       break; // keep the best design so far; its remaining issues are reported
     }
     const cleaned = cleanUpSpec(candidate, history);
@@ -590,7 +597,7 @@ async function generateDiagram(
         })
       : null;
 
-  let explanation: string | null = null;
+  let explanation: string | null = noteFor(type, spec);
   let lastRequest: Attempt["request"];
   const record = (a: Attempt) => attempts.push(lastRequest ? { ...a, request: lastRequest } : a);
 
@@ -610,7 +617,7 @@ async function generateDiagram(
     tokensOut += res.tokensOut;
     const parsed = DiagramOutput.parse(res.data);
     const output = parsed.plantuml;
-    if (parsed.explanation.trim()) explanation = parsed.explanation.trim();
+    if (!explanation && parsed.explanation.trim()) explanation = parsed.explanation.trim();
     lastRequest = { purpose, system, user, output };
     const code = applyLayout(fixKnownSyntax(cleanPlantUml(output), type), type);
     // Component diagrams: drop interface circles nobody uses (free, instead of an LLM repair).
@@ -627,8 +634,7 @@ async function generateDiagram(
     const pre = precheck(generated, type);
     const rendered = pre ? null : await deps.render(generated);
     if (rendered?.ok) {
-      explanation =
-        type === "component" || type === "sequence" ? codeDrawnExplanation(type, spec) : otherExplanation(type as keyof typeof OTHER_GENERATORS, spec);
+      explanation = aboutDiagram(type, spec);
       const missing = findMissing(generated, required);
       const issues = lintFor(type, generated, spec);
       record({ code: generated, error: null, stage: missing.length || issues.length ? "quality" : "render", missing, issues });
@@ -650,8 +656,8 @@ async function generateDiagram(
         : diagramUserPrompt(prompt, spec, required)) + feedbackNote(feedbackHints),
     );
   } catch (err) {
-    record({ code: "", error: (err as Error).message, stage: "llm" });
-    return finish({ status: "failed", plantuml: null, svg: null, error: (err as Error).message, missing: required });
+    record({ code: "", error: plainMessage(err, DRAW_FAILED), stage: "llm" });
+    return finish({ status: "failed", plantuml: null, svg: null, error: plainMessage(err, DRAW_FAILED), missing: required });
   }
 
   for (;;) {
@@ -718,10 +724,10 @@ async function generateDiagram(
         svg ? qualityRepairPrompt(code, missing, issues, spec) : repairUserPrompt(code, syntaxError ?? "unknown error", line),
       );
     } catch (err) {
-      record({ code, error: (err as Error).message, stage: "llm" });
+      record({ code, error: plainMessage(err, DRAW_FAILED), stage: "llm" });
       return (
         finishBest() ??
-        finish({ status: "failed", plantuml: code, svg: null, error: (err as Error).message, missing: required })
+        finish({ status: "failed", plantuml: code, svg: null, error: plainMessage(err, DRAW_FAILED), missing: required })
       );
     }
   }

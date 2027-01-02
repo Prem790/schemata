@@ -168,6 +168,8 @@ export function useChat({ onSaved, guest = false, getBotToken, onGuestState, onS
   const abortRef = useRef<AbortController | null>(null);
   const streamingRef = useRef(false);
   const conversationRef = useRef<string | null>(null);
+  /** Counts what was asked for last, so a slow design can't replace one opened after it. */
+  const askedRef = useRef(0);
   const onSavedRef = useRef(onSaved);
   onSavedRef.current = onSaved;
   const guestRef = useRef({ guest, getBotToken, onGuestState, onSignInNeeded });
@@ -273,6 +275,8 @@ export function useChat({ onSaved, guest = false, getBotToken, onGuestState, onS
 
   const reset = useCallback(() => {
     abortRef.current?.abort();
+    askedRef.current++;
+    setLoading(false);
     setTurns([]);
     setConversation(null);
     guestTokenRef.current = null;
@@ -291,22 +295,25 @@ export function useChat({ onSaved, guest = false, getBotToken, onGuestState, onS
   }, []);
   const guestToken = useCallback(() => guestTokenRef.current, []);
 
-  /** Opens a saved conversation. Returns its turns, or null if it couldn't be loaded. */
-  const load = useCallback(async (conversationId: string): Promise<Turn[] | null> => {
+  /** Opens a saved conversation. Returns its turns, null if it couldn't be loaded, or undefined if something else was opened meanwhile. */
+  const load = useCallback(async (conversationId: string): Promise<Turn[] | null | undefined> => {
     abortRef.current?.abort();
+    const asked = ++askedRef.current;
+    const stale = () => asked !== askedRef.current;
     setLoading(true);
     try {
       const res = await fetch(`/api/conversations/${conversationId}`);
-      if (!res.ok) return null;
+      if (!res.ok) return stale() ? undefined : null;
       const { conversation } = (await res.json()) as { conversation: ConversationDetail };
+      if (stale()) return undefined;
       const loaded = conversation.versions.map(versionToTurn);
       setTurns(loaded);
       setConversation(conversation.id);
       return loaded;
     } catch {
-      return null;
+      return stale() ? undefined : null;
     } finally {
-      setLoading(false);
+      if (!stale()) setLoading(false);
     }
   }, []);
 

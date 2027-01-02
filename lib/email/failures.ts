@@ -17,6 +17,9 @@ export async function trackEmailFailures<T>(fn: () => Promise<T>): Promise<{ res
   return { result, emailFailed: box.failed };
 }
 
+/** Runs something that outlives the request, so a failure in it isn't reported as the request's. */
+export const outsideRequest = <T>(fn: () => T): T => current.exit(fn);
+
 /** Called when sending an email failed (outside a tracked request this does nothing). */
 export function noteEmailFailure(): void {
   const box = current.getStore();

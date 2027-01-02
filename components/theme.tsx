@@ -74,14 +74,14 @@ const OPTIONS: { value: ThemePreference; label: string; Icon: typeof Sun }[] = [
   { value: "system", label: "System", Icon: Monitor },
 ];
 
-/** Three-way switch: Light, Dark, System. */
-export function ThemeToggle({ className }: { className?: string }) {
+/** Three-way switch: Light, Dark, System. `labels` shows the words beside the icons. */
+export function ThemeToggle({ className, labels = false }: { className?: string; labels?: boolean }) {
   const { preference, setPreference } = useTheme();
   return (
     <div
       role="radiogroup"
       aria-label="Theme"
-      className={cn("inline-flex items-center gap-0.5 rounded-lg bg-muted p-0.5", className)}
+      className={cn(labels ? "flex w-full max-w-sm gap-1 rounded-xl bg-muted p-1" : "inline-flex items-center gap-0.5 rounded-lg bg-muted p-0.5", className)}
     >
       {OPTIONS.map(({ value, label, Icon }) => {
         const active = preference === value;
@@ -92,14 +92,16 @@ export function ThemeToggle({ className }: { className?: string }) {
             role="radio"
             aria-checked={active}
             aria-label={label}
-            title={label}
+            title={labels ? undefined : label}
             onClick={() => setPreference(value)}
             className={cn(
-              "inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground",
-              active && "bg-background text-foreground shadow-sm",
+              "inline-flex items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground",
+              labels ? "h-10 flex-1 gap-2 px-3 text-sm font-semibold max-md:h-11" : "size-6 max-md:size-11",
+              active && "bg-card text-foreground shadow-sm dark:bg-accent",
             )}
           >
-            <Icon size={13} aria-hidden />
+            <Icon size={labels ? 16 : 13} aria-hidden />
+            {labels && label}
           </button>
         );
       })}

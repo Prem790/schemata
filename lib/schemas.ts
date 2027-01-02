@@ -154,6 +154,8 @@ export const DesignSpec = z.object({
   assumptions: z.array(z.string()),
   /** What the design must satisfy: written by the requirements step and attached by code (not by the design call). */
   requirements: Requirements.optional(),
+  /** "About this diagram", written for this design: one short note for each diagram asked for. Older designs have none. */
+  diagramNotes: z.array(z.object({ diagram: z.string(), text: z.string() })).optional().catch(undefined),
 });
 export type DesignSpec = z.infer<typeof DesignSpec>;
 export type Interaction = DesignSpec["interactions"][number];
@@ -242,6 +244,7 @@ export const DesignSpecJsonSchema = obj({
   stateMachines: arr(obj({ entity: str, states: strArr, transitions: arr(obj({ from: str, to: str, event: str })) })),
   deployment: arr(obj({ node: str, kind: str, hosts: strArr })),
   assumptions: strArr,
+  diagramNotes: arr(obj({ diagram: str, text: str })),
 });
 
 export const DiagramOutputJsonSchema = obj({ plantuml: str, explanation: str });

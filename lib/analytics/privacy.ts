@@ -54,7 +54,7 @@ export function safeProperties(
     if (typeof v === "string") {
       if (
         key === "source" &&
-        !["home", "repo_page", "gallery", "url_swap"].includes(v)
+        !["home", "repo_page", "gallery", "url_swap", "chat"].includes(v)
       )
         continue;
       if (key === "owner_repo" && !/^[a-f0-9]{64}$/.test(v)) continue;
@@ -75,7 +75,7 @@ export function scrubSdkProperties(props: Record<string, unknown>) {
   for (const [k, v] of Object.entries(props)) {
     if (
       k === "source" &&
-      !["home", "repo_page", "gallery", "url_swap"].includes(String(v))
+      !["home", "repo_page", "gallery", "url_swap", "chat"].includes(String(v))
     )
       delete props[k];
     else if (

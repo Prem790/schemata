@@ -32,6 +32,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("rolling spend cap", () => {
     await (await db()).query("TRUNCATE generation_events,spend_alerts CASCADE");
     userId = (await upsertUser("user@example.com")).id;
     cap("10");
+    vi.stubEnv("AI_OFF", "");
     for (const type of ["DESIGN", "ASK", "REPO"])
       vi.stubEnv("SPEND_CAP_" + type + "_USD_PER_DAY", "0");
     vi.stubGlobal(
@@ -103,6 +104,55 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("rolling spend cap", () => {
     expect(await spendLast24h()).toBeCloseTo(0.55);
     cap("0.56");
     expect(await analysis()).toMatchObject(denied);
+  });
+  it("counts a map while its job waits or is between two tries, however long that takes", async () => {
+    const q = await db();
+    const { rows } = await q.query(`INSERT INTO generation_events(ip,kind,started_at,finished_at,cost_usd) VALUES
+('x','repo',now()-interval '3 hours',null,null),('x','repo',now()-interval '3 hours',now(),0.01) RETURNING id`);
+    for (const { id } of rows) await q.query("INSERT INTO jobs(kind,payload,event_id) VALUES ('test','{}',$1)", [id]);
+    expect(await spendLast24h("repo")).toBeCloseTo(0.01 + 2 * 0.01); // one finished run: its cost is the estimate
+    await q.query("UPDATE jobs SET status='failed'");
+    expect(await spendLast24h("repo")).toBeCloseTo(0.01);
+    await q.query("DELETE FROM jobs");
+  });
+  it("never lets extra people through a shared daily limit, even all at once", async () => {
+    vi.stubEnv("RATE_GLOBAL_PER_DAY", "5");
+    vi.stubEnv("RATE_REPO_GLOBAL_PER_DAY", "5");
+    vi.stubEnv("RATE_IP_PER_DAY", "0");
+    const users = await Promise.all(Array.from({ length: 20 }, (_, i) => upsertUser(`many${i}@example.com`)));
+    const designs = await Promise.all(users.map((u) => startGeneration(u.id, ip, false)));
+    expect(designs.filter((r) => r.ok)).toHaveLength(5);
+    const maps = await Promise.all(users.map((u) => startRepoAnalysis({ userId: u.id, guestId: null }, ip)));
+    expect(maps.filter((r) => r.ok)).toHaveLength(5);
+  });
+  it("lets one network use only its share of the day's maps and questions, whatever the number of accounts", async () => {
+    vi.stubEnv("RATE_REPO_IP_PER_DAY", "3");
+    vi.stubEnv("RATE_ASK_IP_PER_DAY", "3");
+    const people = await Promise.all(Array.from({ length: 6 }, (_, i) => upsertUser(`same${i}@example.com`)));
+    const maps = [];
+    for (const u of people) maps.push(await startRepoAnalysis({ userId: u.id, guestId: null }, ip));
+    expect(maps.map((r) => (r.ok ? "ok" : r.code))).toEqual(["ok", "ok", "ok", "repo_ip_daily", "repo_ip_daily", "repo_ip_daily"]);
+    expect((await startRepoAnalysis({ userId, guestId: null }, "192.0.2.99")).ok).toBe(true);
+    const answers = [];
+    for (const u of people.slice(0, 4)) {
+      userId = u.id;
+      answers.push(await question());
+    }
+    expect(answers.map((r) => r.status)).toEqual([200, 200, 200, 429]);
+    expect((await answers[3].json()).code).toBe("ask_ip_daily");
+  });
+  it("stops everything new, for everyone, when AI is switched off", async () => {
+    vi.stubEnv("AI_OFF", "1");
+    const off = { ok: false, code: "ai_off" };
+    expect(await owner()).toMatchObject(off);
+    expect(await startGuestGeneration(randomUUID(), ip)).toMatchObject(off);
+    expect(await analysis()).toMatchObject(off);
+    expect(await startUncountedRepoRun(userId, ip)).toMatchObject(off);
+    const response = await question();
+    expect([response.status, (await response.json()).code]).toEqual([429, "ai_off"]);
+    expect(await (await analyse(askRequest())).json()).toMatchObject({ status: "ready" });
+    cap("0");
+    expect(await owner()).toMatchObject(off);
   });
   it("serializes simultaneous requests across different users and kinds", async () => {
     cap("0.30");

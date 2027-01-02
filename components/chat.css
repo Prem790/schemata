@@ -1,0 +1,74 @@
+/* The chat. DESIGN.md has the rules; the colours are the tokens in app/globals.css. */
+
+/* ---------- A diagram in its card ---------- */
+
+/* The card's parts sit in one order for the keyboard, and move with the card's own width. */
+.d-card {
+  display: grid;
+  grid-template:
+    "title zoom" auto
+    "sheet sheet" auto
+    "tools tools" auto
+    "about about" auto
+    / 1fr auto;
+  align-items: center;
+  column-gap: 12px;
+}
+@container card (min-width: 34rem) {
+  .d-card {
+    grid-template:
+      "title tools" auto
+      "sheet sheet" auto
+      "about zoom" auto
+      / 1fr auto;
+    align-items: start;
+  }
+}
+.d-title {
+  grid-area: title;
+}
+.d-tools {
+  grid-area: tools;
+}
+.d-zoom {
+  grid-area: zoom;
+}
+.d-about {
+  grid-area: about;
+}
+.d-sheet {
+  grid-area: sheet;
+  min-width: 0;
+}
+
+/* A soft frame, so the white sheet doesn't glare in the dark theme. */
+.d-frame {
+  border-radius: 1rem;
+  padding: 6px;
+  background: color-mix(in srgb, var(--muted) 70%, var(--card));
+}
+.d-view {
+  position: relative;
+  border-radius: 0.625rem;
+  background: #fff;
+  max-height: min(640px, 72dvh);
+  /* The wheel and a finger move the page past the card. After a click or a tap on it they move the drawing. */
+  overflow: auto hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-color: #6b7990 transparent;
+}
+.d-view:focus {
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.d-view[data-movable="true"] {
+  cursor: grab;
+}
+.d-view[data-dragging="true"] {
+  cursor: grabbing;
+}
+@media (max-width: 639px) {
+  .d-view {
+    max-height: min(460px, 66dvh);
+  }
+}

@@ -32,9 +32,25 @@ export type ParentContext = {
   }[];
 };
 
-/** The full request history for prompts: original prompt, then each change in order. */
+/** The longest request history sent to the model. A chat can go on; its history stops growing here. */
+export const MAX_HISTORY_CHARS = 32_000;
+const CHANGE = "\n\nRequested change: ";
+const LEFT_OUT = "\n\n(Earlier changes are left out here. They are already part of the design.)";
+
+/**
+ * The full request history for prompts: original prompt, then each change in order. When it gets too long, the oldest
+ * changes are dropped; the design itself, which every prompt also carries, already contains them.
+ */
 export function appendChange(effectivePrompt: string, change: string): string {
-  return `${effectivePrompt.trim()}\n\nRequested change: ${change.trim()}`;
+  const [original, ...changes] = effectivePrompt.trim().replace(LEFT_OUT, "").split(CHANGE);
+  const all = [...changes, change.trim()];
+  const start = original.slice(0, MAX_HISTORY_CHARS / 2);
+  let room = MAX_HISTORY_CHARS - start.length;
+  let keep = all.length - 1;
+  room -= all[keep].length + CHANGE.length;
+  while (keep > 0 && room >= all[keep - 1].length + CHANGE.length) room -= all[--keep].length + CHANGE.length;
+  const dropped = keep > 0 || effectivePrompt.includes(LEFT_OUT);
+  return `${start}${dropped ? LEFT_OUT : ""}${all.slice(keep).map((c) => CHANGE + c).join("")}`;
 }
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");

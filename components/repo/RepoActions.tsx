@@ -1,13 +1,14 @@
 "use client";
 import { track, visitorHeaders } from "@/lib/analytics/client";
 
-import { takeGenerate } from "./RepoInput";
-import { Loader2, RefreshCw, Sparkles } from "lucide-react";
+import { MapSkeleton } from "./MapSkeleton";
+import { RefreshCw, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useTurnstile } from "@/components/Turnstile";
+import { JOB_FAILED } from "@/lib/repo/jobError";
 
 const repos = (n: number) => `${n} ${n === 1 ? "repository" : "repositories"}`;
 
@@ -60,7 +61,7 @@ export function RepoActions({
   const router = useRouter();
   const [phase, setPhase] = useState<"idle" | "starting" | "running">(initial && initial.status !== "failed" ? "running" : "idle");
   const [progress, setProgress] = useState<string | null>(initial?.progress ?? null);
-  const [error, setError] = useState<{ message: string; signIn?: boolean; limited?: boolean } | null>(initial?.status === "failed" ? { message: friendly(initial.error) } : null);
+  const [error, setError] = useState<{ message: string; signIn?: boolean; limited?: boolean } | null>(initial?.status === "failed" ? { message: initial.error ?? JOB_FAILED } : null);
   // The bot check's script loads only when a guest clicks, so viewing a repository page never downloads it.
   const [armed, setArmed] = useState(false);
   const turnstile = useTurnstile(guest ? (armed ? turnstileSiteKey : undefined) : null);
@@ -80,10 +81,10 @@ export function RepoActions({
         if (s.state === "ready" || s.state === "none") return finish();
         if (s.state === "failed") {
           setPhase("idle");
-          setError({ message: friendly(s.error) });
+          setError({ message: s.error ?? JOB_FAILED });
           return;
         }
-        setProgress(s.progress ?? (s.state === "queued" ? "Waiting for a free worker…" : null));
+        setProgress(s.progress ?? (s.state === "queued" ? "Waiting for a free worker" : null));
       } catch {}
       if (!stop) setTimeout(tick, 1500);
     };
@@ -108,16 +109,16 @@ export function RepoActions({
     setPhase("starting");
     started.current = Date.now();
     if (guest && turnstileSiteKey) {
-      setProgress("Waiting for browser verification...");
+      setProgress("Checking that you're a person");
       setArmed(true);
     }
     const token = guest && turnstileSiteKey ? await turnstile.getToken() : undefined;
     if(guest && turnstileSiteKey && !token){
       setPhase("idle");
-      setError({message:"Browser verification didn’t finish. Allow the verification widget and try again, or sign in.",signIn:true});
+      setError({message:"The check that you're a person didn't finish. Try again, or sign in.",signIn:true});
       return;
     }
-    setProgress("Starting analysis...");
+    setProgress("Starting");
     const res = await fetch("/api/repos/analyse", {
       method: "POST",
       headers: { ...visitorHeaders(), "content-type": "application/json" },
@@ -126,7 +127,7 @@ export function RepoActions({
     const body = await res?.json().catch(() => null);
     if (res?.ok && body?.status === "ready") return finish();
     if (res?.ok) {
-      setProgress("Starting…");
+      setProgress("Starting");
       return setPhase("running");
     }
     setPhase("idle");
@@ -135,63 +136,57 @@ export function RepoActions({
     setError({ limited, message: body?.error?.message ?? "Couldn't start the analysis. Try again in a minute.", signIn: !!body?.error?.signInHelps || (guest && !!body?.error?.code?.startsWith("bot_check")) });
   };
 
-  useEffect(() => {
-    const consume = () => {
-      if (takeGenerate(pagePath) && phase === "idle") void start(false);
-    };
-    consume();
-    window.addEventListener("repo-generate", consume);
-    return () => window.removeEventListener("repo-generate", consume);
-  }, [pagePath, phase]);
-
+  const check = guest && <div ref={turnstile.ref} className="empty:hidden" />;
   if (phase !== "idle") {
-    return (
-      <div className="space-y-2">
-        {guest && <div ref={turnstile.ref} />}
-        <div className="flex items-center gap-3 rounded-xl border border-border bg-muted/40 px-4 py-3 text-sm" role="status" aria-live="polite">
-          <Loader2 className="size-4 animate-spin text-primary" />
-          <span>{progress ?? "Starting..."}</span>
-          <span className="ml-auto text-xs text-muted-foreground">Usually under a minute</span>
+    const status = (progress ?? "Starting").replace(/[.…]+$/, "");
+    if (mode === "generate")
+      return (
+        <div className="space-y-3">
+          {check}
+          <MapSkeleton status={status} note="Usually under a minute. You can leave this page and come back." />
         </div>
+      );
+    return (
+      <div>
+        {check}
+        <p role="status" aria-live="polite" className="text-sm text-foreground">
+          {status}
+        </p>
       </div>
     );
   }
 
+  const problem = error && (
+    <p role="alert" className="text-sm text-destructive">
+      {error.message}{" "}
+      {error.signIn && (
+        <Link onClick={() => error.limited && track("signup_prompt_clicked", { trigger: "limit" })} className="font-medium underline underline-offset-2" href={`/login?next=${encodeURIComponent(pagePath)}`}>
+          Sign in
+        </Link>
+      )}
+    </p>
+  );
+  if (mode === "generate")
+    return (
+      <section className="rounded-3xl border bg-card px-6 py-14 text-center shadow-md sm:py-20">
+        <h2 className="text-2xl font-semibold tracking-tight">{error ? "The map didn't finish" : "No map yet"}</h2>
+        <div className="mx-auto mt-2 max-w-xl text-secondary-foreground">
+          {problem ?? <p>Schemata reads this repository&apos;s file tree, README and key files, then draws its parts, how they connect and how it works.</p>}
+        </div>
+        {check}
+        <Button className="mt-7 h-12 px-6 text-base font-bold" onClick={() => void start()}>
+          <Sparkles className="size-4" aria-hidden /> {error ? "Try again" : "Generate diagram"}
+        </Button>
+        <p className="mt-3 text-xs text-muted-foreground">{allowanceText(admin, guest, usage, allowance)}</p>
+      </section>
+    );
   return (
-    <div className="space-y-2">
-      {guest && <div ref={turnstile.ref} />}
-      {mode === "generate" ? (
-        <Button size="lg" onClick={() => void start()}>
-          <Sparkles /> Generate diagram
-        </Button>
-      ) : (
-        <Button variant="outline" size="sm" onClick={() => void start()}>
-          <RefreshCw /> {mode === "refresh" ? "Refresh" : "Regenerate"}
-        </Button>
-      )}
-      {mode === "generate" && (
-        <p className="text-xs text-muted-foreground">
-          {allowanceText(admin, guest, usage, allowance)}
-        </p>
-      )}
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error.message}{" "}
-          {error.signIn && (
-            <Link onClick={() => error.limited && track("signup_prompt_clicked", {trigger:"limit"})} className="font-medium underline underline-offset-2" href={`/login?next=${encodeURIComponent(pagePath)}`}>
-              Sign in
-            </Link>
-          )}
-        </p>
-      )}
+    <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+      {check}
+      <Button variant="secondary" size="sm" onClick={() => void start()}>
+        <RefreshCw className="size-3.5" aria-hidden /> {error ? "Try again" : mode === "admin" ? "Regenerate" : "Update"}
+      </Button>
+      {problem}
     </div>
   );
-}
-
-/** Errors from the worker, in words for people. */
-function friendly(error: string | null | undefined): string {
-  if (!error) return "The analysis didn't finish. Try again.";
-  if (/private|doesn't exist|refused|empty|no commits/i.test(error)) return error;
-  if (/rate limit/i.test(error)) return "GitHub is busy right now. Try again in a few minutes.";
-  return "The analysis didn't finish. Try again; it won't count against your allowance.";
 }

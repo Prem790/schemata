@@ -1,4 +1,4 @@
-import { type LlmCall, summarize } from "@/lib/usage/cost";
+import { AI_OFF_MESSAGE, type LlmCall, summarize } from "@/lib/usage/cost";
 import { db } from "./pool";
 
 import { captureMessage } from "@sentry/node";
@@ -8,6 +8,9 @@ import { config } from "@/lib/config";
 type Kind = keyof typeof config.spendEstimates;
 type Spend = Record<Kind | "total", number>;
 type Connection = Pool | PoolClient;
+
+/** A map still has money to spend while its job waits or runs, however long the queue, and again between two tries. */
+const LIVE_JOB = "id IN (SELECT event_id FROM jobs WHERE status IN ('queued','running') AND event_id IS NOT NULL)";
 
 // One snapshot for all kinds. A failed run can still have billable calls.
 async function snapshot(client: Connection) {
@@ -21,13 +24,14 @@ async function snapshot(client: Connection) {
   }>(`
     SELECT kind,
       coalesce(sum(cost_usd) FILTER (WHERE finished_at > now()-interval '24 hours'),0) AS paid,
-      count(*) FILTER (WHERE finished_at IS NULL)::int AS active,
+      count(*) FILTER (WHERE finished_at IS NULL OR ${LIVE_JOB})::int AS active,
       count(*) FILTER (WHERE finished_at > now()-interval '24 hours' AND cost_usd IS NULL AND llm_calls > 0)::int AS unpriced,
       percentile_cont(0.5) WITHIN GROUP (ORDER BY cost_usd)
         FILTER (WHERE finished_at IS NOT NULL AND cost_usd > 0) AS median
     FROM generation_events
     WHERE finished_at > now()-interval '7 days'
        OR (finished_at IS NULL AND started_at > now()-interval '30 minutes')
+       OR ${LIVE_JOB}
     GROUP BY kind`);
   const spend: Spend = { total: 0, design: 0, repo: 0, repo_chat: 0 };
   for (const { kind, paid, active, unpriced, median } of rows) {
@@ -54,12 +58,18 @@ export const budgetDenied = {
   retryAfterSec: 86400,
 } as const;
 
+export const aiPaused = { ok: false, code: "ai_off", message: AI_OFF_MESSAGE, retryAfterSec: 3600 } as const;
+
+/** One reservation at a time, app-wide, until the transaction ends: every count and cap below sees the one before it. */
+export const lockReservations = (client: PoolClient) => client.query("SELECT pg_advisory_xact_lock(4900016)");
+
 // All entry points take this lock after their fairness checks. Use a separate
 // statement so READ COMMITTED sees the preceding reservation after waiting.
 export async function checkBudget(client: PoolClient, kind: Kind) {
+  if (config.aiOff) return aiPaused;
   const caps = config.spendCaps;
   if (!caps.total && !caps[kind]) return null;
-  await client.query("SELECT pg_advisory_xact_lock(4900016)");
+  await lockReservations(client);
   const { spend, estimates } = await snapshot(client);
   for (const key of ["total", kind] as const) {
     if (

@@ -15,6 +15,8 @@ export type RepoRow = {
   etagRepo: string | null;
   etagCommit: string | null;
   lastCheckedAt: Date | null;
+  /** When GitHub first said it is private or gone; null while it is public. */
+  unavailableAt: Date | null;
 };
 
 /** Plan the actual conflict target without executing a write. */
@@ -73,15 +75,21 @@ export type RepoAnalysis = {
 };
 
 const REPO_COLS = `id, owner, name, description, stars, default_branch AS "defaultBranch", latest_sha AS "latestSha",
-  etag_repo AS "etagRepo", etag_commit AS "etagCommit", last_checked_at AS "lastCheckedAt"`;
+  etag_repo AS "etagRepo", etag_commit AS "etagCommit", last_checked_at AS "lastCheckedAt", unavailable_at AS "unavailableAt"`;
 const ANALYSIS_COLS = `id, sha, graph, layout, notes, read_stats AS "readStats", model, facts, insights, engine_version AS "engineVersion",
   is_mock AS "isMock", total_ms AS "totalMs", cost_usd::float AS "costUsd", created_at AS "createdAt"`;
 
 /** In production, mock-model analyses are never shown. */
 const showMock = () => process.env.NODE_ENV !== "production";
 
-/** A repository by name, matched the way GitHub does (case-insensitive). */
+/** A repository whose map may be shown. Null when we don't have it, or GitHub said it is private or gone. */
 export async function getRepo(owner: string, name: string): Promise<RepoRow | null> {
+  const repo = await findRepo(owner, name);
+  return repo && !repo.unavailableAt ? repo : null;
+}
+
+/** A repository by name, matched the way GitHub does (case-insensitive), even when it is private or gone now. */
+export async function findRepo(owner: string, name: string): Promise<RepoRow | null> {
   const { rows } = await (await db()).query<RepoRow>(
     `SELECT ${REPO_COLS} FROM repos WHERE lower(owner) = lower($1) AND lower(name) = lower($2)`,
     [owner, name],
@@ -102,29 +110,48 @@ export async function saveRepo(info: RepoInfo, latest: { sha: string | null; eta
      ON CONFLICT (lower(owner), lower(name)) DO UPDATE SET
        owner = EXCLUDED.owner, name = EXCLUDED.name, description = EXCLUDED.description, stars = EXCLUDED.stars,
        default_branch = EXCLUDED.default_branch, latest_sha = coalesce(EXCLUDED.latest_sha, repos.latest_sha),
-       etag_repo = EXCLUDED.etag_repo, etag_commit = EXCLUDED.etag_commit, last_checked_at = now(), updated_at = now()
+       etag_repo = EXCLUDED.etag_repo, etag_commit = EXCLUDED.etag_commit, last_checked_at = now(), unavailable_at = NULL, updated_at = now()
      RETURNING ${REPO_COLS}`,
     [info.owner, info.name, info.description, info.stars, info.defaultBranch, latest.sha, latest.etagRepo, latest.etagCommit],
   );
   return rows[0];
 }
 
-/** Notes that we asked GitHub just now (nothing changed). */
+/** Notes that we asked GitHub just now (still public, nothing changed). */
 export async function touchRepo(id: string): Promise<void> {
-  await (await db()).query("UPDATE repos SET last_checked_at = now() WHERE id = $1", [id]);
+  await (await db()).query("UPDATE repos SET last_checked_at = now(), unavailable_at = NULL WHERE id = $1", [id]);
 }
 
-export type GalleryItem = { owner: string; name: string; stars: number; summary: string; analysedAt: Date; language: string | null };
+/** GitHub says it is private or gone: hide its map everywhere until GitHub says otherwise. */
+export async function markRepoUnavailable(id: string): Promise<void> {
+  await (await db()).query("UPDATE repos SET last_checked_at = now(), unavailable_at = coalesce(unavailable_at, now()) WHERE id = $1", [id]);
+}
+
+/** Shown repositories GitHub wasn't asked about for a day, in any order (so one that keeps failing can't hold up the rest). */
+export async function reposToRecheck(limit: number): Promise<{ owner: string; name: string }[]> {
+  const { rows } = await (await db()).query<{ owner: string; name: string }>(
+    `SELECT owner, name FROM repos r
+      WHERE unavailable_at IS NULL AND (last_checked_at IS NULL OR last_checked_at < now() - interval '1 day')
+        AND EXISTS (SELECT 1 FROM repo_analyses a WHERE a.repo_id = r.id)
+      ORDER BY random() LIMIT $1`,
+    [limit],
+  );
+  return rows;
+}
+
+/** `sha` and `drawn` (whether it has a layout) are for the map's picture, see app/api/repos/picture. */
+export type GalleryItem = { owner: string; name: string; stars: number; summary: string; analysedAt: Date; language: string | null; sha: string; drawn: boolean };
 
 // Keep gallery cards and filters on the same saved analysis as the public page.
 const galleryRows = `
   FROM repos r
   JOIN LATERAL (
-    SELECT graph->>'summary' AS summary, created_at, facts->'languages'->0->>'name' AS language
+    SELECT graph->>'summary' AS summary, created_at, facts->'languages'->0->>'name' AS language,
+      sha, layout IS NOT NULL AS drawn
     FROM repo_analyses WHERE repo_id = r.id AND ($1 OR NOT is_mock)
     ORDER BY is_mock, (sha = coalesce(r.latest_sha,'')) DESC, engine_version DESC, created_at DESC LIMIT 1
   ) a ON true
-  WHERE r.stars >= $2`;
+  WHERE r.stars >= $2 AND r.unavailable_at IS NULL`;
 
 export async function galleryLanguages(minStars = 10): Promise<string[]> {
   const {rows} = await (await db()).query<{language: string}>(
@@ -134,11 +161,37 @@ export async function galleryLanguages(minStars = 10): Promise<string[]> {
 
 export async function listGallery(limit: number, offset = 0, minStars = 10, language?: string): Promise<GalleryItem[]> {
   const { rows } = await (await db()).query<GalleryItem>(
-    `SELECT r.owner, r.name, r.stars, a.summary, a.language, a.created_at AS "analysedAt"
+    `SELECT r.owner, r.name, r.stars, a.summary, a.language, a.sha, a.drawn, a.created_at AS "analysedAt"
        ${galleryRows} AND ($3::text IS NULL OR a.language = $3)
       ORDER BY r.stars DESC, a.created_at DESC, r.owner, r.name
       LIMIT $4 OFFSET $5`,
-    [showMock(), minStars, language || null, limit, offset],
+    [showMock(), minStars, language?.replaceAll("\0", "") || null, limit, offset],
+  );
+  return rows;
+}
+
+export type MyRepo = { owner: string; name: string; lastUsedAt: Date };
+
+/**
+ * The repositories this person mapped or asked about, most recent first. Read from what is already recorded: the runs
+ * counted for them (and the job each one started), and their saved questions. Only repositories with a map to open.
+ */
+export async function listUserRepos(userId: string, limit = 20): Promise<MyRepo[]> {
+  const { rows } = await (await db()).query<MyRepo>(
+    `WITH used AS (
+       SELECT j.payload->>'repoId' AS repo_id, e.started_at AS at
+         FROM generation_events e JOIN jobs j ON j.event_id = e.id
+        WHERE e.user_id = $1 AND e.kind = 'repo'
+       UNION ALL
+       SELECT repo_id::text, created_at FROM repo_answers WHERE user_id = $1
+     )
+     SELECT r.owner, r.name, max(u.at) AS "lastUsedAt"
+       FROM used u JOIN repos r ON r.id::text = u.repo_id
+      WHERE r.unavailable_at IS NULL AND EXISTS (SELECT 1 FROM repo_analyses a WHERE a.repo_id = r.id AND ($2 OR NOT a.is_mock))
+      GROUP BY r.id
+      ORDER BY 3 DESC, r.owner, r.name
+      LIMIT $3`,
+    [userId, showMock(), limit],
   );
   return rows;
 }
@@ -242,7 +295,7 @@ export async function analysesForRelayout(repo: { owner: string; name: string } 
   return rows;
 }
 
-/** Replaces an analysis's stored layout (the graph, model output and costs are left as they are). */
-export async function saveLayout(analysisId: string, layout: RepoLayout): Promise<void> {
-  await (await db()).query("UPDATE repo_analyses SET layout = $2 WHERE id = $1", [analysisId, JSON.stringify(layout)]);
+/** Replaces an analysis's stored layout, and its graph when given (the model's other output and the costs are left as they are). */
+export async function saveLayout(analysisId: string, layout: RepoLayout, graph?: RepoGraph): Promise<void> {
+  await (await db()).query("UPDATE repo_analyses SET layout = $2, graph = COALESCE($3, graph) WHERE id = $1", [analysisId, JSON.stringify(layout), graph ? JSON.stringify(graph) : null]);
 }

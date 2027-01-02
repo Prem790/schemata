@@ -4,7 +4,7 @@ import { dbEnabled } from "@/lib/db/pool";
 import { guestUsage } from "@/lib/db/rateLimit";
 import { readGuestId } from "@/lib/guest/cookie";
 import { GUEST_MAX_DIAGRAMS } from "@/lib/guest/state";
-import { clientIp, currentUserId } from "@/lib/session";
+import { clientNetwork, currentUserId } from "@/lib/session";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -19,7 +19,7 @@ export async function GET(req: Request) {
     return NextResponse.json({ guestMode: false }, { headers: { "Cache-Control": "no-store" } });
   }
   try {
-    const usage = await guestUsage(readGuestId(req), clientIp(req));
+    const usage = await guestUsage(readGuestId(req), clientNetwork(req));
     return NextResponse.json(
       {
         guestMode: true,

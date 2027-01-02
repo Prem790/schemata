@@ -1,6 +1,7 @@
 import { isAdminEmail } from "@/lib/admin";
+import { recordAction } from "@/lib/db/audit";
 import { siteFeedback } from "@/lib/feedback/site";
-import { currentUser } from "@/lib/session";
+import { clientNetwork, currentUser } from "@/lib/session";
 
 function cell(value: unknown) {
   let text = String(value ?? "");
@@ -8,8 +9,10 @@ function cell(value: unknown) {
   return '"' + text.replaceAll('"', '""') + '"';
 }
 export async function GET(req: Request) {
-  if (!isAdminEmail((await currentUser(req))?.email))
+  const user = await currentUser(req);
+  if (!user || !isAdminEmail(user.email))
     return new Response(null, { status: 403 });
+  await recordAction("feedback_exported", { userId: user.id, email: user.email, ip: clientNetwork(req), detail: "site feedback" });
   const rows = await siteFeedback(null);
   const csv = [
     "created_at,rating,message,path,email,user_agent",

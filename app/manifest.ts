@@ -5,11 +5,11 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name: "Schemata",
     short_name: "Schemata",
-    description: "Describe a software system and get a checked design with every UML diagram.",
+    description: "Map public GitHub repositories, follow their flows, and design new systems with UML diagrams.",
     start_url: "/",
     display: "standalone",
-    background_color: "#09090b",
-    theme_color: "#6366f1",
+    background_color: "#0a0e15",
+    theme_color: "#0a0e15",
     icons: [
       { src: "/icons/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
       { src: "/icons/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },

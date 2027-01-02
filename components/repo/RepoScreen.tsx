@@ -1,29 +1,32 @@
 import "./repo.css";
-import { captureServer } from "@/lib/analytics/server";
-import { RepoVisit } from "./RepoVisit";
-import { RepoFeedback } from "./RepoFeedback";
-import { SiteFeedback, SiteFooter, SideAccess } from "@/components/landing/SiteNav";
-import { DeferredGuide } from "./DeferredGuide";
-import { ExternalLink, FileText, Folder, Star } from "lucide-react";
+import { AlertTriangle, ExternalLink, Info } from "lucide-react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { HeaderAccount } from "@/components/landing/HeaderAccount";
+import { SiteFooter } from "@/components/landing/SiteNav";
+import { PageTitle } from "@/components/PageShell";
+import { SiteHeader } from "@/components/SiteHeader";
 import { Logo } from "@/components/Logo";
 import { Button } from "@/components/ui/button";
 import { isAdminEmail } from "@/lib/admin";
+import { captureServer } from "@/lib/analytics/server";
 import { config } from "@/lib/config";
 import { type RepoUsage, repoUsage } from "@/lib/db/rateLimit";
-import type { RepoAnalysis } from "@/lib/db/repos";
-import type { RepoRow } from "@/lib/db/repos";
+import type { RepoAnalysis, RepoRow } from "@/lib/db/repos";
 import type { RepoCheck } from "@/lib/repo/check";
 import { githubUrl, repoPagePath } from "@/lib/repo/names";
 import { type RepoState, repoState } from "@/lib/repo/state";
 import type { SessionUser } from "@/lib/session";
-import { RepoInput } from "./RepoInput";
+import { MapDock } from "./MapDock";
 import { RepoActions } from "./RepoActions";
-import { layerForKind, TONES } from "@/lib/repo/palette";
 import { RepoDiagram } from "./RepoDiagram";
+import { RepoInput } from "./RepoInput";
+import { RepoLists } from "./RepoLists";
+import { DownloadMenu, FullScreenButton, ShareMenu } from "./RepoMenus";
+import { RepoPanel } from "./RepoPanel";
 import { RepoViewer } from "./RepoViewer";
+import { RepoVisit } from "./RepoVisit";
+import { RepoStage, StageFrame } from "./stage";
+import { countText } from "@/lib/words";
 
 /**
  * The page for one public GitHub repository (/<owner>/<repo>). Shows the saved analysis, or a preview with a
@@ -52,66 +55,57 @@ export async function RepoScreen({ check, requested, user }: { check: RepoCheck;
   return (
     <RepoShell user={user} back={canonical}>
       <RepoVisit path={canonical} recordHit={engine != null && process.env.POSTHOG_KEY ? recordHit : undefined} />
-      {!state.analysis?.layout && <RepoHeader repo={repo} />}
       <Body repo={repo} state={state} user={user} admin={admin} usage={usage} path={canonical} />
     </RepoShell>
   );
 }
 
 export function RepoShell({ user, back, children }: { user: SessionUser | null; back: string; children: React.ReactNode }) {
+  const gallery = back === "/repos";
   return (
-    <div className="min-h-dvh bg-background text-foreground">
-      <header className="repo-top flex min-h-16 flex-wrap items-center justify-between gap-3 py-2 px-4 sm:px-6">
-        <SideAccess/><Link href="/" className="flex items-center gap-2 mr-auto font-semibold tracking-tight" aria-label="Schemata home">
-          <Logo size={26} />
-          <span>Schemata</span>
-        </Link>
-        <RepoInput key={back} compact initial={back === "/" || back === "/repos" ? undefined : back.replace(/^\/(?:r\/)?/, "")} className="order-last w-full sm:order-none sm:w-auto sm:max-w-xl sm:flex-1" />
-        <nav className="flex items-center gap-2" aria-label="Account">
-          <SiteFeedback />
-          <Button asChild variant="ghost" size="sm" className="hidden sm:inline-flex">
-            <Link href="/repos">Repositories</Link>
-          </Button>
-          {user ? (
-            <>
-              <HeaderAccount user={user} />
-              <Button asChild size="sm">
-                <Link href="/chat">Go to chats</Link>
-              </Button>
-            </>
-          ) : (
-            <>
-              <Button asChild variant="ghost" size="sm">
-                <Link href={`/login?next=${encodeURIComponent(back)}`}>Log in</Link>
-              </Button>
-              <Button asChild size="sm">
-                <Link href={`/signup?next=${encodeURIComponent(back)}`}>Sign up</Link>
-              </Button>
-            </>
-          )}
-        </nav>
-      </header>
-      <main className="space-y-6 px-3 pb-16 pt-2 sm:px-5 [&>section]:mx-auto [&>section]:max-w-6xl">{children}</main><SiteFooter/>
+    <div className="page-tint min-h-dvh text-foreground">
+      <SiteHeader user={user} next={back}>
+        <RepoInput
+          key={back}
+          compact
+          placeholder={gallery ? undefined : "Map another repo"}
+          className={gallery ? "order-last lg:order-none lg:ml-auto lg:w-72 xl:w-80" : "ml-auto hidden w-72 lg:block xl:w-80"}
+        />
+      </SiteHeader>
+      <main className="repo-main">{children}</main>
+      <SiteFooter />
     </div>
   );
 }
 
-function RepoHeader({ repo }: { repo: RepoRow }) {
+/** The name, where the map came from, and what you can do with it. `children` are the page's actions. */
+function TitleBar({ repo, analysis, notice, children }: { repo: RepoRow; analysis: RepoAnalysis | null; notice?: React.ReactNode; children?: React.ReactNode }) {
+  const language = analysis?.facts?.languages[0]?.name;
   return (
-    <div className="space-y-2">
-      <p className="text-sm text-muted-foreground">Architecture of</p>
-      <h2 className="text-3xl font-semibold tracking-tight break-all sm:text-4xl">
-        {repo.owner}/<span className="text-primary">{repo.name}</span>
-      </h2>
-      {repo.description && <p className="max-w-3xl text-muted-foreground">{repo.description}</p>}
-      <p className="flex flex-wrap items-center gap-4 text-sm text-muted-foreground">
-        <span className="inline-flex items-center gap-1">
-          <Star className="size-4" /> {repo.stars.toLocaleString("en-IN")}
-        </span>
-        <a className="inline-flex items-center gap-1 hover:text-foreground" href={githubUrl(repo.owner, repo.name)} target="_blank" rel="noopener noreferrer nofollow">
-          View on GitHub <ExternalLink className="size-3.5" />
-        </a>
-      </p>
+    <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+      <div className="min-w-0 flex-1 basis-80">
+        <h1 className="text-[2.125rem] font-semibold leading-10 tracking-[-0.035em] [overflow-wrap:anywhere] sm:text-4xl">
+          <span className="sr-only">{repo.owner}/</span>
+          {repo.name}
+        </h1>
+        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+          <p className="text-sm text-muted-foreground">
+            <a className="inline-flex items-center gap-1 underline decoration-border underline-offset-4 hover:text-link" href={githubUrl(repo.owner, repo.name)} target="_blank" rel="noopener noreferrer nofollow">
+              {repo.owner} on GitHub <ExternalLink className="size-3.5" aria-hidden />
+            </a>
+            {`, ${countText(repo.stars)} ${repo.stars === 1 ? "star" : "stars"}`}
+            {language && `, ${language}`}
+            {analysis && (
+              <span className="max-sm:hidden">
+                , commit <span className="font-mono text-xs">{analysis.sha.slice(0, 7)}</span>
+              </span>
+            )}
+          </p>
+          {notice}
+        </div>
+        {!analysis && repo.description && <p className="mt-3 max-w-3xl text-secondary-foreground">{repo.description}</p>}
+      </div>
+      {children && <div className="flex flex-wrap gap-2">{children}</div>}
     </div>
   );
 }
@@ -133,130 +127,91 @@ function Body({ repo, state, user, admin, usage, path }: { repo: RepoRow; state:
   );
 
   const a = state.analysis;
-  if (!a) {
+  if (!a)
     return (
-      <section className="rounded-2xl border border-dashed border-border px-6 py-10 text-center">
-        <h2 className="text-lg font-medium">No diagram yet</h2>
-        <p className="mx-auto mt-2 max-w-xl text-sm text-muted-foreground">
-          Schemata reads this repository's file tree, README and key files, and draws its parts, how they connect, and how it works.
-        </p>
-        <div className="mt-6 flex justify-center">{actions("generate")}</div>
-      </section>
+      <>
+        <TitleBar repo={repo} analysis={null} />
+        {actions("generate")}
+      </>
     );
-  }
 
   const g = a.graph;
-  const byGroup = g.groups.map((grp) => ({ grp, parts: g.parts.filter((p) => p.group === grp.id) }));
-  const label = (id: string) => g.parts.find((p) => p.id === id)?.label ?? id;
+  // While a job runs, an admin's own bar shows its progress, so the notice doesn't repeat it.
+  const updates = !admin || !state.job;
+  const notice = state.outdated ? (
+    <Notice title="Out of date" text="This map is out of date: the repository has newer commits.">
+      {updates && actions("refresh")}
+    </Notice>
+  ) : state.olderEngine ? (
+    <Notice title="Better map available" text="Schemata reads repositories better than when this map was made.">
+      {updates && actions("upgrade")}
+    </Notice>
+  ) : (
+    !admin && state.job && (
+      <Notice title="New map on its way" text="This one stays until the new one is ready.">
+        {actions("refresh")}
+      </Notice>
+    )
+  );
   return (
-    <>
-      {a.layout ? (
-        <RepoViewer key={a.id + String(a.createdAt)} graph={g} layout={a.layout} owner={repo.owner} name={repo.name} sha={a.sha}>
-          <RepoDiagram graph={g} layout={a.layout} />
-        </RepoViewer>
-      ) : (
-        <Notice label="Diagram unavailable" text="The layout could not be generated. You can still browse the analysis below." />
-      )}
-
-      {a.layout && <section><RepoHeader repo={repo} /></section>}
-      {/* Admins get one bar with a free Regenerate; the notices below then carry no button of their own. */}
-      {admin && <AdminBar analysis={a}>{actions("admin")}</AdminBar>}
-      {state.outdated ? (
-        <Notice label="Outdated:" text="this repository has newer commits than this diagram.">{!admin && actions("refresh")}</Notice>
-      ) : state.olderEngine ? (
-        <Notice label="Improved diagram available:" text="Schemata reads repositories better than when this diagram was made.">
-          {!admin && actions("upgrade")}
-        </Notice>
-      ) : (
-        !admin && state.job && <div>{actions("refresh")}</div>
-      )}
-
-      <RepoFeedback key={"rating-" + a.id} analysisId={a.id} />
-      <DeferredGuide key={a.id} owner={repo.owner} name={repo.name} sha={a.sha} signed={!!user} siteKey={user ? null : config.turnstileSiteKey ?? null} ownAiKey={config.aiConnectSiteKey ?? null} allowance={user ? config.askLimits.user : config.askLimits.guest} graph={g} facts={a.facts} notes={a.insights} />
-      {a.notes.length > 0 && <section className="space-y-3">
-        {a.notes.map((n) => (
-          <p key={n} className="text-sm text-muted-foreground">
-            {n}
-          </p>
-        ))}
-      </section>}
-
-      <section>
-        {g.edges.length > 0 && (
-          <details>
-            <summary className="cursor-pointer font-medium">Connections ({g.edges.length})</summary>
-            <ul className="space-y-1.5 text-sm">
-              {g.edges.map((e, i) => (
-                <li key={i}>
-                  <a href={`#part-${e.from}`} className="font-medium hover:underline">
-                    {label(e.from)}
-                  </a>{" "}
-                  <span className="text-muted-foreground">{e.label || "→"}</span>{" "}
-                  <a href={`#part-${e.to}`} className="font-medium hover:underline">
-                    {label(e.to)}
-                  </a>
-                </li>
-              ))}
-            </ul>
-          </details>
-        )}
-      </section>
-
-      <section className="space-y-6">
-        <h2 className="text-xl font-semibold tracking-tight">Parts</h2>
-        {byGroup.map(({ grp, parts }) => (
-          <div key={grp.id}>
-            <h3 className="mb-2 flex items-center gap-2 text-sm font-semibold">
-              <span className="size-2.5 rounded-sm" style={{ background: TONES.light[grp.layer ?? layerForKind(grp.kind)].title }} aria-hidden />
-              {grp.label}
-            </h3>
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {parts.map((p) => (
-                <article key={p.id} id={`part-${p.id}`} className="scroll-mt-20 rounded-xl border border-border p-4 target:ring-2 target:ring-primary">
-                  <h4 className="font-medium">{p.label}</h4>
-                  <p className="mt-1 text-sm text-muted-foreground">{p.description}</p>
-                  {p.paths.length > 0 && (
-                    <ul className="mt-3 space-y-1 text-xs">
-                      {p.paths.map((path) => {
-                        const isDir = path.endsWith("/");
-                        return (
-                          <li key={path}>
-                            <a
-                              className="inline-flex min-h-6 items-center gap-1.5 font-mono text-muted-foreground hover:text-foreground"
-                              href={githubUrl(repo.owner, repo.name, a.sha, path.replace(/\/$/, ""), isDir)}
-                              target="_blank"
-                              rel="noopener noreferrer nofollow"
-                            >
-                              {isDir ? <Folder className="size-3.5" /> : <FileText className="size-3.5" />}
-                              {path}
-                            </a>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  )}
-                </article>
-              ))}
+    <RepoStage key={a.id + String(a.createdAt)} data={{ graph: g, facts: a.facts, notes: a.insights, sha: a.sha, owner: repo.owner, name: repo.name }}>
+      {/* Paint the title, the map and the summary together: without this the summary can arrive a frame later. */}
+      <link rel="expect" href="#panel-overview" blocking="render" />
+      <TitleBar repo={repo} analysis={a} notice={notice}>
+        <Button asChild variant="secondary" className="hidden h-11 sm:inline-flex">
+          <a href={githubUrl(repo.owner, repo.name)} target="_blank" rel="noopener noreferrer nofollow">
+            Open on GitHub
+          </a>
+        </Button>
+        {a.layout && <DownloadMenu layout={a.layout} />}
+        <div className="max-sm:order-first">
+          <ShareMenu />
+        </div>
+        {a.layout && <FullScreenButton />}
+      </TitleBar>
+      <StageFrame>
+        {a.layout ? (
+          <RepoViewer layout={a.layout}>
+            <RepoDiagram graph={g} layout={a.layout} />
+          </RepoViewer>
+        ) : (
+          <div className="map-frame">
+            <div className="map-canvas grid place-content-center px-6 text-center">
+              <p className="text-lg font-semibold">The map could not be drawn</p>
+              <p className="mt-1 max-w-sm text-sm text-muted-foreground">Everything else that was read is here: the overview, the flows, the files and the parts below.</p>
             </div>
           </div>
+        )}
+        <RepoPanel
+          analysisId={a.id}
+          ask={{ signed: !!user, allowance: user ? config.askLimits.user : config.askLimits.guest, siteKey: user ? null : (config.turnstileSiteKey ?? null), ownAiKey: config.aiConnectSiteKey ?? null }}
+        />
+        {a.layout && <MapDock />}
+      </StageFrame>
+      {admin && <AdminBar analysis={a}>{actions("admin")}</AdminBar>}
+      <RepoLists graph={g} owner={repo.owner} name={repo.name} sha={a.sha} />
+      <div className="max-w-3xl space-y-2 text-sm text-muted-foreground">
+        {a.notes.map((n) => (
+          <p key={n}>{n}</p>
         ))}
-        <p className="text-xs text-muted-foreground">
-          Analysed at commit <span className="font-mono">{a.sha.slice(0, 7)}</span> on{" "}
-          {new Date(a.createdAt).toLocaleDateString("en-IN", { dateStyle: "medium" })}. Generated by AI from the repository's files; it can be
-          wrong.
+        <p>
+          Read at commit <span className="font-mono text-xs">{a.sha.slice(0, 7)}</span> on {new Date(a.createdAt).toLocaleDateString("en-IN", { dateStyle: "medium" })}. Written by AI from the repository&apos;s files, so it can be wrong.
         </p>
-      </section>
-    </>
+      </div>
+    </RepoStage>
   );
 }
 
-function Notice({ label, text, children }: { label: string; text: string; children?: React.ReactNode }) {
+/** One line beside the commit, so the map keeps its place on the screen. The full sentence is in the tooltip and for screen readers. */
+function Notice({ title, text, children }: { title: string; text: string; children?: React.ReactNode }) {
   return (
-    <div className="flex flex-wrap items-center gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
-      <span>
-        <span className="font-medium">{label}</span> {text}
-      </span>
-      {children && <div className="ml-auto">{children}</div>}
+    <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 text-sm">
+      <p className="inline-flex items-center gap-1.5 font-semibold text-warning" title={text}>
+        <AlertTriangle className="size-4 shrink-0" aria-hidden />
+        <span aria-hidden>{title}</span>
+        <span className="sr-only">{text}</span>
+      </p>
+      {children}
     </div>
   );
 }
@@ -272,10 +227,12 @@ function AdminBar({ analysis: a, children }: { analysis: RepoAnalysis; children:
     new Date(a.createdAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }),
   ].filter(Boolean);
   return (
-    <div className="flex flex-wrap items-center gap-3 rounded-xl border border-dashed border-border px-4 py-3 text-sm">
-      <span className="font-medium">Admin</span>
-      <span className="text-muted-foreground">{facts.join(" · ")}</span>
-      <div className="ml-auto">{children}</div>
+    <div className="flex flex-wrap items-center gap-3 rounded-2xl border bg-card px-4 py-3 text-sm">
+      <Info className="size-5 shrink-0 text-muted-foreground" aria-hidden />
+      <p className="min-w-0 flex-1 basis-56">
+        <span className="font-semibold">Admin.</span> <span className="text-muted-foreground">{facts.join(", ")}</span>
+      </p>
+      {children}
     </div>
   );
 }
@@ -283,13 +240,13 @@ function AdminBar({ analysis: a, children }: { analysis: RepoAnalysis; children:
 function Unavailable({ requested, message, user }: { requested: { owner: string; name: string }; message: string; user: SessionUser | null }) {
   return (
     <RepoShell user={user} back="/">
-      <section className="mx-auto max-w-xl py-16 text-center">
-        <h1 className="text-2xl font-semibold tracking-tight break-all">
+      <section className="mx-auto w-full max-w-3xl py-14 lg:py-24">
+        <PageTitle>
           {requested.owner}/{requested.name}
-        </h1>
-        <p className="mt-3 text-muted-foreground">{message}</p>
-        <Button asChild className="mt-6">
-          <Link href="/">Back to Schemata</Link>
+        </PageTitle>
+        <p className="mt-4 max-w-[34rem] text-secondary-foreground sm:text-lg sm:leading-7">{message}</p>
+        <Button asChild className="mt-8 h-11 px-5">
+          <Link href="/">Map another repository</Link>
         </Button>
       </section>
     </RepoShell>

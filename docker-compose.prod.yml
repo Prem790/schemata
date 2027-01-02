@@ -4,10 +4,22 @@
 #   docker compose -f docker-compose.prod.yml --env-file .env.production pull
 #   docker compose -f docker-compose.prod.yml --env-file .env.production up -d
 # Roll back: set IMAGE_TAG=sha-<short commit id> in .env.production, then run the same two commands.
-# Only Caddy is reachable from the internet (ports 80/443). Everything else talks on the private network.
+#   (An image from before January 2027 has no migrate.js: for one of those, use the repo files of that commit too.)
+# Only Caddy is reachable from the internet (ports 80/443). Everything else talks on private networks:
+#   web   Caddy and the app (the worker is here too, because it calls GitHub and the AI)
+#   draw  the app and PlantUML. No way out to the internet, and no way to the database
+#   data  the app, the worker and the database. No way out to the internet
+# Image versions are exact, so a deploy never brings in something untested. Raise them by hand every month or two.
+# Each container keeps at most 50 MB of log, so logs can never fill the disk.
+x-log: &log
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: "5" }
+
 services:
   caddy:
-    image: caddy:2.8-alpine
+    <<: *log
+    image: caddy:2.11.9-alpine
     restart: unless-stopped
     ports:
       - "80:80"
@@ -16,26 +28,54 @@ services:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
+    networks: [web]
     depends_on:
       - app
 
+  # Runs once at every start, before the app: updates the tables and sets up the app's own database user. It is the only
+  # container besides Postgres that gets the main database password.
+  migrate:
+    <<: *log
+    image: ghcr.io/prem790/schemata:${IMAGE_TAG:-latest}
+    command: ["node", "migrate.js"]
+    restart: "no"
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgres://uml:${POSTGRES_PASSWORD}@postgres:5432/uml_chat
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?add it to .env.production, made with openssl rand -hex 24}
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [data]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   app:
+    <<: *log
     image: ghcr.io/prem790/schemata:${IMAGE_TAG:-latest}
     restart: unless-stopped
     env_file: .env.production
     environment:
       NODE_ENV: production
       PLANTUML_URL: http://plantuml:8080
-      DATABASE_URL: postgres://uml:${POSTGRES_PASSWORD}@postgres:5432/uml_chat
+      # The app's own database user: it can read and write rows, nothing else (lib/db/appUser.ts).
+      DATABASE_URL: postgres://schemata_app:${APP_DB_PASSWORD}@postgres:5432/uml_chat
+      # env_file holds the main database password; the app must not see it.
+      POSTGRES_PASSWORD: ""
+      APP_DB_PASSWORD: ""
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [web, draw, data]
     depends_on:
-      postgres:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
       plantuml:
         condition: service_started
 
   # Background jobs (repository analyses): the same image with another command, in its own container so a crash or a
   # memory spike here never takes the web app down. At most WORKER_CONCURRENCY jobs (default 2) run at once.
   worker:
+    <<: *log
     image: ghcr.io/prem790/schemata:${IMAGE_TAG:-latest}
     command: ["node", "worker.js"]
     restart: unless-stopped
@@ -43,16 +83,24 @@ services:
     environment:
       NODE_ENV: production
       NODE_OPTIONS: --max-old-space-size=384
-      DATABASE_URL: postgres://uml:${POSTGRES_PASSWORD}@postgres:5432/uml_chat
+      # The app's own database user: it can read and write rows, nothing else (lib/db/appUser.ts).
+      DATABASE_URL: postgres://schemata_app:${APP_DB_PASSWORD}@postgres:5432/uml_chat
+      # env_file holds the main database password; the worker must not see it.
+      POSTGRES_PASSWORD: ""
+      APP_DB_PASSWORD: ""
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [web, data]
     mem_limit: 512m
     # Time to finish running jobs on deploy; anything unfinished goes back in the queue.
     stop_grace_period: 30s
     depends_on:
-      postgres:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
 
   plantuml:
-    image: plantuml/plantuml-server:jetty
+    <<: *log
+    image: plantuml/plantuml-server:jetty-v1.2026.10
     restart: unless-stopped
     environment:
       # The model writes the PlantUML code, so it must not be able to read files or fetch URLs (!include etc.).
@@ -60,9 +108,13 @@ services:
       ALLOW_PLANTUML_INCLUDE: "false"
       # Keep Java's memory small on a 2 GB server (read by every JVM).
       JAVA_TOOL_OPTIONS: -Xmx384m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [draw]
 
   postgres:
-    image: postgres:16-alpine
+    <<: *log
+    image: postgres:16.16-alpine
     restart: unless-stopped
     environment:
       POSTGRES_USER: uml
@@ -70,11 +122,19 @@ services:
       POSTGRES_DB: uml_chat
     volumes:
       - pgdata:/var/lib/postgresql/data
+    networks: [data]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U uml -d uml_chat"]
       interval: 5s
       timeout: 3s
       retries: 20
+
+networks:
+  web:
+  draw:
+    internal: true
+  data:
+    internal: true
 
 volumes:
   pgdata:

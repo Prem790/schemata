@@ -1,5 +1,5 @@
 import type { Box, Point, RepoGraph, RepoLayout } from "./graph";
-import { boxSize, placeLabels, titleWidth } from "./layoutGeometry";
+import { boxSize, placeLabels, titlePlate } from "./layoutGeometry";
 
 type Placement = { parts: Record<string, Box>; groups: Record<string, Box>; centers: Record<string, Point> };
 type Port = { i: number; p: Point; axis: number; cost: number };
@@ -168,12 +168,12 @@ function route(g: RepoGraph, l: Placement, random: Random, penalty: number, impo
   }
   const edges: Path[] = [],
     groupOf = Object.fromEntries(g.parts.map((p) => [p.id, p.group]));
-  const order = g.edges
+  const queueOrder = g.edges
     .map((e, i) => ({ i, n: (span(centers[e.from], centers[e.to]) * (0.45 + random())) / importance[i] }))
     .sort((a, b) => a.n - b.n);
   const dist = new Int32Array(N * 2),
     prev = new Int32Array(N * 2);
-  for (const { i: index } of order) {
+  for (const { i: index } of queueOrder) {
     const { from, to, label, secondary } = g.edges[index];
     const other = Object.entries(groups)
       .filter(([k]) => k !== groupOf[from] && k !== groupOf[to])
@@ -248,26 +248,14 @@ function route(g: RepoGraph, l: Placement, random: Random, penalty: number, impo
     points.push(tail.p);
     edges[index] = { from, to, text: label, points, secondary: !!secondary };
   }
-  const titles = g.groups
-    .filter((t) => groups[t.id])
-    .map((t) => ({ ...groups[t.id], width: Math.min(titleWidth(t.label), groups[t.id].width), height: 28 }));
-  const labels: (Box | null)[] = edges.map(() => null);
-  const sorted = edges.map((_, i) => i).sort((a, b) => importance[b] - importance[a]);
-  const lines = edges.flatMap((e) =>
-    e.points.slice(1).map((p, i) => {
-      const a = e.points[i];
-      return { edge: e, x: Math.min(a.x, p.x), y: Math.min(a.y, p.y), width: Math.abs(a.x - p.x), height: Math.abs(a.y - p.y) };
-    }),
+  const titles = g.groups.filter((t) => groups[t.id]).map((t) => titlePlate(t.label, groups[t.id]));
+  const order = edges.map((_, i) => i).sort((a, b) => importance[b] - importance[a]);
+  const labels = placeLabels(
+    edges.map((e) => ({ ...e, within: groupOf[e.from] === groupOf[e.to] ? groups[groupOf[e.from]] : undefined })),
+    [...boxes, ...titles],
+    order,
+    Object.values(groups),
   );
-  for (const index of sorted) {
-    const edge = edges[index];
-    const obstacles = [...boxes, ...titles, ...labels.filter((x): x is Box => !!x)];
-    let [label] = placeLabels([edge], [...obstacles, ...lines.filter((line) => line.edge !== edge)]);
-    if (!label) {
-      [label] = placeLabels([edge], obstacles);
-    }
-    labels[index] = label;
-  }
 
   const all: (Point & Partial<Box>)[] = [
     ...boxes,

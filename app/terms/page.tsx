@@ -44,7 +44,7 @@ export default function TermsPage() {
         <p>
           You keep any rights you have in the prompts you write and in the designs and diagrams {LEGAL.product} produces for you. You give us
           permission to store and process them to run the service, and to use them, with your feedback, to evaluate and improve{" "}
-          {LEGAL.product}, as described in the <Link href="/privacy" className="font-medium text-indigo-600 underline-offset-2 hover:underline dark:text-indigo-400">Privacy Policy</Link>.
+          {LEGAL.product}, as described in the <Link href="/privacy" className="font-semibold text-foreground underline decoration-input underline-offset-4 transition-colors hover:text-link">Privacy Policy</Link>.
         </p>
       </Section>
 

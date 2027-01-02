@@ -4,7 +4,8 @@ import { Readable } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
 import { TARBALL_LIMITS, TarballTooBigError, fetchTarball, readTarGz } from "@/lib/github/tarball";
 import { extractFacts, tomlSections } from "@/lib/repo/facts";
-import { aggregate, buildImportGraph, jsImports, prefixAssigner, pythonImports } from "@/lib/repo/imports";
+import { aggregate, buildImportGraph, jsImports, looseJson, prefixAssigner, pythonImports } from "@/lib/repo/imports";
+import { tame } from "@/lib/repo/source";
 import { isSkipped } from "@/lib/repo/select";
 import type { RepoSource, SourceFile } from "@/lib/repo/source";
 import { isSupporting, supportKind } from "@/lib/repo/supporting";
@@ -203,5 +204,27 @@ describe("facts", () => {
   it("reads TOML sections", () => {
     const sec = tomlSections("a = 1\n[project]\nname = 'x'\n[tool.poetry]\nb = 2");
     expect([...sec.keys()]).toEqual(["", "project", "tool.poetry"]);
+  });
+});
+
+describe("files made to slow the reader down", () => {
+  // Each of these took minutes, or would have, before the patterns were made to read the text once.
+  const full = (s: string) => tame(s.repeat(Math.ceil(195_000 / s.length)).slice(0, 195_000) + "!x");
+  const text = [" ", "\n", " \n", `import${" ".repeat(500)}`, `import${" ".repeat(290)}`, "\nimport a", "\nimport a b ", `from ${".".repeat(5000)}`, "from x import (", '"\\', "/*", "\nimport ("];
+
+  it("reads every one of them in well under two seconds", () => {
+    for (const t of text.map(full)) {
+      const files = new Map(["a.ts", "b.py", "c.go", "D.java", "package.json", "tsconfig.json"].map((path) => [path, { path, size: t.length, text: t }]));
+      const start = performance.now();
+      buildImportGraph(files);
+      expect(performance.now() - start, JSON.stringify(t.slice(0, 20))).toBeLessThan(2000);
+    }
+  }, 60_000);
+
+  it("still reads ordinary imports and settings", () => {
+    expect(jsImports(`import "./first"\nexport const a\nimport "./side"\nimport type { T } from './t';\nexport default x\nimport y from "y"\nconst s = "import z";import {\n  q,\n  r as s\n} from "./q"`)).toEqual(["./first", "./side", "./t", "y", "./q"]);
+    expect(pythonImports("import os\r\nfrom . import a\nimport x.y as z # why\nimport sys; print()").map((i) => i.module || i.names[0])).toEqual(["a", "os", "x.y"]);
+    expect(looseJson('{ // note\n "a": "http://x", /* b */ "c": [1,], }')).toEqual({ a: "http://x", c: [1] });
+    expect(tame(`a${" ".repeat(20)}b\n\n\nc`)).toBe(`a${" ".repeat(20)}b\n\n\nc`);
   });
 });

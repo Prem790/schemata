@@ -17,6 +17,7 @@ vi.mock("@/lib/email/send", () => ({
   sendEmail: async (e: Email) => {
     sent.push(e);
   },
+  sendEmailLater: (e: Email) => void sent.push(e),
 }));
 
 /** The 6-digit code in the latest email to this address. */
@@ -96,7 +97,7 @@ describe.skipIf(!url)("sign-in (integration)", () => {
     await admin.end();
     pg = new Pool({ connectionString: authUrl.toString() });
     await pg.query(
-      "DROP TABLE IF EXISTS site_feedback, repo_feedback, spend_alerts, repo_answers, jobs, repo_analyses, repos, llm_calls, share_links, auth_verifications, auth_accounts, auth_sessions, generation_events, feedback, diagrams, versions, conversations, users, schema_migrations CASCADE",
+      "DROP TABLE IF EXISTS audit_log, site_feedback, repo_feedback, spend_alerts, repo_answers, jobs, repo_analyses, repos, llm_calls, share_links, auth_verifications, auth_accounts, auth_sessions, generation_events, feedback, diagrams, versions, conversations, users, schema_migrations CASCADE",
     );
     // The database as it was before sign-in: migrations 001-007 and a user from the old email-only sign-in.
     const { MIGRATIONS } = await import("@/lib/db/migrations");
@@ -149,8 +150,10 @@ describe.skipIf(!url)("sign-in (integration)", () => {
     const first = lastCode(email);
     expect(emailsTo(email)[0].subject).toMatch(/verify/i);
 
-    // Signing in before verifying is refused and sends a fresh code; the old code stops working.
+    // Signing in before verifying is refused; a fresh code is sent only when the page asks. The old code stops working.
     expect(await errorCode(signIn(email, "correct horse 1"))).toBe("EMAIL_NOT_VERIFIED");
+    expect(emailsTo(email)).toHaveLength(1);
+    await auth.api.sendVerificationOTP({ body: { email, type: "email-verification" } });
     const second = lastCode(email);
     expect(second).not.toBe(first);
     expect(await errorCode(auth.api.verifyEmailOTP({ body: { email, otp: first } }))).toBe("INVALID_OTP");
@@ -281,6 +284,19 @@ describe.skipIf(!url)("sign-in (integration)", () => {
     googleProfiles["g-fresh"] = { id: "google-fresh", email: "fresh@example.com", emailVerified: true, name: "Fresh" };
     const { rows } = await pg.query("SELECT email_verified, name FROM users WHERE id = $1", [await googleUser("g-fresh")]);
     expect(rows).toEqual([{ email_verified: true, name: "Fresh" }]);
+  });
+
+  it("never makes an account from an email Google or GitHub hasn't confirmed, and ignores unconfirmed sessions", async () => {
+    googleProfiles["g-nobody"] = { id: "google-nobody", email: "nobody-yet@example.com", emailVerified: false, name: "X" };
+    expect(await errorCode(google("g-nobody"))).not.toBe("no error");
+    expect((await pg.query("SELECT 1 FROM users WHERE email = 'nobody-yet@example.com'")).rowCount).toBe(0);
+
+    googleProfiles["g-later"] = { id: "google-later", email: "later@example.com", emailVerified: true, name: "Later" };
+    const cookie = cookieOf((await google("g-later")).headers);
+    const me = () => session.currentUser(new Request("http://localhost/", { headers: { cookie } }));
+    expect((await me())?.email).toBe("later@example.com");
+    await pg.query("UPDATE users SET email_verified = false WHERE email = 'later@example.com'");
+    expect(await me()).toBeNull();
   });
 
   it("rate-limits sign-in per visitor IP (from X-Real-IP), not for everyone together", async () => {

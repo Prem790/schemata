@@ -55,7 +55,7 @@ describe("recordCalls", () => {
 
   it("records a failed call with no tokens and passes the error on", async () => {
     const { llm, calls } = recordCalls(fake(true), {});
-    await expect(llm.generateJson({ purpose: "spec", system: "", user: "", jsonSchema: {}, temperature: 0 })).rejects.toThrow("overloaded");
+    await expect(llm.generateJson({ purpose: "spec", system: "", user: "", jsonSchema: {}, temperature: 0 })).rejects.toThrow("The AI is busy");
     expect(calls).toMatchObject([{ purpose: "spec", ok: false, tokensIn: 0, tokensOut: 0, costUsd: 0 }]);
     expect(summarize(calls).costUsd).toBe(0);
   });

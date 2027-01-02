@@ -20,8 +20,8 @@ export function BrandLoader({ label, variant = "screen" }: { label: string; vari
         variant === "inline"
           ? "flex h-full min-h-48 flex-col items-center justify-center gap-4"
           : variant === "overlay"
-            ? "fixed inset-0 z-[100] flex flex-col items-center justify-center gap-4 bg-background"
-            : "flex h-dvh flex-col items-center justify-center gap-4 bg-background"
+            ? "fixed inset-0 z-[100] flex flex-col items-center justify-center gap-4 page-tint"
+            : "flex h-dvh flex-col items-center justify-center gap-4 page-tint"
       }
     >
       <LogoMark size={variant === "inline" ? 44 : 56} className="logo-loop" />

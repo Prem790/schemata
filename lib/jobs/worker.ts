@@ -1,4 +1,5 @@
-import { type Job, claim, complete, fail, requeueMine, requeueStuck, setProgress } from "./queue";
+import { PlainError } from "@/lib/problems";
+import { type Job, claim, complete, fail, requeueMine, requeueStuck, setProgress, stillWorking } from "./queue";
 
 /** Thrown by a handler for errors a retry can't fix (for example a private repository): the job fails at once. */
 export class PermanentJobError extends Error {}
@@ -16,6 +17,8 @@ const TRANSIENT_TEXT = /\b(429|50[0-4])\b|rate limit|overloaded|timed out|timeou
 export function isRetryable(err: unknown): boolean {
   if (err instanceof RetryableJobError) return true;
   if (err instanceof PermanentJobError || !(err instanceof Error)) return false;
+  // An AI error in words for visitors: what really happened is underneath.
+  if (err instanceof PlainError) return isRetryable(err.cause);
   const e = err as Error & { status?: number; code?: string; cause?: unknown };
   if (typeof e.status === "number") return e.status === 429 || e.status >= 500;
   if (e.code && (NETWORK_CODES.has(e.code) || /^(08|57P)/.test(e.code))) return true;
@@ -41,6 +44,8 @@ export type WorkerOptions = {
   pollMs?: number;
   /** Stops claiming when aborted; running jobs get `graceMs` to finish, then go back in the queue. */
   signal: AbortSignal;
+  /** How often a running job says it is still being worked on, so it isn't taken for a crashed one. */
+  heartbeatMs?: number;
   graceMs?: number;
   onError?: (err: unknown, job?: Job) => void;
   log?: (msg: string) => void;
@@ -52,6 +57,7 @@ export type WorkerOptions = {
  */
 export async function runWorker(opts: WorkerOptions): Promise<void> {
   const { id, handlers, concurrency, signal } = opts;
+  const heartbeatMs = opts.heartbeatMs ?? 60_000;
   const pollMs = opts.pollMs ?? 2000;
   const log = opts.log ?? (() => {});
   const kinds = Object.keys(handlers);
@@ -61,6 +67,11 @@ export async function runWorker(opts: WorkerOptions): Promise<void> {
 
   const run = async (job: Job) => {
     const handler = handlers[job.kind];
+    // A job that hangs for good must still be given up on: after 45 minutes it stops saying it is alive.
+    const giveUp = Date.now() + 45 * 60_000;
+    const heartbeat = setInterval(() => {
+      if (Date.now() < giveUp) void stillWorking(job.id, id).catch(() => {});
+    }, heartbeatMs);
     try {
       log(`job ${job.id} (${job.kind}) attempt ${job.attempts}`);
       const result = await handler(job, { progress: (t) => setProgress(job.id, t, id), signal: jobSignal.signal });
@@ -73,7 +84,9 @@ export async function runWorker(opts: WorkerOptions): Promise<void> {
       const retry = await fail(job.id, (err as Error)?.message ?? String(err), { final, workerId: id }).catch(() => false);
       log(`job ${job.id} failed${retry ? ", will retry" : ""}: ${(err as Error)?.message}`);
       // Expected failures (a private repository, a busy service) aren't bugs; anything else goes to error tracking.
-      if (!(err instanceof PermanentJobError) && !(err instanceof RetryableJobError)) opts.onError?.(err, job);
+      if (!(err instanceof PermanentJobError) && !(err instanceof RetryableJobError) && !(err instanceof PlainError)) opts.onError?.(err, job);
+    } finally {
+      clearInterval(heartbeat);
     }
   };
 
@@ -83,11 +96,14 @@ export async function runWorker(opts: WorkerOptions): Promise<void> {
       signal.addEventListener("abort", () => (clearTimeout(t), resolve()), { once: true });
     });
 
+  // Nobody else has our name, so what is still marked as ours was cut off when this worker last stopped.
+  let fresh = true;
   while (!signal.aborted) {
     try {
       if (Date.now() - lastSweep > 60_000) {
         lastSweep = Date.now();
-        const n = await requeueStuck(10);
+        const n = await requeueStuck(10, fresh ? id : undefined);
+        fresh = false;
         if (n) log(`put ${n} stuck job(s) back in the queue`);
       }
       let claimed = false;

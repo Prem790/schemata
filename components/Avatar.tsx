@@ -2,7 +2,7 @@ import Image from "next/image";
 import { initials } from "./Logo";
 import { cn } from "@/lib/utils";
 
-/** A person's picture (from Google or GitHub), or their initials on the brand gradient. */
+/** A person's picture (from Google or GitHub), or their initials on a slate gradient. */
 export function Avatar({
   name,
   email,
@@ -19,7 +19,7 @@ export function Avatar({
   return (
     <span
       className={cn(
-        "flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-gradient-to-br from-indigo-500 to-violet-500 font-semibold tracking-wide text-white",
+        "flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-gradient-to-br from-[#5c708f] to-[#2d3950] font-semibold tracking-wide text-[#fcfdff]",
         className,
       )}
       style={{ width: size, height: size, fontSize: Math.max(10, Math.round(size * 0.34)) }}

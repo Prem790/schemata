@@ -29,7 +29,7 @@ export async function github<T>(path: string, opts: { etag?: string | null; acce
   try {
     res = await fetch(`${API}${path}`, { headers, signal: AbortSignal.timeout(20_000) });
   } catch (err) {
-    throw new GitHubBusyError(`GitHub could not be reached: ${(err as Error).message}`);
+    throw new GitHubBusyError("GitHub can't be reached right now. Try again in a minute.", { cause: err });
   }
   const etag = res.headers.get("etag");
   if (res.status === 304) return { status: 304, etag: etag ?? opts.etag ?? null };
@@ -44,7 +44,7 @@ export async function github<T>(path: string, opts: { etag?: string | null; acce
     throw new RepoUnavailableError("GitHub refused access to this repository.");
   }
   if (res.status === 409) throw new RepoUnavailableError("This repository is empty.");
-  throw new GitHubBusyError(`GitHub answered ${res.status}.`);
+  throw new GitHubBusyError(`GitHub isn't answering properly right now (error ${res.status}). Try again in a minute.`);
 }
 
 /** A file's text at an exact commit, from raw.githubusercontent.com (not counted against the API limit). */

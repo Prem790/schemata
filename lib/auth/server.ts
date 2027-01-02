@@ -3,8 +3,11 @@ import { emailOTP, haveIBeenPwned } from "better-auth/plugins";
 import type { Pool } from "pg";
 import { captureServer } from "@/lib/analytics/server";
 import { config } from "@/lib/config";
+import { recordAction } from "@/lib/db/audit";
+import { clientNetwork } from "@/lib/http/clientIp";
+import { network } from "@/lib/http/network";
 import { db, dbEnabled } from "@/lib/db/pool";
-import { sendEmail } from "@/lib/email/send";
+import { sendEmail, sendEmailLater } from "@/lib/email/send";
 import { codeEmail, existingAccountEmail } from "@/lib/email/templates";
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from "./rules";
 
@@ -59,6 +62,9 @@ export function createAuth(pool: Pool, overrides?: { socialProviders?: BetterAut
     user: {
       modelName: "users",
       fields: { emailVerified: "email_verified", createdAt: "created_at", updatedAt: "updated_at" },
+      // Google and GitHub must have confirmed the email. Without this, someone could make an account with another
+      // person's address, and still be able to sign in to it after that person starts using it.
+      validateUserInfo: ({ user, source }) => (source.method === "oauth" && !user.emailVerified ? { error: "account_not_linked" } : undefined),
     },
     session: {
       modelName: "auth_sessions",
@@ -108,12 +114,24 @@ export function createAuth(pool: Pool, overrides?: { socialProviders?: BetterAut
       },
       // A Google or GitHub account was just linked to an existing user: never change their name, and use the
       // provider's picture only when they have none.
+      // Every way of signing in makes a session: a password, a confirmed code, Google or GitHub.
+      session: {
+        create: {
+          after: async (session, ctx) => {
+            const path = ctx?.path ?? "";
+            const provider = (ctx?.params as { id?: string } | undefined)?.id;
+            const how = path.includes("callback") ? (provider ?? "social") : path.includes("verify-email") ? "confirmed email" : "password";
+            await recordAction("signed_in", { userId: session.userId, ip: session.ipAddress ? network(session.ipAddress) : null, detail: how });
+          },
+        },
+      },
       user: {
         // Product analytics: a new account, and how it was made (email, google or github).
         create: {
           after: async (user, ctx) => {
             const path = ctx?.path ?? "";
             const provider = (ctx?.params as { id?: string } | undefined)?.id;
+            await recordAction("account_created", { userId: user.id, email: user.email, detail: path.includes("callback") ? (provider ?? "social") : "email" });
             captureServer("user_signed_up", user.id, { method: path.includes("callback") ? (provider ?? "social") : "email" });
           },
         },
@@ -148,6 +166,9 @@ export function createAuth(pool: Pool, overrides?: { socialProviders?: BetterAut
       maxPasswordLength: MAX_PASSWORD_LENGTH,
       // A reset signs the user out everywhere, so whoever knew the old password is cut off.
       revokeSessionsOnPasswordReset: true,
+      onPasswordReset: async ({ user }, request) => {
+        await recordAction("password_reset", { userId: user.id, email: user.email, ip: request ? clientNetwork(request) : null });
+      },
       // Sign-up never says whether an email is registered; the owner of the address is told by email instead.
       onExistingUserSignUp: async ({ user }) => {
         await sendEmail(existingAccountEmail(user.email, appUrl));
@@ -155,8 +176,8 @@ export function createAuth(pool: Pool, overrides?: { socialProviders?: BetterAut
     },
     emailVerification: {
       sendOnSignUp: true,
-      // Signing in with a password before verifying sends a fresh code.
-      sendOnSignIn: true,
+      // Signing in before verifying doesn't send a code by itself: the page asks for one, which is limited per address.
+      sendOnSignIn: false,
       autoSignInAfterVerification: true,
     },
     socialProviders: overrides?.socialProviders ?? {
@@ -181,8 +202,12 @@ export function createAuth(pool: Pool, overrides?: { socialProviders?: BetterAut
         overrideDefaultEmailVerification: true,
         // Codes never create accounts; sign-up goes through the password form or Google/GitHub.
         disableSignUp: true,
-        sendVerificationOTP: async ({ email, otp, type }) => {
-          await sendEmail(codeEmail(email, otp, type, CODE_MINUTES));
+        // Asking for a code answers before the email goes out: waiting for it (or saying it failed) only when the
+        // account exists would show that it does. Sign-up emails every address, so there the page can wait.
+        sendVerificationOTP: async ({ email, otp, type }, ctx) => {
+          const message = codeEmail(email, otp, type, CODE_MINUTES);
+          if (ctx?.request?.url.endsWith("/sign-up/email")) await sendEmail(message);
+          else sendEmailLater(message);
         },
       }),
     ],

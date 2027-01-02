@@ -1,13 +1,14 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { cache } from "react";
-import { LegalLinks } from "@/components/LegalPage";
-import { Logo } from "@/components/Logo";
+import { DownloadMenu } from "@/components/DownloadMenu";
+import { PageShell, PageTitle } from "@/components/PageShell";
+import { Button } from "@/components/ui/button";
 import { config } from "@/lib/config";
 import { type ExportVersion, getExportVersion, versionForShareToken } from "@/lib/db/exports";
 import { dbEnabled } from "@/lib/db/pool";
 import { diagramFormats } from "@/lib/export/files";
+import { svgSize } from "@/lib/uml/svgSize";
 import { DIAGRAM_LABELS } from "@/lib/uml/types";
 
 export const dynamic = "force-dynamic";
@@ -21,7 +22,7 @@ const load = cache(async (token: string): Promise<ExportVersion | null> => {
   return versionId ? getExportVersion(versionId) : null;
 });
 
-const FORMAT_LABEL: Record<string, string> = { png: "PNG", svg: "SVG", puml: "PlantUML", mmd: "Mermaid", drawio: "draw.io" };
+const FORMAT_LABEL: Record<string, string> = { png: "PNG image", svg: "SVG image", puml: "PlantUML source", mmd: "Mermaid", drawio: "draw.io (editable)" };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { token } = await params;
@@ -49,109 +50,132 @@ export default async function SharedDesignPage({ params }: Props) {
   const { spec } = v;
   const req = spec.requirements;
   const q = `share=${token}`;
+  const whole = (format: string) => `/api/versions/${v.id}/export?format=${format}&${q}`;
   const drawn = v.diagrams.filter((d) => d.plantuml && d.status !== "failed");
   const assumptions = [...(req?.assumptions ?? []).map((a) => a.statement), ...spec.assumptions];
-  const pill =
-    "inline-flex items-center rounded-md border border-zinc-200 px-2.5 py-1 text-xs font-medium hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-800";
+  const label = (type: (typeof drawn)[number]["type"]) => DIAGRAM_LABELS[type] ?? type;
+  const jump =
+    "inline-flex min-h-11 items-center whitespace-nowrap rounded-lg px-3 font-semibold text-secondary-foreground transition-colors hover:bg-accent hover:text-foreground lg:min-h-9 lg:w-full";
 
   return (
-    <div className="min-h-screen">
-      <header className="border-b border-zinc-200/70 dark:border-zinc-800">
-        <div className="mx-auto flex max-w-5xl items-center gap-2.5 px-5 py-3">
-          <Link href="/" className="flex items-center gap-2.5 font-semibold tracking-tight">
-            <Logo size={24} /> Schemata
-          </Link>
-          <Link href="/signup" className="ml-auto rounded-lg bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white hover:opacity-90 dark:bg-zinc-100 dark:text-zinc-900">
-            Design your own system
-          </Link>
+    <PageShell className="max-w-[1440px]">
+      <header className="flex flex-wrap items-end justify-between gap-x-10 gap-y-6">
+        <div className="min-w-0 max-w-3xl flex-1 basis-96">
+          <PageTitle>{spec.title}</PageTitle>
+          <p className="mt-3 text-secondary-foreground sm:text-lg sm:leading-7">{spec.summary}</p>
+          <p className="mt-3 text-sm text-muted-foreground">Shared design, version {v.versionNo}. You can look and download, but not change it.</p>
         </div>
+        <DownloadMenu
+          label="Download design"
+          variant="default"
+          align="end"
+          className="h-11 px-5"
+          items={[
+            { label: "PDF", hint: ".pdf", description: "The summary and every diagram", href: whole("pdf") },
+            { label: "Markdown design doc", hint: ".md", href: whole("md") },
+            { label: "Export for coding agent", hint: ".zip", description: "The Build Kit: design, diagrams and step-by-step prompts", href: whole("buildkit") },
+            { label: "All files", hint: ".zip", href: whole("zip") },
+          ]}
+        />
       </header>
 
-      <main className="mx-auto max-w-5xl px-5 py-8">
-        <p className="text-xs font-medium uppercase tracking-wide text-zinc-500">Shared design · version {v.versionNo}</p>
-        <h1 className="mt-1 text-2xl font-semibold tracking-tight">{spec.title}</h1>
-        <p className="mt-2 max-w-3xl leading-7 text-zinc-700 dark:text-zinc-300">{spec.summary}</p>
+      <div className="mt-8 grid gap-x-10 gap-y-6 lg:mt-10 lg:grid-cols-[12rem_minmax(0,1fr)]">
+        <nav aria-label="In this design" className="self-start text-sm max-lg:-mx-4 max-lg:overflow-x-auto max-lg:px-4 max-lg:pb-1 sm:max-lg:-mx-8 sm:max-lg:px-8 lg:sticky lg:top-6">
+          <ul className="flex gap-1 lg:-ml-3 lg:flex-col lg:gap-0.5">
+            {drawn.map((d) => (
+              <li key={d.id}>
+                <a href={`#${d.type}`} className={jump}>
+                  {label(d.type)}
+                </a>
+              </li>
+            ))}
+            <li>
+              <a href="#about" className={jump}>
+                About this design
+              </a>
+            </li>
+          </ul>
+        </nav>
 
-        <div className="mt-4 flex flex-wrap items-center gap-2">
-          <span className="text-xs text-zinc-500">Download:</span>
-          <a className={pill} href={`/api/versions/${v.id}/export?format=pdf&${q}`}>PDF</a>
-          <a className={pill} href={`/api/versions/${v.id}/export?format=md&${q}`}>Markdown</a>
-          <a className={pill} href={`/api/versions/${v.id}/export?format=zip&${q}`}>All files (ZIP)</a>
-          <a className={pill} href={`/api/versions/${v.id}/export?format=buildkit&${q}`} title="Download implementation prompts, design notes and diagrams">Export for coding agent</a>
-        </div>
-
-        <section className="mt-8 grid gap-6 rounded-xl border border-zinc-200 p-5 text-sm leading-6 md:grid-cols-2 dark:border-zinc-800">
-          <div>
-            <h2 className="font-semibold">Request</h2>
-            <p className="mt-1 whitespace-pre-line text-zinc-600 dark:text-zinc-400">{v.originalPrompt}</p>
-            {req?.systemRole && (
-              <>
-                <h2 className="mt-4 font-semibold">What we are building</h2>
-                <p className="mt-1 text-zinc-600 dark:text-zinc-400">{req.systemRole}</p>
-              </>
-            )}
-            {!!req?.essentials?.length && (
-              <>
-                <h2 className="mt-4 font-semibold">Essentials</h2>
-                <p className="mt-1 text-zinc-600 dark:text-zinc-400">{req.essentials.join(" · ")}</p>
-              </>
-            )}
-          </div>
-          <div>
-            {!!req?.constraints?.length && (
-              <>
-                <h2 className="font-semibold">Time limits</h2>
-                <ul className="mt-1 list-disc space-y-1 pl-5 text-zinc-600 dark:text-zinc-400">
-                  {req.constraints.map((c) => (
-                    <li key={c.id}>
-                      {c.budget}, from {c.startsAt} to {c.endsAt}.{c.onBreach ? ` If missed: ${c.onBreach}` : ""}
-                    </li>
-                  ))}
-                </ul>
-              </>
-            )}
-            {assumptions.length > 0 && (
-              <>
-                <h2 className={req?.constraints?.length ? "mt-4 font-semibold" : "font-semibold"}>Assumptions</h2>
-                <ul className="mt-1 list-disc space-y-1 pl-5 text-zinc-600 dark:text-zinc-400">
-                  {assumptions.map((a) => (
-                    <li key={a}>{a}</li>
-                  ))}
-                </ul>
-              </>
-            )}
-          </div>
-        </section>
-
-        <div className="mt-8 space-y-8">
-          {drawn.map((d) => (
-            <article key={d.id} className="overflow-hidden rounded-xl border border-zinc-200 dark:border-zinc-800">
-              <header className="flex flex-wrap items-center gap-2 border-b border-zinc-200 px-4 py-2 dark:border-zinc-800">
-                <h2 className="text-sm font-medium">{DIAGRAM_LABELS[d.type] ?? d.type}</h2>
-                <div className="ml-auto flex flex-wrap gap-1.5">
-                  {diagramFormats(d).map((f) => (
-                    <a key={f} className={pill} href={`/api/diagrams/${d.id}/export?format=${f}&${q}`}>
-                      {FORMAT_LABEL[f]}
-                    </a>
-                  ))}
+        <div className="min-w-0 space-y-10">
+          {drawn.map((d, i) => {
+            const size = svgSize(d.svg);
+            const svg = `/api/diagrams/${d.id}/export?format=svg&inline=1&${q}`;
+            return (
+              <article key={d.id} id={d.type} className="scroll-mt-6">
+                <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+                  <h2 className="text-2xl font-semibold tracking-[-0.02em]">{label(d.type)} diagram</h2>
+                  <div className="flex gap-2 max-sm:-ml-3.5">
+                    <Button asChild variant="ghost" className="max-md:h-11">
+                      <a href={svg} target="_blank" rel="noreferrer">
+                        Open full size
+                      </a>
+                    </Button>
+                    <DownloadMenu
+                      label="Download"
+                      align="end"
+                      className="max-md:h-11"
+                      items={diagramFormats(d).map((f) => ({ label: FORMAT_LABEL[f], hint: `.${f}`, href: `/api/diagrams/${d.id}/export?format=${f}&${q}` }))}
+                    />
+                  </div>
                 </div>
-              </header>
-              {d.explanation && <p className="px-4 pt-3 text-xs leading-5 text-zinc-500">{d.explanation}</p>}
-              {/* Diagrams always sit on white; shown as an image so nothing inside the SVG can run in the page. */}
-              <div className="flex justify-center overflow-x-auto bg-white p-4">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={`/api/diagrams/${d.id}/export?format=svg&inline=1&${q}`} alt={`${DIAGRAM_LABELS[d.type] ?? d.type} diagram`} className="max-w-full" loading="lazy" />
-              </div>
-            </article>
-          ))}
-        </div>
-      </main>
+                {d.explanation && <p className="mt-2 max-w-[75ch] text-secondary-foreground">{d.explanation}</p>}
+                {/* Diagrams always sit on white; shown as an image so nothing inside the SVG can run in the page. */}
+                <div tabIndex={0} role="group" aria-label={`${label(d.type)} diagram`} className="mt-4 flex overflow-x-auto rounded-3xl bg-white p-4 shadow-md sm:p-6">
+                  {/* A wide drawing shrinks to 70% at most, so its labels can be read; after that it scrolls sideways. */}
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={svg}
+                    alt={`${label(d.type)} diagram of ${spec.title}`}
+                    width={size?.width}
+                    height={size?.height}
+                    className="m-auto h-auto max-w-full"
+                    style={size ? { minWidth: Math.round(size.width * 0.7) } : undefined}
+                    loading={i === 0 ? "eager" : "lazy"}
+                  />
+                </div>
+              </article>
+            );
+          })}
 
-      <footer className="border-t border-zinc-200/70 dark:border-zinc-800">
-        <div className="mx-auto max-w-5xl px-5 py-5">
-          <LegalLinks />
+          <section id="about" className="scroll-mt-6 border-t pt-10">
+            <h2 className="text-2xl font-semibold tracking-[-0.02em]">About this design</h2>
+            <div className="mt-5 grid gap-x-12 gap-y-7 leading-6 md:grid-cols-2">
+              <Detail title="What was asked for">
+                <p className="whitespace-pre-line">{v.originalPrompt}</p>
+              </Detail>
+              {req?.systemRole && (
+                <Detail title="What it is">
+                  <p>{req.systemRole}</p>
+                </Detail>
+              )}
+              {!!req?.essentials?.length && <Detail title="Must have" list={req.essentials} />}
+              {!!req?.constraints?.length && (
+                <Detail title="Time limits" list={req.constraints.map((c) => `${c.budget}, from ${c.startsAt} to ${c.endsAt}.${c.onBreach ? ` If missed: ${c.onBreach}` : ""}`)} />
+              )}
+              {assumptions.length > 0 && <Detail title="What was assumed" list={[...new Set(assumptions)]} />}
+            </div>
+          </section>
         </div>
-      </footer>
+      </div>
+    </PageShell>
+  );
+}
+
+function Detail({ title, list, children }: { title: string; list?: string[]; children?: React.ReactNode }) {
+  return (
+    <div>
+      <h3 className="text-lg font-semibold">{title}</h3>
+      <div className="mt-1.5 max-w-[65ch] text-secondary-foreground">
+        {children}
+        {list && (
+          <ul className="list-disc space-y-1 pl-5">
+            {list.map((l) => (
+              <li key={l}>{l}</li>
+            ))}
+          </ul>
+        )}
+      </div>
     </div>
   );
 }

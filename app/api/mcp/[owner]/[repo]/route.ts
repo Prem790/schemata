@@ -1,18 +1,21 @@
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { getRepo, servedAnalysis } from "@/lib/db/repos";
 import { rawFile } from "@/lib/github/repo";
+import { orUnavailable } from "@/lib/http/unavailable";
 import { createRateLimit } from "@/lib/mcp/rateLimit";
 import { repoServer } from "@/lib/mcp/repoServer";
 import { parseRepoName } from "@/lib/repo/names";
-import { clientIp } from "@/lib/session";
+import { clientNetwork } from "@/lib/session";
 
 const take = createRateLimit();
 const fail = (status: number, message: string, headers?: HeadersInit) =>
   Response.json({ jsonrpc: "2.0", id: null, error: { code: -32000, message } }, { status, headers });
 
 /** The MCP server of one analysed repository. Stateless: each POST gets its own server and transport. */
-export async function POST(req: Request, { params }: { params: Promise<{ owner: string; repo: string }> }) {
-  const allowed = take(clientIp(req));
+export const POST = orUnavailable(serve, (message) => fail(503, message));
+
+async function serve(req: Request, { params }: { params: Promise<{ owner: string; repo: string }> }) {
+  const allowed = take(clientNetwork(req));
   if (!allowed.ok) return fail(429, "Too many requests, retry later.", { "Retry-After": String(allowed.retryAfter) });
   const { owner, repo: slug } = await params;
   const names = parseRepoName(owner, slug);

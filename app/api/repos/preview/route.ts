@@ -1,9 +1,10 @@
 import { getRepo, servedAnalysis } from "@/lib/db/repos";
+import { orUnavailable } from "@/lib/http/unavailable";
 import { rawFile } from "@/lib/github/repo";
 import { parseRepoName } from "@/lib/repo/names";
 
 /** Resolve the file from the stored diagram. The caller never supplies a raw path or URL. */
-export async function GET(req: Request) {
+export const GET = orUnavailable(async (req: Request) => {
   const q = new URL(req.url).searchParams;
   const names = parseRepoName(q.get("owner") ?? "", q.get("name") ?? "");
   const sha = q.get("sha") ?? "";
@@ -19,4 +20,4 @@ export async function GET(req: Request) {
   if (!text) return missing();
   return Response.json({ text: text.split(/\r?\n/).slice(0,30).join("\n") },
     { headers: { "Cache-Control": "private, max-age=3600" } });
-}
+});

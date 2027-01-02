@@ -1,7 +1,23 @@
 # Production site. DNS: A records for schemata.co.in and www.schemata.co.in point to the server's static IP.
 # Caddy gets and renews the HTTPS certificates from Let's Encrypt by itself.
+{
+	servers {
+		timeouts {
+			# A request must arrive in this time, so nobody can hold connections open by sending one letter at a time.
+			# Answers may take as long as they need (designs are streamed for minutes).
+			read_header 10s
+			read_body 60s
+			idle 2m
+		}
+	}
+}
+
 schemata.co.in {
 	encode gzip
+	# The largest request we accept (a guest's saved chat) is 8 MB.
+	request_body {
+		max_size 9MB
+	}
 	# Next.js owns the component stream and keeps it private. Only successful
 	# anonymous HTML documents with an up-to-date analysis can be shared.
 	@anonymousMap {

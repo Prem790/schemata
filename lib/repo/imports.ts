@@ -115,7 +115,19 @@ export function prefixAssigner(modules: { id: string; paths: string[] }[]): (pat
 /** Import specifiers in JS/TS: import/export ... from, side-effect imports, require() and import(). */
 export function jsImports(text: string): string[] {
   const out: string[] = [];
-  for (const m of text.matchAll(/(?:^|[\n;}])\s*(?:import|export)\s+(?:type\s+)?(?:[\w*{}\s,$]+?\s+from\s+)?["']([^"'\n]+)["']/g)) out.push(m[1]);
+  // One pass over the text, never going back: what stands between "import" and the quoted name can be very long in a
+  // file made to slow us down, and a single pattern for all of it would then try every way to split it.
+  const head = /(?:^|[\n;}])[^\S\n]*(?:import|export)(?=\s)/g;
+  const between = /[\w*{}\s,$]*/y;
+  const quoted = /["']([^"'\n]+)["']/y;
+  while (head.exec(text)) {
+    between.lastIndex = head.lastIndex;
+    const names = between.exec(text)![0].trimEnd();
+    quoted.lastIndex = head.lastIndex = between.lastIndex;
+    if (names && !/\sfrom$/.test(names) && !/[\n}][^\S\n]*import$/.test(names) && names.trim() !== "type") continue;
+    const m = quoted.exec(text);
+    if (m) out.push(m[1]);
+  }
   for (const m of text.matchAll(/\b(?:require|import)\(\s*["']([^"'\n]+)["']\s*\)/g)) out.push(m[1]);
   return out;
 }
@@ -188,7 +200,7 @@ export function looseJson(text: string): unknown {
     return JSON.parse(text);
   } catch {}
   try {
-    const stripped = text.replace(/("(?:[^"\\]|\\.)*")|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (m, str) => str ?? "").replace(/,(\s*[}\]])/g, "$1");
+    const stripped = text.replace(/("(?:[^"\\]|\\[\s\S])*(?:"|$))|\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/g, (m, str) => str ?? "").replace(/,(\s*[}\]])/g, "$1");
     return JSON.parse(stripped);
   } catch {
     return null;
@@ -202,11 +214,12 @@ type PyImport = { level: number; module: string; names: string[] };
 /** `import a.b, c` and `from .x import y, z` (also with parentheses over several lines). */
 export function pythonImports(text: string): PyImport[] {
   const out: PyImport[] = [];
-  for (const m of text.matchAll(/^[ \t]*from[ \t]+(\.*)([\w.]*)[ \t]+import[ \t]+(\([^)]*\)|[^\n#]+)/gm)) {
+  for (const m of text.matchAll(/^[ \t]*from[ \t]+(\.{0,30})((?:\w[\w.]*)?)[ \t]+import[ \t]+(\([^)]{0,20000}\)|[^\n#]+)/gm)) {
     const names = m[3].replace(/[()\\]/g, " ").split(",").map((s) => s.trim().split(/\s+/)[0]).filter((s) => /^\w+$/.test(s));
     out.push({ level: m[1].length, module: m[2], names });
   }
-  for (const m of text.matchAll(/^[ \t]*import[ \t]+([\w. \t,]+?)[ \t]*(?:#.*)?$/gm)) {
+  for (const m of text.matchAll(/^[ \t]*import[ \t]+([^\r\n#]+)/gm)) {
+    if (!/^[\w. \t,]+$/.test(m[1])) continue;
     for (const part of m[1].split(",")) {
       const mod = part.trim().split(/\s+/)[0];
       if (/^[\w.]+$/.test(mod)) out.push({ level: 0, module: mod, names: [] });
@@ -284,7 +297,7 @@ function pythonResolver(paths: Set<string>) {
 export function goImports(text: string): string[] {
   const out: string[] = [];
   for (const m of text.matchAll(/^import[ \t]+(?:[\w.]+[ \t]+)?"([^"]+)"/gm)) out.push(m[1]);
-  for (const block of text.matchAll(/^import[ \t]*\(([\s\S]*?)\)/gm)) for (const m of block[1].matchAll(/"([^"]+)"/g)) out.push(m[1]);
+  for (const block of text.matchAll(/^import[ \t]*\(([\s\S]{0,20000}?)\)/gm)) for (const m of block[1].matchAll(/"([^"]+)"/g)) out.push(m[1]);
   return out;
 }
 

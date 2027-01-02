@@ -1,6 +1,8 @@
 // Browser error tracking (Sentry), only when a DSN was set at build time. Sentry's code is downloaded only when the
 // first error happens, so pages without errors (nearly all of them) never pay for it. Errors are kept until it's
 // ready, then sent. Errors only: no performance tracing, no session replays, no IP addresses or cookies.
+import { scrubEvent } from "@/lib/scrub";
+
 const dsn = process.env.NEXT_PUBLIC_SENTRY_DSN;
 
 if (dsn && typeof window !== "undefined") {
@@ -19,6 +21,7 @@ if (dsn && typeof window !== "undefined") {
           dsn,
           environment: process.env.NODE_ENV,
           tracesSampleRate: 0,
+          beforeSend: (event) => scrubEvent(event),
           dataCollection: { userInfo: false, cookies: false, httpHeaders: false, httpBodies: [] },
           // Its own handlers would see only later errors; ours below report every one exactly once.
           integrations: (defaults) => defaults.filter((i) => i.name !== "GlobalHandlers"),
@@ -40,4 +43,3 @@ if (dsn && typeof window !== "undefined") {
   window.addEventListener("unhandledrejection", (e) => report(e.reason));
 }
 
-export {};

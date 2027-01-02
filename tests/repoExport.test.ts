@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { diagramShapes } from "@/lib/repo/draw";
 import { diagramSvgBody, hexColours, repoMermaid, repoSvg } from "@/lib/repo/export";
 import { ICON_PATHS, actorIcon, fileBadge } from "@/lib/repo/icons";
-import { boxSize } from "@/lib/repo/layout";
+import { boxSize, layoutGraph } from "@/lib/repo/layout";
 import type { RepoGraph, RepoLayout } from "@/lib/repo/graph";
 
 const graph: RepoGraph = {
@@ -31,7 +31,7 @@ describe("repository diagram exports", () => {
     const svg = repoSvg(graph, layout, "acme/<shop>");
     expect(svg.startsWith("<svg")).toBe(true);
     expect(svg).toContain("acme/&lt;shop&gt;");
-    expect(svg).toContain("WEB &lt;APP&gt;");
+    expect(svg).toContain("Web &lt;app&gt;");
     expect(svg).toContain("UI &quot;pages&quot; &amp; &lt;");
     expect(svg).not.toContain("<script>");
     expect(svg.match(/<path [^>]*marker-end/g)).toHaveLength(1);
@@ -80,8 +80,29 @@ describe("repository diagram exports", () => {
   it("draws the link-preview schematic without any text", () => {
     const body = diagramSvgBody(diagramShapes(graph, layout), hexColours("dark"), { idPrefix: "p", schematic: true });
     expect(body).not.toContain("<text");
-    expect(body.match(/<path [^>]*marker-end/g)).toHaveLength(1);
-    // Two areas and two boxes; no label or title plates.
-    expect(body.match(/<rect /g)).toHaveLength(4);
+    // One arrow with its head as a plain shape: markers, like blurred shadows, are very slow in that renderer.
+    expect(body).not.toMatch(/marker-end|filter=/);
+    expect(body.match(/<path d="M[^"]* L[^"]* L[^"]* z"/g)).toHaveLength(1);
+    // Two areas, and two boxes with their shadows; no label or title plates.
+    expect(body.match(/<rect /g)).toHaveLength(6);
+  });
+});
+
+describe("the map by layer", () => {
+  it("splits the drawing without losing or repeating anything", async () => {
+    const layout = await layoutGraph(graph);
+    const shapes = diagramShapes(graph, layout);
+    const [areas, lines, boxes] = (["areas", "lines", "boxes"] as const).map((only) => diagramSvgBody(shapes, hexColours(), { only }));
+    expect(areas.match(/<rect/g)).toHaveLength(shapes.bands.length);
+    expect(areas + boxes).not.toContain("<path d=\"M" + shapes.edges[0].d.slice(1));
+    expect(lines).toContain(shapes.edges[0].d);
+    for (const n of shapes.nodes) expect(boxes).toContain(`x="${n.x}" y="${n.y}"`);
+    // Filters would be redrawn on every frame of a moving map.
+    expect(areas + lines.replace(/<defs>.*<\/defs>/, "") + boxes).not.toContain("filter=");
+  });
+  it("leaves the title row out when there is no title", async () => {
+    const layout = await layoutGraph(graph);
+    const height = (title: string) => Number(repoSvg(graph, layout, title).match(/height="(\d+)"/)![1]);
+    expect(height("a/b") - height("")).toBe(44);
   });
 });

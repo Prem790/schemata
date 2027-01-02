@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { GuestState } from "@/lib/guest/state";
 import { PROMPT_VERSION } from "@/lib/llm/prompts";
 import * as store from "./store";
@@ -14,7 +14,10 @@ export async function importGuestChat(userId: string, state: GuestState): Promis
 
   const first = versions[0];
   const title = (first.spec?.spec.title.trim() || first.prompt.split("\n")[0]).slice(0, 120);
-  const conversationId = await store.createConversation(userId, title);
+  // The last message's id names this exact chat: saving it twice (a double click, two tabs) gives the same conversation.
+  const key = createHash("sha256").update(`${state.guestId}:${versions.at(-1)!.id}`).digest("base64url");
+  const { id: conversationId, existing } = await store.importConversation(userId, title, key);
+  if (existing) return conversationId;
   const versionIds = new Map<string, string>();
   const diagramIds = new Map<string, string>();
 

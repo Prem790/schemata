@@ -1,4 +1,5 @@
 import { config } from "@/lib/config";
+import { clientIp } from "@/lib/session";
 
 /**
  * Cloudflare Turnstile: proves a guest generation comes from a real browser, not a script.
@@ -18,7 +19,7 @@ const FAILED: BotCheck = {
   message: "We couldn't confirm you're not a bot. Reload the page and try again, or sign in.",
 };
 
-export async function verifyTurnstile(token: string | undefined, ip: string): Promise<BotCheck> {
+export async function verifyTurnstile(token: string | undefined, req: Request): Promise<BotCheck> {
   const secret = config.turnstileSecret;
   if (!secret) {
     // Local development may run without keys; a public server never does.
@@ -31,6 +32,7 @@ export async function verifyTurnstile(token: string | undefined, ip: string): Pr
   }
   try {
     const body = new URLSearchParams({ secret, response: token });
+    const ip = clientIp(req);
     if (ip !== "unknown") body.set("remoteip", ip);
     const res = await fetch(VERIFY_URL, { method: "POST", body, signal: AbortSignal.timeout(TIMEOUT_MS) });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);

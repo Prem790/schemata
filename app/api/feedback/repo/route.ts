@@ -2,7 +2,8 @@ import { captureServer, visitor } from "@/lib/analytics/server";
 import { z } from "zod";
 import { db, dbEnabled } from "@/lib/db/pool";
 import { guestIdentity, guestCookieHeader } from "@/lib/guest/cookie";
-import { currentUser } from "@/lib/session";
+import { takeVote } from "@/lib/http/visits";
+import { clientNetwork, currentUser } from "@/lib/session";
 import { mapTags } from "@/lib/feedback/tags";
 import { readJson } from "@/lib/http/json";
 
@@ -62,6 +63,8 @@ export async function POST(req: Request) {
   const parsed = schema.safeParse(body.value);
   if (!parsed.success) return fail(400, "Invalid rating or details.");
   const v = parsed.data;
+  if (process.env.NODE_ENV === "production" && !takeVote(clientNetwork(req)).ok)
+    return fail(429, "That's a lot of votes. Try again in an hour.");
   const who = await voter(req);
   const pool = await db();
   let result;

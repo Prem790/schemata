@@ -1,16 +1,16 @@
 "use client";
 
-import { AlertCircle, ArrowLeft, Eye, EyeOff, Info, Loader2 } from "lucide-react";
+import { AlertCircle, ArrowLeft, Eye, EyeOff, Info } from "lucide-react";
 import { identify } from "@/lib/analytics/client";
 import { useEffect, useState } from "react";
 import { authClient, authErrorMessage } from "@/lib/auth/client";
-import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from "@/lib/auth/rules";
+import { MAX_NAME_LENGTH, MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from "@/lib/auth/rules";
 import { safeNext } from "@/lib/nextPath";
 import { cn } from "@/lib/utils";
 import { BrandLoader } from "./BrandLoader";
 import { GitHubMark, GoogleMark } from "./BrandMarks";
 import { LegalLinks } from "./LegalPage";
-import { Logo } from "./Logo";
+import { SiteHeader } from "./SiteHeader";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 
@@ -19,14 +19,16 @@ type Provider = "google" | "github";
 type Result = { error: { code?: string; message?: string; status: number } | null };
 
 const RESEND_SECONDS = 60;
-const textLink = "font-medium text-foreground underline-offset-2 hover:underline";
+const textLink = "font-semibold text-foreground underline decoration-input underline-offset-4 transition-colors hover:text-link";
+const BUSY: Record<Step, string> = { login: "Logging in", signup: "Creating account", verify: "Checking the code", forgot: "Sending the code", reset: "Saving your password" };
 
 /**
  * The sign-in page: continue with Google or GitHub, or log in / sign up with email and password (verified with an
  * emailed 6-digit code); plus "forgot password" with a code. `initial` picks the tab (/login or /signup).
  * `embedded` renders just the form, for the sign-in dialog inside the app (no page frame, the address stays put).
+ * `aside`: what stands beside the form on wide screens.
  */
-export function AuthCard({ initial, embedded = false, onContinue }: { initial: "login" | "signup"; embedded?: boolean; onContinue?: () => void }) {
+export function AuthCard({ initial, embedded = false, onContinue, aside }: { initial: "login" | "signup"; embedded?: boolean; onContinue?: () => void; aside?: React.ReactNode }) {
   const [step, setStep] = useState<Step>(initial);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -72,6 +74,13 @@ export function AuthCard({ initial, embedded = false, onContinue }: { initial: "
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Coming back with the Back button restores the page as it was left, under the loader: take the loader away.
+  useEffect(() => {
+    const restored = (e: PageTransitionEvent) => e.persisted && setLeaving(null);
+    window.addEventListener("pageshow", restored);
+    return () => window.removeEventListener("pageshow", restored);
+  }, []);
+
   useEffect(() => {
     if (resendIn <= 0) return;
     const t = setTimeout(() => setResendIn((s) => s - 1), 1000);
@@ -112,18 +121,24 @@ export function AuthCard({ initial, embedded = false, onContinue }: { initial: "
   };
 
   const logIn = async () => {
+    let unverified = false;
     const ok = await run(
       "login",
       () => authClient.signIn.email({ email, password }),
       (c) => {
         if (c !== "EMAIL_NOT_VERIFIED") return false;
-        // Not verified yet: a fresh code was just sent, so go straight to entering it.
-        go("verify", `Confirm your email first. ${sentTo(email)}`);
-        setResendIn(RESEND_SECONDS);
+        unverified = true;
         return true;
       },
     );
-    if (ok) enterApp();
+    if (ok) return enterApp();
+    if (!unverified) return;
+    // The password is right but the email isn't confirmed yet: ask for a fresh code, then enter it.
+    go("verify");
+    if (await run("login", () => authClient.emailOtp.sendVerificationOtp({ email, type: "email-verification" }))) {
+      setInfo(`Confirm your email first. ${sentTo(email)}`);
+      setResendIn(RESEND_SECONDS);
+    }
   };
 
   const signUp = async () => {
@@ -195,11 +210,11 @@ export function AuthCard({ initial, embedded = false, onContinue }: { initial: "
     ({ login: logIn, signup: signUp, verify, forgot: requestReset, reset: resetPassword })[step]();
   };
 
-  const field = (label: string, input: React.ReactNode, aside?: React.ReactNode) => (
+  const field = (label: string, input: React.ReactNode, extra?: React.ReactNode) => (
     <label className="block space-y-1.5">
-      <span className="flex items-center justify-between text-xs font-medium text-foreground">
+      <span className="flex items-center justify-between text-sm font-semibold text-foreground">
         {label}
-        {aside}
+        {extra}
       </span>
       {input}
     </label>
@@ -216,12 +231,12 @@ export function AuthCard({ initial, embedded = false, onContinue }: { initial: "
       autoFocus={!embedded}
     />,
   );
-  const passwordField = (autoComplete: "current-password" | "new-password", label = "Password", aside?: React.ReactNode) =>
+  const passwordField = (autoComplete: "current-password" | "new-password", label = "Password", extra?: React.ReactNode) =>
     field(
       label,
       <div className="relative">
         <Input
-          className="pr-10"
+          className="pr-11"
           type={showPassword ? "text" : "password"}
           required
           minLength={autoComplete === "new-password" ? MIN_PASSWORD_LENGTH : undefined}
@@ -234,18 +249,18 @@ export function AuthCard({ initial, embedded = false, onContinue }: { initial: "
         <button
           type="button"
           onClick={() => setShowPassword((s) => !s)}
-          className="absolute inset-y-0 right-0 flex w-10 items-center justify-center rounded-r-md text-muted-foreground hover:text-foreground"
+          className="absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-r-lg text-muted-foreground hover:text-foreground"
           aria-label={showPassword ? "Hide password" : "Show password"}
         >
           {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
         </button>
       </div>,
-      aside,
+      extra,
     );
   const codeField = field(
     "6-digit code",
     <Input
-      className="h-12 text-center font-mono text-xl tracking-[0.5em] md:text-xl"
+      className="h-14 text-center font-mono text-2xl tracking-[0.4em] max-md:h-14 md:text-2xl"
       placeholder="000000"
       inputMode="numeric"
       autoComplete="one-time-code"
@@ -259,7 +274,7 @@ export function AuthCard({ initial, embedded = false, onContinue }: { initial: "
   );
   const resendButton = (onClick: () => void) => (
     <button type="button" onClick={onClick} disabled={busy !== null || resendIn > 0} className={`${textLink} disabled:cursor-not-allowed disabled:opacity-50`}>
-      {resendIn > 0 ? `Send a new code in ${resendIn}s` : "Send a new code"}
+      {busy === "resend" ? "Sending a new code" : resendIn > 0 ? `Send a new code in ${resendIn} s` : "Send a new code"}
     </button>
   );
 
@@ -277,18 +292,14 @@ export function AuthCard({ initial, embedded = false, onContinue }: { initial: "
   const card = (
     <>
       {tabs && (
-        <div className="mb-6 grid grid-cols-2 rounded-lg bg-muted p-1 text-sm" role="tablist" aria-label="Log in or sign up">
+        <div className="mb-6 grid grid-cols-2 gap-1 rounded-xl bg-muted p-1 text-sm" role="group" aria-label="Log in or sign up">
           {(["login", "signup"] as const).map((t) => (
             <button
               key={t}
               type="button"
-              role="tab"
-              aria-selected={step === t}
+              aria-pressed={step === t}
               onClick={() => go(t)}
-              className={cn(
-                "rounded-md py-1.5 font-medium transition-colors",
-                step === t ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
-              )}
+              className="min-h-10 rounded-md font-semibold transition-colors hover:bg-accent aria-pressed:bg-card aria-pressed:shadow-sm max-md:min-h-11 dark:aria-pressed:bg-secondary"
             >
               {t === "login" ? "Log in" : "Sign up"}
             </button>
@@ -296,28 +307,33 @@ export function AuthCard({ initial, embedded = false, onContinue }: { initial: "
         </div>
       )}
 
-      {/* Each step slides in, so moving from "log in" to "enter the code" reads as one flow. */}
-      <div key={step} className="animate-in fade-in-0 slide-in-from-bottom-1 duration-200">
+      <div key={step}>
         {/* In the dialog, its own title already says why; the form's heading is only needed for the later steps. */}
         {!(embedded && tabs) && (
           <>
-            <h1 className="text-xl font-semibold tracking-tight">{titles[step][0]}</h1>
-            <p className="mt-1 text-sm text-muted-foreground">{titles[step][1]}</p>
+            <h1 className="text-3xl font-semibold tracking-[-0.025em] text-balance">{titles[step][0]}</h1>
+            <p className="mt-2 text-secondary-foreground">{titles[step][1]}</p>
           </>
         )}
 
         {/* Google and GitHub first: the quickest way in. */}
-        {tabs && providers && providers.length > 0 && (
+        {tabs && (providers === null || providers.length > 0) && (
           <>
             <div className={cn("grid gap-2", !embedded && "mt-6")}>
-              {providers.map((p) => (
-                <Button key={p} type="button" variant="outline" size="lg" className="w-full" onClick={() => { onContinue?.(); void social(p); }} disabled={busy !== null}>
-                  {busy === p ? <Loader2 className="animate-spin" /> : p === "google" ? <GoogleMark /> : <GitHubMark />}
-                  {p === "google" ? "Continue with Google" : "Continue with GitHub"}
+              {providers === null && (
+                <div aria-hidden className="skeleton-late grid gap-2">
+                  <div className="h-11 rounded-lg bg-skeleton" />
+                  <div className="h-11 rounded-lg bg-skeleton" />
+                </div>
+              )}
+              {providers?.map((p) => (
+                <Button key={p} type="button" variant="outline" size="lg" className="h-11 w-full" onClick={() => { onContinue?.(); void social(p); }} disabled={busy !== null}>
+                  {p === "google" ? <GoogleMark /> : <GitHubMark />}
+                  {busy === p ? "Opening" : "Continue with"} {p === "google" ? "Google" : "GitHub"}
                 </Button>
               ))}
             </div>
-            <div className="my-6 flex items-center gap-3 text-xs text-muted-foreground">
+            <div className="my-6 flex items-center gap-3 text-sm text-muted-foreground">
               <span className="h-px flex-1 bg-border" />
               or with email
               <span className="h-px flex-1 bg-border" />
@@ -325,15 +341,15 @@ export function AuthCard({ initial, embedded = false, onContinue }: { initial: "
           </>
         )}
 
-        <form onSubmit={submit} className={cn("space-y-4", !(tabs && providers?.length) && "mt-6")}>
+        <form onSubmit={submit} className={cn("space-y-4", !(tabs && providers?.length !== 0) && "mt-6")}>
           {step === "signup" &&
-            field("Name", <Input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={80} placeholder="Your name" />)}
+            field("Name", <Input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={MAX_NAME_LENGTH} placeholder="Your name" />)}
           {(step === "login" || step === "signup" || step === "forgot") && emailField}
           {step === "login" &&
             passwordField(
               "current-password",
               "Password",
-              <button type="button" onClick={() => go("forgot")} className="text-xs font-normal text-muted-foreground hover:text-foreground hover:underline">
+              <button type="button" onClick={() => go("forgot")} className="-my-3 inline-flex min-h-11 items-center text-sm font-normal text-secondary-foreground underline decoration-input underline-offset-4 transition-colors hover:text-link">
                 Forgot password?
               </button>,
             )}
@@ -342,73 +358,46 @@ export function AuthCard({ initial, embedded = false, onContinue }: { initial: "
           {step === "reset" && passwordField("new-password", "New password")}
 
           {info && (
-            <p className="flex gap-2 rounded-lg bg-muted px-3 py-2 text-xs leading-5 text-muted-foreground" role="status">
-              <Info size={14} className="mt-0.5 shrink-0" />
+            <p className="flex gap-2 rounded-lg bg-muted px-3 py-2.5 text-sm text-secondary-foreground" role="status">
+              <Info size={16} className="mt-0.5 shrink-0" />
               <span>{info}</span>
             </p>
           )}
           {error && (
-            <p className="flex gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs leading-5 text-destructive" role="alert">
-              <AlertCircle size={14} className="mt-0.5 shrink-0" />
+            <p className="flex gap-2 rounded-lg border border-destructive px-3 py-2.5 text-sm text-destructive" role="alert">
+              <AlertCircle size={16} className="mt-0.5 shrink-0" />
               <span>{error}</span>
             </p>
           )}
 
-          <Button type="submit" size="lg" className="w-full" disabled={busy !== null}>
-            {busy === step ? (
-              <Loader2 className="animate-spin" />
-            ) : (
-              { login: "Log in", signup: "Create account", verify: "Verify email", forgot: "Send code", reset: "Set password and log in" }[step]
-            )}
+          <Button type="submit" size="lg" className="h-11 w-full text-base font-bold" disabled={busy !== null}>
+            {busy === step ? BUSY[step] : { login: "Log in", signup: "Create account", verify: "Verify email", forgot: "Send code", reset: "Set password and log in" }[step]}
           </Button>
         </form>
 
-        {step === "verify" && <p className="mt-4 text-center text-xs text-muted-foreground">Didn&apos;t get it? Check spam, or {resendButton(resendVerification)}</p>}
-        {step === "reset" && <p className="mt-4 text-center text-xs text-muted-foreground">Didn&apos;t get it? {resendButton(resendReset)}</p>}
+        {step === "verify" && <p className="mt-4 text-sm text-secondary-foreground">Didn&apos;t get it? Check spam, or {resendButton(resendVerification)}</p>}
+        {step === "reset" && <p className="mt-4 text-sm text-secondary-foreground">Didn&apos;t get it? {resendButton(resendReset)}</p>}
         {!tabs && (
-          <div className="mt-4 flex justify-center">
-            <button type="button" onClick={() => go("login")} className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
-              <ArrowLeft size={13} /> Back to log in
-            </button>
-          </div>
-        )}
-
-        {step === "login" && (
-          <p className="mt-6 text-center text-xs text-muted-foreground">
-            Don&apos;t have an account?{" "}
-            <button type="button" onClick={() => go("signup")} className={textLink}>
-              Create one
-            </button>
-          </p>
-        )}
-        {step === "signup" && (
-          <p className="mt-6 text-center text-xs text-muted-foreground">
-            Already have an account?{" "}
-            <button type="button" onClick={() => go("login")} className={textLink}>
-              Log in
-            </button>
-          </p>
+          <button type="button" onClick={() => go("login")} className="mt-3 inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold transition-colors hover:text-link">
+            <ArrowLeft size={16} aria-hidden /> Back to log in
+          </button>
         )}
       </div>
     </>
   );
 
+  const small = "mt-5 text-sm text-secondary-foreground";
   const footnotes = (
     <>
-      {step === "login" && (
-        <p className="mt-4 text-center text-xs leading-5 text-muted-foreground">
-          Used Schemata before with just your email? Continue with Google or GitHub on that email, or choose “Forgot password?” to set a
-          password. Your chats are still there.
-        </p>
-      )}
+      {step === "login" && <p className={small}>Never set a password? Use Google or GitHub with the same email, or choose “Forgot password?” to set one.</p>}
       {step === "signup" && (
-        <p className="mt-4 text-center text-xs leading-5 text-muted-foreground">
+        <p className={small}>
           By creating an account you agree to the{" "}
-          <a href="/terms" className="underline underline-offset-2 hover:text-foreground">
+          <a href="/terms" className={textLink}>
             Terms
           </a>{" "}
           and{" "}
-          <a href="/privacy" className="underline underline-offset-2 hover:text-foreground">
+          <a href="/privacy" className={textLink}>
             Privacy Policy
           </a>
           .
@@ -427,16 +416,18 @@ export function AuthCard({ initial, embedded = false, onContinue }: { initial: "
   }
 
   return (
-    <main className="canvas-grid flex min-h-dvh items-center justify-center px-4 py-10">
-      <div className="w-full max-w-sm">
-        <a href="/" className="mx-auto mb-6 flex w-fit items-center gap-2.5 rounded-md" aria-label="Schemata home">
-          <Logo size={30} />
-          <span className="text-lg font-semibold tracking-tight">Schemata</span>
-        </a>
-        <div className="rounded-2xl border border-border bg-card p-6 shadow-sm sm:p-8">{card}</div>
-        {footnotes}
-        <LegalLinks className="mt-4 text-center text-muted-foreground" />
-      </div>
-    </main>
+    <div className="page-tint flex min-h-dvh flex-col">
+      <SiteHeader next="/" />
+      <main className={cn("mx-auto grid w-full max-w-[1312px] flex-1 items-center gap-10 px-4 pt-4 pb-10 sm:px-8", aside && "lg:grid-cols-[minmax(0,28rem)_minmax(0,1fr)] xl:gap-20")}>
+        <div className="mx-auto w-full max-w-md">
+          <div className="rounded-3xl border bg-card p-5 shadow-md sm:p-8">
+            {card}
+            {footnotes}
+          </div>
+          <LegalLinks className="mt-4 px-5 sm:px-8" />
+        </div>
+        {aside}
+      </main>
+    </div>
   );
 }

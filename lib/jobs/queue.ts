@@ -107,6 +107,11 @@ export async function claim(workerId: string, kinds: string[]): Promise<Job | nu
  */
 const OWNED = `status = 'running' AND ($9::text IS NULL OR locked_by = $9)`;
 
+/** The worker is still busy with this job (a slow repository can take longer than requeueStuck waits). */
+export async function stillWorking(id: string, workerId: string): Promise<void> {
+  await (await db()).query("UPDATE jobs SET locked_at = now() WHERE id = $1 AND status = 'running' AND locked_by = $2", [id, workerId]);
+}
+
 /** A short line for the page while the job runs ("Reading files…"). */
 export async function setProgress(id: string, progress: string, workerId?: string): Promise<void> {
   await (await db()).query(
@@ -152,7 +157,7 @@ function reportFailure(job:FailedJob, error:string){
     /repository is private|doesn't exist|no longer known|not found|refused access|no commits|repository is empty/i.test(error)?"not_found":
     /lay out|layout|router failed/i.test(error)?"layout":
     /didn't check out|too few connected|validation|check failed|github/i.test(error)?"check_failed":
-    /model|gemini|openai|provider|rate limit|timeout|timed out|429|overloaded/i.test(error)?"provider":"other";
+    /model|gemini|openai|provider|\bAI\b|rate limit|timeout|timed out|429|overloaded/i.test(error)?"provider":"other";
   captureServer("repo_analysis_failed",id,{reason,engine:Number(match[1])});
 }
 
@@ -189,24 +194,24 @@ export async function fail(id: string, error: string, opts: { final?: boolean; w
 /**
  * Handles jobs whose worker stopped answering (running longer than `minutes`): back in the queue if attempts are left,
  * otherwise failed for good (so a job that crashes every worker that runs it isn't retried forever). Returns how many
- * were put back.
+ * were put back. With `heldBy`, also this worker's own jobs, however recent: for a worker that has just started again.
  */
-export async function requeueStuck(minutes = 10): Promise<number> {
+export async function requeueStuck(minutes = 10, heldBy?: string): Promise<number> {
   const client = await (await db()).connect();
   try {
     await client.query("BEGIN");
     const failed = await client.query<FailedJob & { id: string }>(
       `UPDATE jobs SET status = 'failed', error = 'The worker stopped while running this job.', progress = NULL,
               locked_at = NULL, locked_by = NULL, finished_at = now(), updated_at = now()
-        WHERE status = 'running' AND locked_at < now() - make_interval(mins => $1) AND attempts >= max_attempts
+        WHERE status = 'running' AND (locked_at < now() - make_interval(mins => $1) OR locked_by = $2) AND attempts >= max_attempts
         RETURNING id,kind,payload`,
-      [minutes],
+      [minutes, heldBy ?? null],
     );
     for (const { id } of failed.rows) await closeEvent(client, id, "failed");
     const { rowCount } = await client.query(
       `UPDATE jobs SET status = 'queued', locked_at = NULL, locked_by = NULL, progress = NULL, updated_at = now()
-        WHERE status = 'running' AND locked_at < now() - make_interval(mins => $1)`,
-      [minutes],
+        WHERE status = 'running' AND (locked_at < now() - make_interval(mins => $1) OR locked_by = $2)`,
+      [minutes, heldBy ?? null],
     );
     await client.query("COMMIT");
     for (const job of failed.rows) reportFailure(job, "worker stopped");

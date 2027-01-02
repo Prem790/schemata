@@ -1,6 +1,7 @@
 import { SESv2Client, SendEmailCommand } from "@aws-sdk/client-sesv2";
 import { config } from "@/lib/config";
-import { noteEmailFailure } from "./failures";
+import { reportProblem } from "@/lib/problems";
+import { noteEmailFailure, outsideRequest } from "./failures";
 
 export type Email = { to: string; subject: string; text: string; html: string };
 
@@ -22,8 +23,16 @@ export async function sendEmail(email: Email): Promise<void> {
     await deliver(email);
   } catch (err) {
     noteEmailFailure(); // so the sign-in page can say the email didn't go out
+    reportProblem("email", "not sent", err);
     throw err;
   }
+}
+
+/** Sends without making the request wait or report the outcome. A failure is logged (without the address). */
+export function sendEmailLater(email: Email): void {
+  outsideRequest(() => {
+    sendEmail(email).catch((err) => console.error(`[email] "${email.subject}" not sent:`, (err as Error).message.replaceAll(email.to, "…")));
+  });
 }
 
 async function deliver(email: Email): Promise<void> {

@@ -4,8 +4,9 @@
  * Shared by the React logo, the favicon files and the link-preview image so they always match.
  */
 
-export const BRAND_FROM = "#28634e";
-export const BRAND_TO = "#103c32";
+/** The app icon: a yellow mark on an ink tile. In the app, the logo uses the theme's own colours instead. */
+export const BRAND_TILE = "#131924";
+export const BRAND_MARK = "#e9ff45";
 
 export const MARK = {
   viewBox: "0 0 64 64",
@@ -20,18 +21,18 @@ export const MARK = {
   tileRadius: 15,
 } as const;
 
-/** The app-icon version (white mark on the brand gradient) as a standalone SVG string. */
-export function tileSvg({ rounded = true }: { rounded?: boolean } = {}): string {
+/** The app icon as a standalone SVG string. `scale` shrinks the mark, for icons that phones crop. */
+export function tileSvg({ rounded = true, scale = 1 }: { rounded?: boolean; scale?: number } = {}): string {
   const [a, b, c] = MARK.nodes;
+  const mark =
+    `<path d="${MARK.route}" fill="none" stroke="${BRAND_MARK}" stroke-width="${MARK.routeWidth}" stroke-linecap="round" stroke-linejoin="round"/>` +
+    `<circle cx="${a.cx}" cy="${a.cy}" r="${a.r}" fill="${BRAND_MARK}"/>` +
+    `<circle cx="${b.cx}" cy="${b.cy}" r="${b.r}" fill="${BRAND_TILE}" stroke="${BRAND_MARK}" stroke-width="${b.ring}"/>` +
+    `<circle cx="${c.cx}" cy="${c.cy}" r="${c.r}" fill="${BRAND_MARK}"/>`;
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${MARK.viewBox}">` +
-    `<defs><linearGradient id="g" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">` +
-    `<stop offset="0" stop-color="${BRAND_FROM}"/><stop offset="1" stop-color="${BRAND_TO}"/></linearGradient></defs>` +
-    `<rect width="64" height="64" rx="${rounded ? MARK.tileRadius : 0}" fill="url(#g)"/>` +
-    `<path d="${MARK.route}" fill="none" stroke="#fff" stroke-width="${MARK.routeWidth}" stroke-linecap="round" stroke-linejoin="round"/>` +
-    `<circle cx="${a.cx}" cy="${a.cy}" r="${a.r}" fill="#fff"/>` +
-    `<circle cx="${b.cx}" cy="${b.cy}" r="${b.r}" fill="url(#g)" stroke="#fff" stroke-width="${b.ring}"/>` +
-    `<circle cx="${c.cx}" cy="${c.cy}" r="${c.r}" fill="#fff"/>` +
+    `<rect width="64" height="64" rx="${rounded ? MARK.tileRadius : 0}" fill="${BRAND_TILE}"/>` +
+    (scale === 1 ? mark : `<g transform="translate(32 32) scale(${scale}) translate(-32 -32)">${mark}</g>`) +
     `</svg>`
   );
 }

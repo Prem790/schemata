@@ -71,7 +71,7 @@ describe("architect review loop (optional) and code-drawn diagrams", () => {
       ["component", "ok", [], []],
       ["sequence", "ok", [], []],
     ]);
-    expect(result.diagrams[0].explanation).toContain("component diagram");
+    expect(result.diagrams[0].explanation).toContain("CircularFetcher");
     const spec = events.find((e) => e.event === "spec");
     expect(spec?.event === "spec" && [spec.data.spec.requirements?.domain, spec.data.review]).toEqual([
       "Regulatory compliance monitoring (SEBI circulars)",

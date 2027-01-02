@@ -1,371 +1,266 @@
 "use client";
 
-import { Check, ChevronRight, CircleX, Clock, MessageCircle, Sparkles } from "lucide-react";
+import { Check, ChevronRight, CircleAlert } from "lucide-react";
 import * as m from "motion/react-m";
-import { useEffect, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { packRows, svgSize } from "@/lib/diagramSheet";
+import { diagramName, durationText, statusText } from "@/lib/progress";
+import { assumptionsOf, changeText, openIssues } from "@/lib/replyText";
+import { DIAGRAM_LABELS, type DiagramType } from "@/lib/uml/types";
 import type { CardState, Turn } from "@/lib/useGenerationStream";
-import { progressStep } from "@/lib/progress";
-import { DIAGRAM_LABELS } from "@/lib/uml/types";
-import type { Breakdown } from "@/lib/generation/timing";
 import { AnswerText } from "./AnswerText";
 import { DiagramCard } from "./DiagramCard";
-import { ProgressSteps } from "./ProgressSteps";
-import { VersionActions } from "./ExportMenus";
-import { DESIGN_PHRASES, FOLLOW_UP_OPENER, PhaseIcon, fmtSeconds, useRotatingPhrase } from "./shared";
+import { DesignDownload, ShareButton } from "./ExportMenus";
+import { StatusLine, TextSkeleton } from "./ReplyProgress";
+import { Button } from "./ui/button";
 
-/** Seconds since `from`, ticking while `active`. */
-function useElapsed(from: number, active: boolean) {
-  const [now, setNow] = useState(Date.now());
-  useEffect(() => {
-    if (!active) return;
-    const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(t);
-  }, [active]);
-  return now - from;
-}
+type Retry = (prompt: string, types: DiagramType[]) => void;
 
-export function AssistantMessage({ turn }: { turn: Turn }) {
+/**
+ * One reply. While it is being made: a status line, two lines of text and a frame for each diagram. Then: what was
+ * designed or changed and how long it took, problems (only if there are any), the diagrams, and what was assumed.
+ */
+export function AssistantMessage({ turn, onRetry }: { turn: Turn; onRetry?: Retry }) {
   const s = turn.stream;
-  const elapsed = useElapsed(turn.startedAt, s.running);
+  const spec = s.spec;
+  const time = !s.running && s.done ? `Finished in ${durationText(s.done.totalMs)}.` : null;
+  const again = onRetry && (() => onRetry(turn.prompt, turn.types));
+  const issues = openIssues(s.specIssues);
+  const assumed = spec ? assumptionsOf(spec) : [];
+  const drawn = s.cards.some((c) => c.phase === "done");
+
+  if (s.answer)
+    return (
+      <div className="max-w-[75ch] space-y-2">
+        <AnswerText text={s.answer} />
+        <p className="text-sm text-muted-foreground">
+          About version {s.parentVersionNo}. Nothing was redrawn. {time}
+        </p>
+      </div>
+    );
 
   return (
-    <div className="space-y-4">
-      <SpecBlock turn={turn} elapsed={elapsed} />
+    <div className="space-y-5">
+      {s.running && <StatusLine text={statusText(s)} startedAt={turn.startedAt} />}
 
-      {s.answer && (
-        <div className="rounded-xl border border-zinc-200 bg-zinc-50 px-4 py-3 text-sm leading-relaxed dark:border-zinc-800 dark:bg-zinc-900">
-          <p className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-zinc-500">
-            <MessageCircle size={13} />
-            Answer about v{s.parentVersionNo} · nothing was redrawn
-          </p>
-          <AnswerText text={s.answer} />
-        </div>
-      )}
+      {spec ? (
+        <p className="max-w-[90ch]">
+          <strong className="font-semibold">{s.relation === "update" ? changeText(s.specChanges) || "The design is the same; only the diagrams changed." : `${spec.title}.`}</strong>{" "}
+          {s.relation !== "update" && spec.summary} {time && <span className="text-muted-foreground">{time}</span>}
+        </p>
+      ) : s.running ? (
+        <TextSkeleton />
+      ) : null}
 
-      {s.error && s.limited && (
-        <div className="flex gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
-          <Clock size={16} className="mt-0.5 shrink-0" />
-          <span>{s.error}</span>
-        </div>
-      )}
-
-      {s.error && !s.limited && (
-        <div className="flex gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
-          <CircleX size={16} className="mt-0.5 shrink-0" />
-          <span>{s.error}</span>
-        </div>
-      )}
+      {s.error ? (
+        <Note tone={s.limited ? "warning" : "destructive"} action={s.limited ? undefined : again}>
+          {s.error}
+        </Note>
+      ) : !spec && !s.running ? (
+        <Note tone="warning" action={again}>
+          Stopped before the design was ready.
+        </Note>
+      ) : null}
 
       {s.relation === "new_system" && (
-        <p className="text-xs text-amber-700 dark:text-amber-500">
-          This looks like a different system from the earlier messages, so it was designed from scratch. Start a new chat to keep separate designs apart.
-        </p>
+        <Note tone="warning">This looks like a different system, so it was designed from scratch. Start a new design to keep the two apart.</Note>
+      )}
+      {s.notices.map((n) => (
+        <Note key={n} tone="warning">
+          {n}
+        </Note>
+      ))}
+      {!s.running && issues.length > 0 && (
+        <Note tone="warning" title={issues.length > 1 ? `${issues.length} things still to sort out in this design` : "Still to sort out in this design"}>
+          <ul className="list-disc space-y-1 pl-4">
+            {issues.map((i) => (
+              <li key={i}>{i}</li>
+            ))}
+          </ul>
+        </Note>
       )}
 
-      {s.notices.map((n) => (
-        <p key={n} className="text-xs text-amber-700 dark:text-amber-500">
-          {n}
-        </p>
-      ))}
-
-      {s.running && s.spec && s.cards.length > 0 && <ProgressSteps step={progressStep(s)} />}
-
-      {/* While the design is being made the steps above show progress; the per-diagram line starts with drawing. */}
-      {s.cards.length > 0 && (s.spec || !s.running) && <StatusLine cards={s.cards} running={s.running} updating={s.relation === "update"} />}
-
-      {s.cards
-        .filter((c) => c.phase !== "waiting" || s.spec)
-        .map((c) => (
-          <m.div key={c.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25, ease: "easeOut" }}>
-            <DiagramCard
-              card={{ ...c, planned: s.plan.find((p) => p.type === c.type)?.mode }}
-              canRate={!!turn.versionNo}
-              designOpen={statusOf(s)?.label === "design has open problems"}
-              title={s.spec?.title}
-            />
-          </m.div>
-        ))}
-
-      {/* Once a saved design is finished: download it whole, or share a read-only link. */}
-      {!s.running && turn.versionId && s.cards.some((c) => c.phase === "done") && <VersionActions versionId={turn.versionId} />}
-
-      {!s.running && s.cards.length > 0 && (
-        <TimingLine
-          summary={`${s.cards.filter((c) => c.phase === "done").length} of ${s.cards.length} diagrams · ${fmtSeconds(s.done?.totalMs ?? elapsed)}`}
-          model={s.done?.breakdown?.models.join(", ") || s.model}
-          breakdown={s.done?.breakdown}
+      {(spec || s.running) && (
+        <Cards
+          // Before the server has listed them, one frame for each diagram asked for.
+          cards={s.cards.length ? s.cards : turn.types.map((type) => ({ id: type, type, phase: "waiting" }))}
+          running={s.running}
+          canRate={!!turn.versionNo}
+          title={spec?.title ?? "diagram"}
+          onRetry={onRetry && ((type) => onRetry(`Draw the ${diagramName(type).toLowerCase()} again.`, [type]))}
         />
+      )}
+
+      {!s.running && assumed.length > 0 && (
+        <div className="max-w-[90ch] text-sm">
+          {assumed.length === 1 ? (
+            <p>
+              <strong className="font-semibold">Assumed:</strong> {assumed[0]} <span className="text-muted-foreground">Reply to change it.</span>
+            </p>
+          ) : (
+            <>
+              <p>
+                <strong className="font-semibold">Assumed</strong> <span className="text-muted-foreground">Reply to change any of these.</span>
+              </p>
+              <ul className="mt-1 list-disc space-y-1 pl-4 text-secondary-foreground">
+                {assumed.map((a) => (
+                  <li key={a}>{a}</li>
+                ))}
+              </ul>
+            </>
+          )}
+        </div>
+      )}
+
+      {spec && !s.running && <DesignDetails turn={turn} />}
+
+      {!s.running && turn.versionId && drawn && (
+        <div className="flex flex-wrap gap-2">
+          <DesignDownload versionId={turn.versionId} className="font-semibold max-md:h-11" />
+          <ShareButton versionId={turn.versionId} className="font-semibold max-md:h-11 sm:hidden" />
+        </div>
       )}
     </div>
   );
 }
 
-/** The design step, shown like a "thinking" block: live while running, collapsible once done. */
-function SpecBlock({ turn, elapsed }: { turn: Turn; elapsed: number }) {
-  const s = turn.stream;
-  const [open, setOpen] = useState(false);
-  // Until the design is back we don't know if this is an update or a new design, so the wording stays neutral.
-  const phrase = useRotatingPhrase(DESIGN_PHRASES, s.running && !s.spec, s.parentVersionNo ? FOLLOW_UP_OPENER : undefined);
+function Note({ tone, title, action, children }: { tone: "warning" | "destructive"; title?: string; action?: () => void; children: React.ReactNode }) {
+  const bad = tone === "destructive";
+  return (
+    <div role={bad ? "alert" : undefined} className={`flex max-w-[90ch] flex-wrap items-start gap-3 rounded-xl border bg-card px-4 py-3 text-sm ${bad ? "border-destructive/40" : "border-warning/40"}`}>
+      <CircleAlert className={`mt-0.5 size-4 shrink-0 ${bad ? "text-destructive" : "text-warning"}`} aria-hidden />
+      <div className="min-w-0 flex-1">
+        {title && <p className="mb-1 font-semibold">{title}</p>}
+        {children}
+      </div>
+      {action && (
+        <Button variant="secondary" className="font-semibold max-md:h-11" onClick={action}>
+          Try again
+        </Button>
+      )}
+    </div>
+  );
+}
 
-  if (!s.spec) {
-    if (!s.running) return null;
-    return (
-      <ProgressSteps step={progressStep(s)} detail={s.stage ?? phrase} elapsed={fmtSeconds(elapsed)} />
-    );
+/** The diagrams: one under the other, and two side by side where both can be read at that width. */
+function Cards({ cards, running, canRate, title, onRetry }: { cards: CardState[]; running: boolean; canRate: boolean; title: string; onRetry?: (t: DiagramType) => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => setWidth(el.offsetWidth);
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, []);
+  const widths = useMemo(() => cards.map((c) => (c.result?.svg ? (svgSize(c.result.svg)?.w ?? null) : null)), [cards]);
+  // Cards keep their places while the reply is being drawn.
+  const rows = running ? cards.map((_, i) => [i]) : packRows(widths, width);
+  // One flat list on a 12-column grid, so a card is never taken down and put back when it moves up beside another.
+  const span = new Map<number, number>();
+  for (const [a, b] of rows) {
+    if (b === undefined) span.set(a, 12);
+    else {
+      const left = Math.min(8, Math.max(4, Math.round((widths[a]! / (widths[a]! + widths[b]!)) * 12)));
+      span.set(a, left);
+      span.set(b, 12 - left);
+    }
   }
+  return (
+    <div ref={ref} className="grid grid-cols-12 items-start gap-4">
+      {cards.map((c, i) => (
+        <m.div key={c.type} className="min-w-0" style={{ gridColumn: `span ${span.get(i) ?? 12}` }} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.2 }}>
+          <DiagramCard card={c} canRate={canRate} title={title} onRetry={onRetry && (() => onRetry(c.type))} />
+        </m.div>
+      ))}
+    </div>
+  );
+}
 
-  const spec = s.spec;
+/** What the design was built from: goals, limits, and what changed since the version before. Closed until asked for. */
+function DesignDetails({ turn }: { turn: Turn }) {
+  const s = turn.stream;
+  const spec = s.spec!;
+  const req = spec.requirements;
   // A goal is covered when a flow delivers it (listed in "satisfies"), not just because parts are named for it.
   // Designs saved before flows listed goals fall back to the parts named.
   const satisfied = new Set(spec.interactions.flatMap((i) => i.satisfies ?? []));
   const isCovered = (g: (typeof spec.goals)[number]) => (satisfied.size ? satisfied.has(g.id) : g.coveredBy.length > 0);
-  const covered = spec.goals.filter(isCovered).length;
-  const counts = [
-    [spec.components.length, "components"],
-    [spec.externalSystems.length, "external systems"],
-    [spec.dataStores.length, "data stores"],
-    [spec.dataEntities.length, "entities"],
-  ] as const;
-
+  const group = "text-sm [&>h2]:mb-1 [&>h2]:font-semibold";
+  const list = "list-disc space-y-1 pl-4 text-secondary-foreground";
   return (
-    <div>
-      <button onClick={() => setOpen((o) => !o)} className="group flex max-w-full items-center gap-2 text-left text-sm text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200" aria-expanded={open}>
-        <Sparkles size={15} className="shrink-0" />
-        <span className="min-w-0 truncate">
-          {s.relation === "update" ? "Updated" : s.relation === "new_system" ? "New design" : "Designed"}{" "}
-          <span className="text-zinc-800 dark:text-zinc-200">{spec.title}</span>
-        </span>
-        {s.relation === "new_system" && s.parentVersionNo && (
-          <span className="shrink-0 text-amber-600">· unrelated to v{s.parentVersionNo}</span>
-        )}
-        {s.relation === "update" && s.parentVersionNo && (
-          <span className="shrink-0 text-zinc-500 dark:text-zinc-400">
-            · {s.specChanges.length ? `${s.specChanges.length} change${s.specChanges.length > 1 ? "s" : ""}` : "no design changes"} from v{s.parentVersionNo}
-          </span>
-        )}
-        <span className="shrink-0 text-zinc-500 dark:text-zinc-400">· {fmtSeconds(s.specMs ?? 0)}</span>
-        {statusOf(s) && (
-          <span className={`shrink-0 ${statusOf(s)!.className}`}>· {statusOf(s)!.label}</span>
-        )}
-        {(s.specFixed || s.specIssues.length > 0) && (
-          <span className={`hidden shrink-0 sm:inline ${s.specIssues.length ? "text-amber-600" : "text-zinc-500 dark:text-zinc-400"}`}>
-            · {s.specIssues.length ? `${s.specIssues.length} open issue${s.specIssues.length > 1 ? "s" : ""}` : "auto-corrected"}
-          </span>
-        )}
-        <ChevronRight size={15} className={`shrink-0 transition-transform ${open ? "rotate-90" : ""}`} />
-      </button>
-
-      {open && (
-        <div className="ml-[7px] mt-3 space-y-4 border-l border-zinc-200 pl-5 text-sm dark:border-zinc-800">
-          {s.relation === "update" && s.parentVersionNo && (
-            <div>
-              <p className="mb-1.5 text-xs font-medium text-zinc-500">Changes from v{s.parentVersionNo}</p>
-              {s.specChanges.length ? (
-                <ul className="space-y-0.5 font-mono text-xs">
-                  {s.specChanges.map((c) => (
-                    <li key={c} className={c.startsWith("+") ? "text-emerald-700 dark:text-emerald-500" : c.startsWith("−") ? "text-red-600 dark:text-red-400" : "text-amber-700 dark:text-amber-500"}>
-                      {c}
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="text-xs text-zinc-500">The design itself is unchanged; the request was applied to the diagrams.</p>
-              )}
-              {s.plan.length > 0 && (
-                <ul className="mt-2 space-y-0.5 text-xs text-zinc-600 dark:text-zinc-400">
-                  {s.plan.map((p) => (
-                    <li key={p.type}>
-                      <span className="font-medium">{DIAGRAM_LABELS[p.type]}</span>:{" "}
-                      {p.mode === "reuse" ? "unchanged, kept as is" : p.mode === "new" ? "drawn new" : `updated (${p.reason})`}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          )}
-          <p className="leading-relaxed text-zinc-700 dark:text-zinc-300">{spec.summary}</p>
-
-          {spec.requirements && <RequirementsBlock req={spec.requirements} />}
-
-          <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-zinc-500">
-            {counts.map(([n, label]) => (
-              <span key={label}>
-                <span className="font-medium text-zinc-800 dark:text-zinc-200">{n}</span> {label}
-              </span>
-            ))}
+    <details className="group max-w-[90ch]">
+      <summary className="flex w-fit list-none items-center gap-1 rounded-md text-sm font-semibold text-muted-foreground hover:text-foreground max-md:min-h-11 [&::-webkit-details-marker]:hidden">
+        Design details <ChevronRight className="size-4 transition-transform group-open:rotate-90" aria-hidden />
+      </summary>
+      <div className="mt-3 space-y-5 rounded-2xl border bg-card p-4 sm:p-5">
+        {s.relation === "update" && (
+          <div className={group}>
+            <h2>Changes from version {s.parentVersionNo}</h2>
+            <p className="text-secondary-foreground">{spec.summary}</p>
+            {s.plan.length > 0 && (
+              <ul className={`mt-1 ${list}`}>
+                {s.plan.map((p) => (
+                  <li key={p.type}>
+                    {DIAGRAM_LABELS[p.type]}: {p.mode === "reuse" ? "unchanged, kept as it was" : p.mode === "new" ? "drawn new" : `updated (${p.reason})`}
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
-
-          <div>
-            <p className="mb-1.5 text-xs font-medium text-zinc-500">
-              Goals · {covered}/{spec.goals.length} delivered by a flow
-            </p>
+        )}
+        {req?.systemRole && (
+          <div className={group}>
+            <h2>What we are building</h2>
+            <p className="text-secondary-foreground">{req.systemRole}</p>
+          </div>
+        )}
+        {spec.goals.length > 0 && (
+          <div className={group}>
+            <h2>Goals</h2>
             <ul className="space-y-1.5">
               {spec.goals.map((g) => (
                 <li key={g.id} className="flex gap-2">
-                  {isCovered(g) ? <Check size={14} className="mt-0.5 shrink-0 text-emerald-600" /> : <CircleX size={14} className="mt-0.5 shrink-0 text-red-500" />}
+                  {isCovered(g) ? (
+                    <Check className="mt-0.5 size-4 shrink-0 text-success" aria-hidden />
+                  ) : (
+                    <CircleAlert className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />
+                  )}
                   <span>
                     {g.description}
-                    <span className="block text-xs text-zinc-500">{g.coveredBy.join(", ") || "not covered"}</span>
+                    <span className="block text-xs text-muted-foreground">{isCovered(g) ? g.coveredBy.join(", ") : "No flow delivers this yet"}</span>
                   </span>
                 </li>
               ))}
             </ul>
           </div>
-
-          {s.specAutoAdded.length > 0 && (
-            <div>
-              <p className="mb-1 text-xs font-medium text-zinc-500">Auto-corrected</p>
-              <ul className="list-disc space-y-0.5 pl-4 text-xs text-zinc-600 dark:text-zinc-400">
-                {s.specAutoAdded.map((n) => (
-                  <li key={n}>{n}</li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          {s.review && (
-            <p className="text-xs text-zinc-500">
-              Architect review ({s.review.rounds} round{s.review.rounds > 1 ? "s" : ""} max):{" "}
-              {s.review.open.length ? `${s.review.open.length} problem${s.review.open.length > 1 ? "s" : ""} still open (listed below)` : "no open problems"}
-            </p>
-          )}
-
-          {s.specIssues.length > 0 && (
-            <div>
-              <p className="mb-1 text-xs font-medium text-amber-700 dark:text-amber-500">Open design issues</p>
-              <ul className="list-disc space-y-0.5 pl-4 text-xs text-amber-700 dark:text-amber-500">
-                {s.specIssues.map((i) => (
-                  <li key={i}>{i}</li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          {spec.assumptions.length > 0 && (
-            <div>
-              <p className="mb-1 text-xs font-medium text-zinc-500">Assumptions</p>
-              <ul className="list-disc space-y-0.5 pl-4 text-xs text-zinc-600 dark:text-zinc-400">
-                {spec.assumptions.map((a) => (
-                  <li key={a}>{a}</li>
-                ))}
-              </ul>
-            </div>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function StatusLine({ cards, running, updating }: { cards: CardState[]; running: boolean; updating: boolean }) {
-  const reused = cards.filter((c) => c.result?.mode === "reused").length;
-  const n = cards.length - reused;
-  const verb = running ? "Drawing" : updating ? "Updated" : "Created";
-  return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm">
-      <span className="text-zinc-500">
-        {n > 0 ? `${verb} ${n} diagram${n > 1 ? "s" : ""}` : "No diagrams needed changes"}
-        {reused > 0 && ` · ${reused} unchanged`}
-      </span>
-      {cards.map((c) => (
-        <span key={c.id} className="inline-flex items-center gap-1 text-xs text-zinc-600 dark:text-zinc-400">
-          <PhaseIcon card={c} />
-          {DIAGRAM_LABELS[c.type]}
-        </span>
-      ))}
-    </div>
-  );
-}
-
-/** Footer: how many diagrams and how long it took. (The detailed per-stage timing is recorded for the benchmark, not shown.) */
-function TimingLine({ summary }: { summary: string; model?: string | null; breakdown?: Breakdown }) {
-  return <p className="text-xs text-zinc-500">{summary}</p>;
-}
-
-type Req = NonNullable<NonNullable<Turn["stream"]["spec"]>["requirements"]>;
-
-/** What the design was built to satisfy: the system's role, measurable constraints (with their exact window) and decisions. */
-function RequirementsBlock({ req }: { req: Req }) {
-  return (
-    <div className="space-y-2 rounded-lg border border-zinc-200 p-3 text-xs dark:border-zinc-800">
-      <p className="text-zinc-600 dark:text-zinc-400">
-        <span className="font-medium text-zinc-800 dark:text-zinc-200">Role: </span>
-        {req.systemRole}
-      </p>
-      {(req.essentials ?? []).length > 0 && (
-        <p className="text-zinc-600 dark:text-zinc-400">
-          <span className="font-medium text-zinc-800 dark:text-zinc-200">Essentials: </span>
-          {req.essentials.join(", ")}
-        </p>
-      )}
-      {(req.constraints ?? []).length > 0 && (
-        <div>
-          <p className="mb-1 font-medium text-zinc-500">Constraints</p>
-          <ul className="space-y-1.5">
-            {(req.constraints ?? []).map((c) => (
-              <li key={c.id} className="text-zinc-700 dark:text-zinc-300">
-                <span className="font-medium">{c.id}</span> {c.description}: {c.budget}, from <em>{c.startsAt}</em> to <em>{c.endsAt}</em>
-                {(c.stages ?? []).length > 0 && <span className="block text-zinc-500">Proposed stages (an assumption): {c.stages.join(" · ")}</span>}
-                <span className="block text-zinc-500">On breach: {c.onBreach}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {(req.invariants ?? []).length > 0 && (
-        <div>
-          <p className="mb-1 font-medium text-zinc-500">Must always hold</p>
-          <ul className="list-disc space-y-0.5 pl-4 text-zinc-600 dark:text-zinc-400">
-            {(req.invariants ?? []).map((i) => (
-              <li key={i.id}>
-                <span className="font-medium text-zinc-700 dark:text-zinc-300">{i.id}</span> {i.rule}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {((req.ambiguities ?? []).length > 0 || (req.assumptions ?? []).length > 0) && (
-        <div>
-          <p className="mb-1 font-medium text-zinc-500">Assumed (say so in a follow-up to change one)</p>
-          <ul className="list-disc space-y-0.5 pl-4 text-zinc-600 dark:text-zinc-400">
-            {[...(req.ambiguities ?? [])]
-              .sort((a, b) => rank(a.impact) - rank(b.impact))
-              .map((d) => (
-                <li key={d.question}>
-                  <span className="font-medium text-zinc-700 dark:text-zinc-300">{d.question}</span> {d.choice}{" "}
-                  <span className="text-zinc-500">({d.reason})</span>
-                  {d.impact === "high" && <span className="ml-1 text-amber-600">· high impact</span>}
+        )}
+        {!!req?.constraints?.length && (
+          <div className={group}>
+            <h2>Limits</h2>
+            <ul className={list}>
+              {req.constraints.map((c) => (
+                <li key={c.id}>
+                  {c.description}: {c.budget}, from {c.startsAt} to {c.endsAt}.{c.onBreach ? ` If missed: ${c.onBreach}` : ""}
+                  {!!c.stages?.length && <span className="block text-muted-foreground">Suggested split: {c.stages.join(", ")}</span>}
                 </li>
               ))}
-            {(req.assumptions ?? [])
-              .filter((a) => a.impact !== "low")
-              .map((a) => (
-                <li key={a.statement}>
-                  {a.statement} <span className="text-zinc-500">({a.reason})</span>
-                </li>
+            </ul>
+          </div>
+        )}
+        {!!req?.invariants?.length && (
+          <div className={group}>
+            <h2>Must always hold</h2>
+            <ul className={list}>
+              {req.invariants.map((i) => (
+                <li key={i.id}>{i.rule}</li>
               ))}
-          </ul>
-        </div>
-      )}
-    </div>
+            </ul>
+          </div>
+        )}
+      </div>
+    </details>
   );
-}
-
-const rank = (impact: string) => (impact === "high" ? 0 : impact === "medium" ? 1 : 2);
-
-/** Whether the design passed review, shown next to its title. Saved versions derive it from their stored issues. */
-function statusOf(s: Turn["stream"]): { label: string; className: string } | null {
-  const status =
-    s.designStatus ??
-    (s.specIssues.some((i) => i.startsWith("Review (high)") || !i.startsWith("Review ("))
-      ? s.specIssues.length
-        ? "open_problems"
-        : undefined
-      : s.specIssues.length
-        ? "warnings"
-        : undefined);
-  if (status === "validated") return { label: "reviewed, no open problems", className: "text-emerald-600" };
-  if (status === "warnings") return { label: "reviewed, minor gaps", className: "text-amber-600" };
-  if (status === "open_problems") return { label: "design has open problems", className: "text-red-600" };
-  return null;
 }

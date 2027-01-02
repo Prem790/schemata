@@ -3,6 +3,7 @@
 import { Download, ExternalLink, Maximize, Minus, Plus, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { download } from "./shared";
+import { useBackToClose } from "./useBackToClose";
 
 /**
  * Full-screen viewer: fit, zoom, 100%, drag or scroll to pan. Esc closes; + / - / 0 zoom. On touch screens, pinch to
@@ -18,6 +19,7 @@ export function DiagramViewer({ src, svg, name, title, onClose }: { src: string;
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const pinch = useRef<{ dist: number; zoom: number } | null>(null);
   const lastTap = useRef({ at: 0, touch: false });
+  useBackToClose(true, onClose);
   const toggleFit = () => setZoom((z) => (z === "fit" ? 1 : "fit"));
 
   const fitScale = () => {
@@ -97,13 +99,13 @@ export function DiagramViewer({ src, svg, name, title, onClose }: { src: string;
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-black/60 p-2 sm:p-4" role="dialog" aria-modal="true" aria-label={title} onClick={onClose}>
-      <div className="flex flex-1 flex-col overflow-hidden rounded-xl bg-white text-zinc-900 shadow-2xl dark:bg-zinc-900 dark:text-zinc-100" onClick={(e) => e.stopPropagation()}>
-        <header className="flex items-center gap-1 border-b border-zinc-200 py-1.5 pl-4 pr-1.5 dark:border-zinc-800">
+      <div className="flex flex-1 flex-col overflow-hidden rounded-xl bg-card text-foreground shadow-2xl" onClick={(e) => e.stopPropagation()}>
+        <header className="flex items-center gap-1 border-b border-border py-1.5 pl-4 pr-1.5">
           <h2 className="mr-auto truncate text-sm font-medium">{title}</h2>
           <button className="icon-btn" onClick={() => step(0.8)} title="Zoom out (−)" aria-label="Zoom out">
             <Minus size={16} />
           </button>
-          <button className="min-w-12 rounded-md px-1 py-1 text-xs tabular-nums hover:bg-zinc-100 dark:hover:bg-zinc-800" onClick={() => setZoom(1)} title="Actual size (0)">
+          <button className="min-w-12 rounded-md px-1 py-1 text-xs tabular-nums hover:bg-accent" onClick={() => setZoom(1)} title="Actual size (0)">
             {Math.round(current * 100)}%
           </button>
           <button className="icon-btn" onClick={() => step(1.25)} title="Zoom in (+)" aria-label="Zoom in">
@@ -112,7 +114,7 @@ export function DiagramViewer({ src, svg, name, title, onClose }: { src: string;
           <button className="icon-btn" onClick={() => setZoom("fit")} title="Fit to screen" aria-label="Fit to screen">
             <Maximize size={15} />
           </button>
-          <span className="mx-1 h-5 w-px bg-zinc-200 dark:bg-zinc-700" />
+          <span className="mx-1 h-5 w-px bg-border" />
           <a className="icon-btn" href={src} target="_blank" rel="noreferrer" title="Open in new tab" aria-label="Open in new tab">
             <ExternalLink size={15} />
           </a>

@@ -61,6 +61,51 @@ const REMOTE: [string, RegExp][] = [
   ["Socket", /\b(?:socket\.create_connection|websockets?\.connect|net\.connect|net\.Dial)\s*\(/],
 ];
 
+/** What a file with each role does, in words that follow "This part". */
+const DOES: Record<string, string> = {
+  ASGI: "answers requests passed in by an async web server",
+  WSGI: "answers requests passed in by a Python web server",
+  "HTTP transport": "sends requests over the network and reads the replies",
+  "Request dispatch": "passes each request to the code that answers it",
+  "Protocol server": "offers the project's features to other programs over a protocol such as MCP",
+  "HTTP server": "starts the web server and listens for requests",
+  "HTTP API": "sets up the web app and its API",
+  Routing: "matches each request to the code that handles it",
+  Middleware: "runs shared steps before and after each request",
+  "Command line": "reads the commands and options typed in a terminal",
+  Authentication: "checks who is making a request",
+  "Session management": "keeps data between the steps of one session",
+  Delegation: "forwards common calls to the objects that do the work",
+  "Application factory": "creates the app and connects its pieces",
+  "Public interface": "exposes the functions and classes other code imports",
+  "Cookie handling": "reads and stores cookies",
+  "Dependency resolution": "works out what a function needs and supplies it",
+  "Schema generation": "builds the schema that describes the API",
+  "Request preparation": "builds a request before it is sent",
+  "View rendering": "turns templates and data into pages",
+  Events: "sends events to the code that listens for them",
+  HTTP: "calls other services over HTTP",
+  "Remote driver": "controls a browser or device on another machine",
+  "Model API": "sends prompts to an AI model and reads its answers",
+  Database: "connects to the database",
+  "Cloud storage": "reads and writes files in cloud storage",
+  Messaging: "sends messages through a queue",
+  Socket: "opens a network connection and exchanges data over it",
+};
+export const SIGNAL_ROLES = [...ROLES, ...REMOTE].map(([role]) => role);
+
+/** One plain sentence on a part found by its roles, for a part the model gave no description of. */
+export function describeRoles(roles: string[]): string {
+  const does = roles.map((r) => DOES[r]).filter(Boolean).slice(0, 2);
+  return does.length ? `This part ${does.join(" and ")}.` : `This part handles ${roles.slice(0, 2).join(" and ").toLowerCase() || "supporting work"}.`;
+}
+
+/** Descriptions saved by earlier analyses quote the code ("Routing: found at Blueprint( in app.py."): the same in words. */
+export function plainDescription(description: string): string {
+  const raw = /^([^:]+): found at .+ in \S+\.$/.exec(description);
+  return raw ? describeRoles(raw[1].split(" & ")) : description;
+}
+
 /** At most this many signals go to the model. */
 export const SIGNAL_LIMIT = 120;
 
@@ -80,6 +125,7 @@ export function collectSignals(src: Pick<RepoSource, "files">, paths: Iterable<s
     let quote = "";
     const lines = text.split(/\r?\n/);
     for (let i = 0; i < lines.length; i++) {
+      if (lines[i].length > 2000) continue; // packed or generated code
       const s = lines[i].trim();
       if (quote) {
         if (s.includes(quote)) quote = "";

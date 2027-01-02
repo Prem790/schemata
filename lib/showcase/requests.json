@@ -1,0 +1,1145 @@
+{
+ "sha": "76dfda3dbbe33933fa68700320ad889a3b97aa6a",
+ "graph": {
+  "edges": [
+   {
+    "to": "http-server",
+    "from": "transport-adapters",
+    "label": "sends request",
+    "source": "code",
+    "primary": true,
+    "evidence": {
+     "file": "src/requests/adapters.py",
+     "kind": "call",
+     "line": 696
+    }
+   },
+   {
+    "to": "api-facade",
+    "from": "python-app",
+    "label": "invokes helpers",
+    "source": "inferred",
+    "primary": true
+   },
+   {
+    "to": "session-orchestration",
+    "from": "api-facade",
+    "label": "forwards request",
+    "source": "code",
+    "weight": 1,
+    "primary": true,
+    "evidence": {
+     "file": "src/requests/api.py",
+     "kind": "import",
+     "target": "src/requests/sessions.py"
+    }
+   },
+   {
+    "to": "authentication-handlers",
+    "from": "session-orchestration",
+    "label": "applies auth",
+    "source": "code",
+    "weight": 1,
+    "primary": true,
+    "evidence": {
+     "file": "src/requests/sessions.py",
+     "kind": "import",
+     "target": "src/requests/auth.py"
+    }
+   },
+   {
+    "to": "cookie-jar-bridge",
+    "from": "authentication-handlers",
+    "label": "adapts cookies",
+    "source": "code",
+    "weight": 1,
+    "primary": true,
+    "evidence": {
+     "file": "src/requests/auth.py",
+     "kind": "import",
+     "target": "src/requests/cookies.py"
+    }
+   },
+   {
+    "to": "transport-adapters",
+    "from": "cookie-jar-bridge",
+    "label": "prepares headers",
+    "source": "inferred",
+    "primary": true
+   },
+   {
+    "to": "transport-adapters",
+    "from": "session-orchestration",
+    "label": "selects adapter",
+    "source": "code",
+    "weight": 1,
+    "evidence": {
+     "file": "src/requests/sessions.py",
+     "kind": "import",
+     "target": "src/requests/adapters.py"
+    },
+    "secondary": true
+   },
+   {
+    "to": "request-response-models",
+    "from": "transport-adapters",
+    "label": "wraps response",
+    "source": "code",
+    "weight": 1,
+    "evidence": {
+     "file": "src/requests/adapters.py",
+     "kind": "import",
+     "target": "src/requests/models.py"
+    },
+    "secondary": true
+   },
+   {
+    "to": "hook-dispatch",
+    "from": "request-response-models",
+    "label": "runs hooks",
+    "source": "code",
+    "weight": 1,
+    "primary": true,
+    "evidence": {
+     "file": "src/requests/models.py",
+     "kind": "import",
+     "target": "src/requests/hooks.py"
+    }
+   },
+   {
+    "to": "cookie-jar-bridge",
+    "from": "request-response-models",
+    "label": "stores cookies",
+    "source": "code",
+    "weight": 1,
+    "evidence": {
+     "file": "src/requests/models.py",
+     "kind": "import",
+     "target": "src/requests/cookies.py"
+    },
+    "secondary": true
+   },
+   {
+    "to": "authentication-handlers",
+    "from": "request-response-models",
+    "label": "attaches auth",
+    "source": "code",
+    "weight": 1,
+    "evidence": {
+     "file": "src/requests/models.py",
+     "kind": "import",
+     "target": "src/requests/auth.py"
+    },
+    "secondary": true
+   },
+   {
+    "to": "hook-dispatch",
+    "from": "session-orchestration",
+    "label": "dispatches hooks",
+    "source": "code",
+    "weight": 1,
+    "primary": true,
+    "evidence": {
+     "file": "src/requests/sessions.py",
+     "kind": "import",
+     "target": "src/requests/hooks.py"
+    }
+   },
+   {
+    "to": "request-response-models",
+    "from": "api-facade",
+    "label": "builds request",
+    "source": "code",
+    "weight": 1,
+    "evidence": {
+     "file": "src/requests/api.py",
+     "kind": "import",
+     "target": "src/requests/models.py"
+    }
+   },
+   {
+    "to": "http-data-types",
+    "from": "request-utilities",
+    "label": "uses",
+    "source": "code",
+    "weight": 3,
+    "evidence": {
+     "file": "src/requests/_types.py",
+     "kind": "import",
+     "target": "src/requests/structures.py"
+    }
+   },
+   {
+    "to": "request-utilities",
+    "from": "request-response-models",
+    "label": "uses",
+    "source": "code",
+    "weight": 3,
+    "evidence": {
+     "file": "src/requests/models.py",
+     "kind": "import",
+     "target": "src/requests/_types.py"
+    }
+   },
+   {
+    "to": "http-data-types",
+    "from": "request-response-models",
+    "label": "uses",
+    "source": "code",
+    "weight": 3,
+    "evidence": {
+     "file": "src/requests/models.py",
+     "kind": "import",
+     "target": "src/requests/exceptions.py"
+    }
+   },
+   {
+    "to": "request-utilities",
+    "from": "session-orchestration",
+    "label": "uses",
+    "source": "code",
+    "weight": 3,
+    "evidence": {
+     "file": "src/requests/sessions.py",
+     "kind": "import",
+     "target": "src/requests/_internal_utils.py"
+    }
+   },
+   {
+    "to": "http-data-types",
+    "from": "session-orchestration",
+    "label": "uses",
+    "source": "code",
+    "weight": 3,
+    "evidence": {
+     "file": "src/requests/sessions.py",
+     "kind": "import",
+     "target": "src/requests/exceptions.py"
+    },
+    "secondary": true
+   },
+   {
+    "to": "cookie-jar-bridge",
+    "from": "request-utilities",
+    "label": "uses",
+    "source": "code",
+    "weight": 2,
+    "evidence": {
+     "file": "src/requests/_types.py",
+     "kind": "import",
+     "target": "src/requests/cookies.py"
+    }
+   },
+   {
+    "to": "http-data-types",
+    "from": "transport-adapters",
+    "label": "uses",
+    "source": "code",
+    "weight": 2,
+    "evidence": {
+     "file": "src/requests/adapters.py",
+     "kind": "import",
+     "target": "src/requests/exceptions.py"
+    }
+   },
+   {
+    "to": "request-utilities",
+    "from": "transport-adapters",
+    "label": "uses",
+    "source": "code",
+    "weight": 2,
+    "evidence": {
+     "file": "src/requests/adapters.py",
+     "kind": "import",
+     "target": "src/requests/utils.py"
+    }
+   },
+   {
+    "to": "request-utilities",
+    "from": "authentication-handlers",
+    "label": "uses",
+    "source": "code",
+    "weight": 2,
+    "evidence": {
+     "file": "src/requests/auth.py",
+     "kind": "import",
+     "target": "src/requests/_internal_utils.py"
+    }
+   }
+  ],
+  "parts": [
+   {
+    "id": "python-app",
+    "kind": "actor",
+    "main": null,
+    "group": "actors",
+    "label": "Python app",
+    "paths": [],
+    "actorKind": "program",
+    "fileCount": 0,
+    "description": "Imports requests and calls its request helpers or Session methods during normal use."
+   },
+   {
+    "id": "api-facade",
+    "kind": "code",
+    "main": "src/requests/api.py",
+    "group": "g1",
+    "label": "API facade",
+    "paths": [
+     "src/requests/api.py"
+    ],
+    "fileCount": 1,
+    "description": "Exposes the top-level get/post/request helpers and creates a session for each one-off call."
+   },
+   {
+    "id": "session-orchestration",
+    "kind": "code",
+    "main": "src/requests/sessions.py",
+    "group": "g2",
+    "label": "Session orchestration",
+    "paths": [
+     "src/requests/sessions.py"
+    ],
+    "fileCount": 1,
+    "description": "Merges request settings, manages cookies and hooks, and coordinates redirects and sending through adapters."
+   },
+   {
+    "id": "transport-adapters",
+    "kind": "code",
+    "main": "src/requests/adapters.py",
+    "group": "g5",
+    "label": "Transport adapters",
+    "paths": [
+     "src/requests/adapters.py"
+    ],
+    "fileCount": 1,
+    "description": "Turns prepared requests into urllib3 connection activity and maps network failures into Requests exceptions."
+   },
+   {
+    "id": "request-response-models",
+    "kind": "code",
+    "main": "src/requests/models.py",
+    "group": "g3",
+    "label": "Request and response models",
+    "paths": [
+     "src/requests/models.py"
+    ],
+    "fileCount": 1,
+    "description": "Builds prepared requests, encodes bodies and headers, and represents responses and their content access."
+   },
+   {
+    "id": "authentication-handlers",
+    "kind": "code",
+    "main": "src/requests/auth.py",
+    "group": "g4",
+    "label": "Authentication handlers",
+    "paths": [
+     "src/requests/auth.py"
+    ],
+    "fileCount": 1,
+    "description": "Adds basic, proxy, and digest authentication headers and manages digest challenge state."
+   },
+   {
+    "id": "cookie-jar-bridge",
+    "kind": "code",
+    "main": "src/requests/cookies.py",
+    "group": "g4",
+    "label": "Cookie jar bridge",
+    "paths": [
+     "src/requests/cookies.py"
+    ],
+    "fileCount": 1,
+    "description": "Adapts http.cookiejar to Requests request and response objects and extracts or applies cookies."
+   },
+   {
+    "id": "hook-dispatch",
+    "kind": "code",
+    "main": "src/requests/hooks.py",
+    "group": "g2",
+    "label": "Hook dispatch",
+    "paths": [
+     "src/requests/hooks.py"
+    ],
+    "fileCount": 1,
+    "description": "Creates default hook tables and runs response hooks over returned Response objects."
+   },
+   {
+    "id": "request-utilities",
+    "kind": "code",
+    "main": "src/requests/_types.py",
+    "group": "g3",
+    "label": "Request utilities",
+    "paths": [
+     "src/requests/utils.py",
+     "src/requests/_internal_utils.py",
+     "src/requests/_types.py"
+    ],
+    "fileCount": 3,
+    "description": "Provides shared encoding, URL, header, proxy, and typing helpers used across request preparation and sending."
+   },
+   {
+    "id": "http-data-types",
+    "kind": "code",
+    "main": "src/requests/structures.py",
+    "group": "g6",
+    "label": "HTTP data types",
+    "paths": [
+     "src/requests/structures.py",
+     "src/requests/status_codes.py",
+     "src/requests/exceptions.py"
+    ],
+    "fileCount": 3,
+    "description": "Defines case-insensitive header maps, status code lookups, and the exception hierarchy used throughout the library."
+   },
+   {
+    "id": "http-server",
+    "kind": "external",
+    "main": null,
+    "group": "g5",
+    "label": "HTTP server",
+    "paths": [],
+    "fileCount": 0,
+    "description": "Remote HTTP or HTTPS endpoint that receives outbound Requests traffic and returns responses."
+   }
+  ],
+  "groups": [
+   {
+    "id": "actors",
+    "kind": "other",
+    "label": "Users",
+    "layer": "actor"
+   },
+   {
+    "id": "g1",
+    "kind": "api",
+    "label": "Public request entry",
+    "layer": "entry"
+   },
+   {
+    "id": "g2",
+    "kind": "backend",
+    "label": "Session and dispatch core",
+    "layer": "core"
+   },
+   {
+    "id": "g3",
+    "kind": "backend",
+    "label": "Request/response internals",
+    "layer": "core"
+   },
+   {
+    "id": "g4",
+    "kind": "library",
+    "label": "Auth and cookie integration",
+    "layer": "engine"
+   },
+   {
+    "id": "g5",
+    "kind": "library",
+    "label": "Transport and network I/O",
+    "layer": "engine"
+   },
+   {
+    "id": "g6",
+    "kind": "data",
+    "label": "HTTP data model",
+    "layer": "data"
+   }
+  ],
+  "summary": "Requests is a Python HTTP client library that makes it easy to construct, send, and process HTTP/1.1 requests. It layers sessions, authentication, cookies, hooks, and urllib3-based transport into a small public API.",
+  "howItWorks": [
+   "Public request path: api-facade creates a short-lived Session for top-level helpers. session-orchestration prepares the request, applies settings, and delegates network I/O to transport-adapters.",
+   "Response handling: request-response-models represent the returned response and expose content, decoding, and JSON access. hook-dispatch runs any registered response hooks before the response is returned to the caller.",
+   "Support layers: authentication-handlers and cookie-jar-bridge mutate requests and responses around the main send path. request-utilities and http-data-types supply shared parsing, typing, structures, and errors used by all layers."
+  ]
+ },
+ "layout": {
+  "v": 2,
+  "parts": {
+   "python-app": {
+    "x": 121.5,
+    "y": 10,
+    "width": 123,
+    "height": 36
+   },
+   "api-facade": {
+    "x": 116,
+    "y": 114,
+    "width": 134,
+    "height": 52
+   },
+   "session-orchestration": {
+    "x": 83,
+    "y": 268,
+    "width": 200,
+    "height": 52
+   },
+   "transport-adapters": {
+    "x": 91.5,
+    "y": 730,
+    "width": 183,
+    "height": 52
+   },
+   "request-response-models": {
+    "x": 410,
+    "y": 422,
+    "width": 246,
+    "height": 52
+   },
+   "authentication-handlers": {
+    "x": 77,
+    "y": 576,
+    "width": 212,
+    "height": 52
+   },
+   "cookie-jar-bridge": {
+    "x": 449.5,
+    "y": 576,
+    "width": 167,
+    "height": 52
+   },
+   "hook-dispatch": {
+    "x": 461.5,
+    "y": 268,
+    "width": 143,
+    "height": 52
+   },
+   "request-utilities": {
+    "x": 101.5,
+    "y": 422,
+    "width": 163,
+    "height": 52
+   },
+   "http-data-types": {
+    "x": 101.5,
+    "y": 884,
+    "width": 163,
+    "height": 52
+   },
+   "http-server": {
+    "x": 465,
+    "y": 734,
+    "width": 136,
+    "height": 44
+   }
+  },
+  "groups": {
+   "g1": {
+    "x": 34,
+    "y": 82,
+    "width": 298,
+    "height": 98
+   },
+   "g2": {
+    "x": 67,
+    "y": 236,
+    "width": 553.5,
+    "height": 98
+   },
+   "g3": {
+    "x": 85.5,
+    "y": 390,
+    "width": 586.5,
+    "height": 98
+   },
+   "g4": {
+    "x": 61,
+    "y": 544,
+    "width": 571.5,
+    "height": 98
+   },
+   "g5": {
+    "x": 75.5,
+    "y": 698,
+    "width": 541.5,
+    "height": 98
+   },
+   "g6": {
+    "x": 55.5,
+    "y": 852,
+    "width": 255,
+    "height": 98
+   }
+  },
+  "edges": [
+   {
+    "from": "transport-adapters",
+    "to": "http-server",
+    "points": [
+     {
+      "x": 274.5,
+      "y": 756
+     },
+     {
+      "x": 465,
+      "y": 756
+     }
+    ],
+    "label": {
+     "x": 338.395,
+     "y": 747,
+     "width": 97,
+     "height": 18
+    }
+   },
+   {
+    "from": "python-app",
+    "to": "api-facade",
+    "points": [
+     {
+      "x": 183,
+      "y": 46
+     },
+     {
+      "x": 183,
+      "y": 114
+     }
+    ],
+    "label": {
+     "x": 128,
+     "y": 64.88,
+     "width": 110,
+     "height": 18
+    }
+   },
+   {
+    "from": "api-facade",
+    "to": "session-orchestration",
+    "points": [
+     {
+      "x": 183,
+      "y": 166
+     },
+     {
+      "x": 183,
+      "y": 268
+     }
+    ],
+    "label": {
+     "x": 125,
+     "y": 208,
+     "width": 116,
+     "height": 18
+    }
+   },
+   {
+    "from": "session-orchestration",
+    "to": "authentication-handlers",
+    "points": [
+     {
+      "x": 83,
+      "y": 308
+     },
+     {
+      "x": 57,
+      "y": 308
+     },
+     {
+      "x": 57,
+      "y": 588
+     },
+     {
+      "x": 77,
+      "y": 588
+     }
+    ],
+    "label": {
+     "x": 12,
+     "y": 355,
+     "width": 90,
+     "height": 18
+    }
+   },
+   {
+    "from": "authentication-handlers",
+    "to": "cookie-jar-bridge",
+    "points": [
+     {
+      "x": 289,
+      "y": 602
+     },
+     {
+      "x": 449.5,
+      "y": 602
+     }
+    ],
+    "label": {
+     "x": 332.195,
+     "y": 593,
+     "width": 103,
+     "height": 18
+    }
+   },
+   {
+    "from": "cookie-jar-bridge",
+    "to": "transport-adapters",
+    "points": [
+     {
+      "x": 449.5,
+      "y": 616
+     },
+     {
+      "x": 309,
+      "y": 616
+     },
+     {
+      "x": 309,
+      "y": 742
+     },
+     {
+      "x": 274.5,
+      "y": 742
+     }
+    ],
+    "label": {
+     "x": 201.7,
+     "y": 670,
+     "width": 116,
+     "height": 18
+    }
+   },
+   {
+    "from": "session-orchestration",
+    "to": "transport-adapters",
+    "points": [
+     {
+      "x": 283,
+      "y": 308
+     },
+     {
+      "x": 323,
+      "y": 308
+     },
+     {
+      "x": 323,
+      "y": 770
+     },
+     {
+      "x": 274.5,
+      "y": 770
+     }
+    ],
+    "label": {
+     "x": 268,
+     "y": 488.41999999999996,
+     "width": 110,
+     "height": 18
+    }
+   },
+   {
+    "from": "transport-adapters",
+    "to": "request-response-models",
+    "points": [
+     {
+      "x": 253,
+      "y": 782
+     },
+     {
+      "x": 253,
+      "y": 798
+     },
+     {
+      "x": 645,
+      "y": 798
+     },
+     {
+      "x": 645,
+      "y": 490
+     },
+     {
+      "x": 631,
+      "y": 490
+     },
+     {
+      "x": 631,
+      "y": 474
+     }
+    ],
+    "label": {
+     "x": 397.5,
+     "y": 789,
+     "width": 103,
+     "height": 18
+    }
+   },
+   {
+    "from": "request-response-models",
+    "to": "hook-dispatch",
+    "points": [
+     {
+      "x": 533,
+      "y": 422
+     },
+     {
+      "x": 533,
+      "y": 320
+     }
+    ],
+    "label": {
+     "x": 494.5,
+     "y": 362,
+     "width": 77,
+     "height": 18
+    }
+   },
+   {
+    "from": "request-response-models",
+    "to": "cookie-jar-bridge",
+    "points": [
+     {
+      "x": 533,
+      "y": 474
+     },
+     {
+      "x": 533,
+      "y": 576
+     }
+    ],
+    "label": {
+     "x": 481.5,
+     "y": 516,
+     "width": 103,
+     "height": 18
+    }
+   },
+   {
+    "from": "request-response-models",
+    "to": "authentication-handlers",
+    "points": [
+     {
+      "x": 435,
+      "y": 474
+     },
+     {
+      "x": 435,
+      "y": 560
+     },
+     {
+      "x": 267,
+      "y": 560
+     },
+     {
+      "x": 267,
+      "y": 576
+     }
+    ],
+    "label": {
+     "x": 408.325,
+     "y": 492.52,
+     "width": 97,
+     "height": 18
+    }
+   },
+   {
+    "from": "session-orchestration",
+    "to": "hook-dispatch",
+    "points": [
+     {
+      "x": 283,
+      "y": 294
+     },
+     {
+      "x": 461.5,
+      "y": 294
+     }
+    ],
+    "label": {
+     "x": 314.25,
+     "y": 285,
+     "width": 116,
+     "height": 18
+    }
+   },
+   {
+    "from": "api-facade",
+    "to": "request-response-models",
+    "points": [
+     {
+      "x": 250,
+      "y": 154
+     },
+     {
+      "x": 631,
+      "y": 154
+     },
+     {
+      "x": 631,
+      "y": 422
+     }
+    ],
+    "label": {
+     "x": 389,
+     "y": 145,
+     "width": 103,
+     "height": 18
+    }
+   },
+   {
+    "from": "request-utilities",
+    "to": "http-data-types",
+    "points": [
+     {
+      "x": 101.5,
+      "y": 448
+     },
+     {
+      "x": 29,
+      "y": 448
+     },
+     {
+      "x": 29,
+      "y": 896
+     },
+     {
+      "x": 101.5,
+      "y": 896
+     }
+    ],
+    "label": {
+     "x": 10,
+     "y": 743.6400000000001,
+     "width": 38,
+     "height": 18
+    }
+   },
+   {
+    "from": "request-response-models",
+    "to": "request-utilities",
+    "points": [
+     {
+      "x": 410,
+      "y": 448
+     },
+     {
+      "x": 264.5,
+      "y": 448
+     }
+    ],
+    "label": {
+     "x": 331.345,
+     "y": 439,
+     "width": 38,
+     "height": 18
+    }
+   },
+   {
+    "from": "request-response-models",
+    "to": "http-data-types",
+    "points": [
+     {
+      "x": 656,
+      "y": 462
+     },
+     {
+      "x": 673,
+      "y": 462
+     },
+     {
+      "x": 673,
+      "y": 896
+     },
+     {
+      "x": 264.5,
+      "y": 896
+     }
+    ],
+    "label": {
+     "x": 449.75,
+     "y": 887,
+     "width": 38,
+     "height": 18
+    }
+   },
+   {
+    "from": "session-orchestration",
+    "to": "request-utilities",
+    "points": [
+     {
+      "x": 183,
+      "y": 320
+     },
+     {
+      "x": 183,
+      "y": 422
+     }
+    ],
+    "label": {
+     "x": 164,
+     "y": 362,
+     "width": 38,
+     "height": 18
+    }
+   },
+   {
+    "from": "session-orchestration",
+    "to": "http-data-types",
+    "points": [
+     {
+      "x": 267,
+      "y": 268
+     },
+     {
+      "x": 267,
+      "y": 252
+     },
+     {
+      "x": 687,
+      "y": 252
+     },
+     {
+      "x": 687,
+      "y": 910
+     },
+     {
+      "x": 264.5,
+      "y": 910
+     }
+    ],
+    "label": {
+     "x": 676.55,
+     "y": 572,
+     "width": 38,
+     "height": 18
+    }
+   },
+   {
+    "from": "request-utilities",
+    "to": "cookie-jar-bridge",
+    "points": [
+     {
+      "x": 264.5,
+      "y": 462
+     },
+     {
+      "x": 393,
+      "y": 462
+     },
+     {
+      "x": 393,
+      "y": 588
+     },
+     {
+      "x": 449.5,
+      "y": 588
+     }
+    ],
+    "label": {
+     "x": 374,
+     "y": 516,
+     "width": 38,
+     "height": 18
+    }
+   },
+   {
+    "from": "transport-adapters",
+    "to": "http-data-types",
+    "points": [
+     {
+      "x": 183,
+      "y": 782
+     },
+     {
+      "x": 183,
+      "y": 884
+     }
+    ],
+    "label": {
+     "x": 164,
+     "y": 824,
+     "width": 38,
+     "height": 18
+    }
+   },
+   {
+    "from": "transport-adapters",
+    "to": "request-utilities",
+    "points": [
+     {
+      "x": 91.5,
+      "y": 742
+     },
+     {
+      "x": 43,
+      "y": 742
+     },
+     {
+      "x": 43,
+      "y": 462
+     },
+     {
+      "x": 101.5,
+      "y": 462
+     }
+    ],
+    "label": {
+     "x": 32.55,
+     "y": 643.4,
+     "width": 38,
+     "height": 18
+    }
+   },
+   {
+    "from": "authentication-handlers",
+    "to": "request-utilities",
+    "points": [
+     {
+      "x": 183,
+      "y": 576
+     },
+     {
+      "x": 183,
+      "y": 474
+     }
+    ],
+    "label": {
+     "x": 164,
+     "y": 516,
+     "width": 38,
+     "height": 18
+    }
+   }
+  ],
+  "width": 725,
+  "height": 960
+ },
+ "flow": {
+  "steps": [
+   {
+    "file": null,
+    "part": "python-app",
+    "action": "Calls requests.get, requests.post, or Session.request with URL and options."
+   },
+   {
+    "file": "src/requests/api.py",
+    "part": "api-facade",
+    "action": "Opens a Session and forwards the call to Session.request."
+   },
+   {
+    "file": "src/requests/sessions.py",
+    "part": "session-orchestration",
+    "action": "Merges session and per-call settings, prepares the request, and chooses an adapter."
+   },
+   {
+    "file": "src/requests/auth.py",
+    "part": "authentication-handlers",
+    "action": "Adds Authorization or Proxy-Authorization when auth is configured."
+   },
+   {
+    "file": "src/requests/cookies.py",
+    "part": "cookie-jar-bridge",
+    "action": "Supplies Cookie headers and later extracts Set-Cookie values from the response."
+   },
+   {
+    "file": "src/requests/adapters.py",
+    "part": "transport-adapters",
+    "action": "Converts the prepared request into urllib3 connection pool calls and handles retries and TLS settings."
+   },
+   {
+    "file": null,
+    "part": "http-server",
+    "action": "Receives the HTTP request and returns a network response."
+   }
+  ],
+  "title": "Sending a request"
+ }
+}

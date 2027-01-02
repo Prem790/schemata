@@ -4,7 +4,7 @@ import { getExportVersion } from "@/lib/db/exports";
 import { VERSION_FORMATS, type VersionFormat, versionFile } from "@/lib/export/files";
 import { canRead, fail, send, tooMany } from "@/lib/export/http";
 import { takeRender, withBuildSlot } from "@/lib/export/limits";
-import { clientIp } from "@/lib/session";
+import { clientNetwork } from "@/lib/session";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -25,7 +25,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
   // Markdown is stored text.
   const renders = format === "pdf" || format === "zip";
   if (renders) {
-    const limit = takeRender(clientIp(req));
+    const limit = takeRender(clientNetwork(req));
     if (!limit.ok) return tooMany(limit.retryAfterSec, req);
   }
   try {

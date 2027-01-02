@@ -1,9 +1,9 @@
 import ELK from "elkjs/lib/elk.bundled.js";
 import type { ElkExtendedEdge, ElkNode } from "elkjs/lib/elk-api";
 import { type Box, LAYERS, type Layer, type Point, type RepoGraph, type RepoLayout, type RepoPart } from "./graph";
-import { LAYOUT, boxSize, titleWidth, placeLabels, overlaps } from "./layoutGeometry";
+import { LAYOUT, boxSize, overlaps, placeLabels, placeTitle, titlePlate } from "./layoutGeometry";
 import { alternatives } from "./layoutSearch";
-export { LAYOUT, boxSize, titleWidth, placeLabels };
+export { LAYOUT, boxSize, placeLabels };
 const ROW: Record<Layer, number> = { actor: 0, entry: 1, core: 2, engine: 3, data: 4, external: 5 };
 
 async function layeredLayout(graph: RepoGraph, constrained = true): Promise<RepoLayout> {
@@ -91,11 +91,13 @@ async function layeredLayout(graph: RepoGraph, constrained = true): Promise<Repo
   // Group titles are obstacles too, so a label never covers one.
   const titles = graph.groups.flatMap((g) => {
     const b = groups[g.id];
-    return b ? [{ x: b.x, y: b.y, width: Math.min(b.width, titleWidth(g.label)), height: LAYOUT.bandTop - 4 }] : [];
+    return b ? [titlePlate(g.label, b)] : [];
   });
   const labels = placeLabels(
-    graph.edges.map((e, i) => ({ text: e.label, points: routes[i], secondary: !!e.secondary })),
+    graph.edges.map((e, i) => ({ text: e.label, points: routes[i], secondary: !!e.secondary, within: sharedArea(graph, groups, e) })),
     [...Object.values(boxes), ...titles],
+    undefined,
+    Object.values(groups),
   );
   const outEdges: RepoLayout["edges"] = graph.edges.map((e, i) => ({ from: e.from, to: e.to, points: routes[i], label: labels[i] }));
 
@@ -117,6 +119,58 @@ async function layeredLayout(graph: RepoGraph, constrained = true): Promise<Repo
     parts: Object.fromEntries(Object.entries(boxes).map(([k, b]) => [k, shift(b)])),
     edges: outEdges.map((e) => ({ ...e, points: e.points.map(shiftP), label: e.label ? shift(e.label) : null })),
   };
+}
+
+/** The most an area grows on one side to make room for its title. */
+const TITLE_ROOM = 150;
+
+/**
+ * Widens an area whose title an arrow runs through, until the title fits beside the arrow. No box, arrow or label
+ * moves. An area with no free room around it keeps its size.
+ */
+export function clearTitles(graph: RepoGraph, layout: RepoLayout): RepoLayout {
+  const lines = layout.edges.map((e, i) => ({ points: e.points, secondary: graph.edges[i].secondary }));
+  const labels = layout.edges.flatMap((e, i) => (e.label && !graph.edges[i].secondary ? [e.label] : []));
+  const groups = { ...layout.groups };
+  for (const { id, label } of graph.groups) {
+    const area = groups[id];
+    if (!area || !placeTitle(label, area, lines, labels).crossed) continue;
+    const taken = [
+      ...Object.entries(groups).flatMap(([other, b]) => (other === id ? [] : [b])),
+      ...graph.parts.flatMap((p) => (p.group === id ? [] : [layout.parts[p.id]])),
+    ];
+    let best: { box: Box; cost: number } | null = null;
+    for (let more = 6; more <= TITLE_ROOM; more += 6) {
+      // Both sides alike keeps the boxes in the middle; one side is for where the other has no room.
+      for (const [left, right] of [[more, more], [more, 0], [0, more]]) {
+        const cost = left && right ? more : more * 1.6;
+        if (best && cost >= best.cost) continue;
+        const box = { ...area, x: area.x - left, width: area.width + left + right };
+        if (taken.some((b) => overlaps(box, b, 12)) || labels.some((l) => overlaps(box, l, 0) && !overlaps(area, l, 0))) continue;
+        if (!placeTitle(label, box, lines, labels).crossed) best = { box, cost };
+      }
+    }
+    if (best) groups[id] = best.box;
+  }
+  // The widened areas may reach past the old edges.
+  const boxes = Object.values(groups);
+  const dx = Math.max(0, LAYOUT.margin - Math.min(...boxes.map((b) => b.x)));
+  const width = Math.ceil(Math.max(layout.width, ...boxes.map((b) => b.x + b.width + LAYOUT.margin)) + dx);
+  const move = <T extends { x: number }>(b: T): T => (dx ? { ...b, x: round(b.x + dx) } : b);
+  const all = (r: Record<string, Box>) => Object.fromEntries(Object.entries(r).map(([k, b]) => [k, move(b)]));
+  return {
+    ...layout,
+    width,
+    groups: all(groups),
+    parts: all(layout.parts),
+    edges: layout.edges.map((e) => ({ ...e, points: e.points.map(move), label: e.label ? move(e.label) : e.label })),
+  };
+}
+
+/** The area an arrow stays in, when both its ends are in the same one. */
+export function sharedArea(graph: RepoGraph, groups: Record<string, Box>, edge: { from: string; to: string }): Box | undefined {
+  const group = (id: string) => graph.parts.find((p) => p.id === id)?.group ?? "";
+  return group(edge.from) === group(edge.to) ? groups[group(edge.from)] : undefined;
 }
 
 const round = (n: number) => Math.round(n * 10) / 10;
@@ -240,6 +294,10 @@ function score(g: RepoGraph, l: RepoLayout, importance: number[]) {
   }).length;
   const areas = Object.values(l.groups);
   const collisions = areas.filter((a, i) => areas.slice(i + 1).some((b) => overlaps(a, b, 0))).length;
+  // Arrows that still run through an area's title once the title has moved to its best spot.
+  const lines = l.edges.map((e, i) => ({ points: e.points, secondary: g.edges[i].secondary }));
+  const texts = l.edges.flatMap((e, i) => (e.label && !g.edges[i].secondary ? [e.label] : []));
+  const titles = g.groups.reduce((n, t) => n + (l.groups[t.id] ? placeTitle(t.label, l.groups[t.id], lines, texts).crossed : 0), 0);
   const labels = l.edges.filter((e, i) => !e.label && g.edges[i].label && !g.edges[i].secondary).length;
   // Score a shared stored layout across laptop, wide desktop and portrait workspaces.
   const fit = [[1360, 720, 0.45], [1840, 880, 0.35], [720, 960, 0.2]]
@@ -263,7 +321,7 @@ function score(g: RepoGraph, l: RepoLayout, importance: number[]) {
         routes += 1150;
       for (const [j, other] of l.edges.entries()) {
         if (j === i || g.edges[j].secondary) continue;
-        if (other.points.some((a, k) => k > 0 && segmentHitsBox(other.points[k - 1], a, label, 0))) routes += 320;
+        if (other.points.some((a, k) => k > 0 && segmentHitsBox(other.points[k - 1], a, label, 0))) routes += 700;
       }
     }
     for (const [k, p] of e.points.slice(1).entries()) {
@@ -276,6 +334,7 @@ function score(g: RepoGraph, l: RepoLayout, importance: number[]) {
     6000 * wrapped +
     Math.max(0, l.width - 1352) * 46 +
     labels * 2500 +
+    titles * 700 +
     q.crossings * 1200 +
     hidden.crossings * HIDDEN_CROSSING +
     hidden.through * HIDDEN_THROUGH +
@@ -284,7 +343,9 @@ function score(g: RepoGraph, l: RepoLayout, importance: number[]) {
     Math.max(0, q.aspect - 1.6, 0.5 - q.aspect) * 95000 +
     imbalance * 2100 -
     fit * 2300 +
-    Math.max(0, l.height - 1120) * 2
+    Math.max(0, l.height - 1120) * 2 +
+    // Taller than this, a laptop no longer shows the whole map at a readable size.
+    Math.max(0, l.height - 1400) * 12
   );
 }
 
@@ -380,8 +441,9 @@ export async function layoutGraph(graph: RepoGraph, selectVisibility=false): Pro
   const candidates: RepoLayout[] = [];
   const failed = (source: string, error: unknown) =>
     console.warn("[repo] layout candidate failed", source, error instanceof Error ? error.message : error);
-  function consider(candidate: RepoLayout) {
-    if (!complete(graph, candidate)) return;
+  function consider(found: RepoLayout) {
+    if (!complete(graph, found)) return;
+    const candidate = clearTitles(graph, found);
     if (selectVisibility) candidates.push(candidate);
     const view = selectVisibility ? simplifyCandidate(graph,candidate) : graph;
     const hidden = view.edges.filter((e,i)=>e.secondary && !graph.edges[i].secondary).length;

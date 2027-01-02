@@ -1,4 +1,5 @@
 import * as Sentry from "@sentry/nextjs";
+import { scrubEvent } from "@/lib/scrub";
 
 // Server errors go to Sentry when SENTRY_DSN is set. Errors only: no performance tracing, and no personal data
 // beyond what an error itself contains (no IP addresses, cookies or request bodies).
@@ -8,6 +9,8 @@ if (dsn) {
     dsn,
     environment: process.env.NODE_ENV,
     tracesSampleRate: 0,
+    // Share links, keys and addresses are taken out of every report.
+    beforeSend: (event) => scrubEvent(event),
     // No IP addresses, cookies, headers or request bodies (which would hold prompts), and no local variables.
     dataCollection: {
       userInfo: false,

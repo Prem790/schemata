@@ -1,4 +1,4 @@
-import { checkBudget, warnOnSpend } from "@/lib/db/usageLog";
+import { aiPaused, checkBudget, lockReservations, warnOnSpend } from "@/lib/db/usageLog";
 import type { PoolClient } from "pg";
 import { config } from "@/lib/config";
 import { db } from "./pool";
@@ -10,6 +10,7 @@ import { db } from "./pool";
 
 export type LimitCode =
   | "spend_daily"
+  | "ai_off"
   | "busy"
   | "user_burst"
   | "user_daily"
@@ -20,6 +21,7 @@ export type LimitCode =
   | "repo_user_daily"
   | "repo_guest_daily"
   | "repo_guest_ip_daily"
+  | "repo_ip_daily"
   | "repo_global_daily";
 
 /** What a counted run is: a design (prompt to diagrams) or a repository analysis. Each kind has its own limits. */
@@ -68,7 +70,9 @@ async function withEvent(
   try {
     await client.query("BEGIN");
     await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [lockKey]);
-    const denied = (await check(client)) ?? (await checkBudget(client, row.kind ?? "design"));
+    // The limits for a network and for everyone are shared by many people, so their own lock isn't enough.
+    await lockReservations(client);
+    const denied = config.aiOff ? aiPaused : ((await check(client)) ?? (await checkBudget(client, row.kind ?? "design")));
     if (denied) {
       await client.query("ROLLBACK");
       return denied;
@@ -237,6 +241,12 @@ export async function startRepoAnalysis(who: { userId: string | null; guestId: s
           if (r.n >= limits.repoGuestIpPerDay) {
             return deny("repo_guest_ip_daily", "Free repository analyses on this network are used up for today. Sign in to analyse more, it's free.", r.oldest, 86400);
           }
+        }
+      }
+      if (limits.repoIpPerDay > 0) {
+        const r = await countEvents(client, `ip = $1 AND ${NOT_FAILED}`, [ip], "24 hours", "repo");
+        if (r.n >= limits.repoIpPerDay) {
+          return deny("repo_ip_daily", "New repository analyses on this network are used up for today. Repositories already analysed still open.", r.oldest, 86400);
         }
       }
       if (limits.repoGlobalPerDay > 0) {

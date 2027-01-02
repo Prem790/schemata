@@ -50,6 +50,20 @@ export async function upsertUser(email: string, name?: string | null): Promise<U
 
 // ---- conversations ----
 
+/** With `importKey` (a guest chat being saved), the same chat makes one conversation: `existing` says it was already there. */
+export async function importConversation(userId: string, title: string, importKey: string): Promise<{ id: string; existing: boolean }> {
+  const pool = await db();
+  for (;;) {
+    const made = await pool.query<{ id: string }>(
+      "INSERT INTO conversations (user_id, title, import_key) VALUES ($1, $2, $3) ON CONFLICT (user_id, import_key) WHERE deleted_at IS NULL DO NOTHING RETURNING id",
+      [userId, title.slice(0, 120), importKey],
+    );
+    if (made.rows[0]) return { id: made.rows[0].id, existing: false };
+    const found = await pool.query<{ id: string }>("SELECT id FROM conversations WHERE user_id = $1 AND import_key = $2 AND deleted_at IS NULL", [userId, importKey]);
+    if (found.rows[0]) return { id: found.rows[0].id, existing: true };
+  }
+}
+
 export async function createConversation(userId: string, title: string): Promise<string> {
   const { rows } = await (await db()).query<{ id: string }>(
     "INSERT INTO conversations (user_id, title) VALUES ($1, $2) RETURNING id",
@@ -72,7 +86,7 @@ export async function ownsConversation(userId: string, conversationId: string): 
  * that text (case-insensitive).
  */
 export async function listConversations(userId: string, limit = 50, query?: string): Promise<ConversationSummary[]> {
-  const q = query?.trim();
+  const q = query?.replaceAll("\0", "").trim();
   const params: unknown[] = [userId, limit];
   let match = "";
   if (q) {
@@ -93,8 +107,25 @@ export async function listConversations(userId: string, limit = 50, query?: stri
 
 /** Deletes the user and everything that belongs to them (chats, versions, diagrams, share links, sign-ins). */
 export async function deleteUser(userId: string): Promise<boolean> {
-  const { rowCount } = await (await db()).query("DELETE FROM users WHERE id = $1", [userId]);
-  return rowCount === 1;
+  const client = await (await db()).connect();
+  try {
+    await client.query("BEGIN");
+    const { rows: [user] } = await client.query<{ email: string }>("SELECT email FROM users WHERE id = $1 FOR UPDATE", [userId]);
+    if (user) {
+      // These name the person without being linked to the account, so they don't go with it by themselves.
+      await client.query("DELETE FROM auth_verifications WHERE identifier = ANY(SELECT p || '-otp-' || lower($1) FROM unnest(ARRAY['email-verification', 'forget-password', 'sign-in', 'change-email']) p)", [user.email]);
+      await client.query("DELETE FROM site_feedback WHERE lower(email) = lower($1)", [user.email]);
+      await client.query("UPDATE jobs SET payload = payload || '{\"distinctId\":\"deleted\"}' WHERE payload->>'distinctId' = $1", [userId]);
+    }
+    const { rowCount } = await client.query("DELETE FROM users WHERE id = $1", [userId]);
+    await client.query("COMMIT");
+    return (rowCount ?? 0) > 0;
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
 }
 
 export async function deleteConversation(userId: string, conversationId: string): Promise<boolean> {

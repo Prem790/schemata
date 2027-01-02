@@ -1,6 +1,8 @@
 import { timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { config } from "@/lib/config";
+import { clientNetwork } from "@/lib/http/clientIp";
+import { recordAction } from "@/lib/db/audit";
 import { dbEnabled } from "@/lib/db/pool";
 import * as store from "@/lib/db/store";
 import { buildGroups, toJsonl } from "@/lib/feedback/export";
@@ -27,6 +29,7 @@ export async function GET(req: Request) {
   if (!authorized(req)) return NextResponse.json({ error: { code: "unauthorized", message: "Missing or wrong export token." } }, { status: 401 });
   if (!dbEnabled()) return NextResponse.json({ error: { code: "history_disabled", message: "No database configured." } }, { status: 404 });
 
+  await recordAction("feedback_exported", { ip: clientNetwork(req), detail: "training data, with the export token" });
   const url = new URL(req.url);
   const since = url.searchParams.get("since") ?? undefined;
   if (since && Number.isNaN(Date.parse(since))) {

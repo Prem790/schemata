@@ -1,81 +1,349 @@
-.repo-top {
-  background: var(--background);
-  border-bottom: 1px solid var(--border);
-  position: relative;
-  z-index: 15;
+/* The repository page. DESIGN.md has the rules; the colours are the tokens in app/globals.css. */
+
+.repo-main {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  max-width: 1760px;
+  margin-inline: auto;
+  padding: 8px 32px 64px;
 }
-section[aria-label="Repository guide"] {
-  background: var(--card);
-  box-shadow: 0 6px 24px #0d302305;
-  overflow-wrap: anywhere;
+.repo-main > section {
+  margin-top: 24px;
 }
-.guide-nav {
-  gap: 4px;
-}
-.guide-nav button {
-  transition:
-    background 0.2s,
-    color 0.2s;
-}
-@media (min-width: 1050px) {
-  section[aria-label="Repository guide"] {
-    position: relative;
-    padding-left: 214px;
-    min-height: 304px;
-  }
-  .guide-nav {
-    display: flex;
-    position: absolute;
-    left: 20px;
-    top: 24px;
-    width: 165px;
-    flex-direction: column;
-    border: 0;
-  }
-  .guide-nav button {
-    text-align: left;
-    padding: 12px 16px;
+@media (max-width: 1279px) {
+  .repo-main {
+    gap: 20px;
+    padding-inline: 20px;
   }
 }
-.repo-top + main > section:first-child {
-  padding-top: 12px;
+@media (max-width: 639px) {
+  .repo-main {
+    gap: 14px;
+    padding: 4px 12px 40px;
+  }
+  .repo-main > section {
+    margin-top: 0;
+  }
+}
+/* Buttons are 44 px tall on phones. */
+@media (max-width: 639px) {
+  .repo-main [data-slot="button"] {
+    min-height: 44px;
+  }
 }
 
-@media (max-width: 900px) {
-  .repo-top {
-    gap: 7px;
-    padding-inline: 10px;
-  }
-  .repo-top nav {
-    gap: 2px;
-  }
-  .repo-top nav a {
-    padding-inline: 8px;
+/* ---------- The map and its panel ---------- */
+
+.stage {
+  --map-height: 560px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+@media (max-width: 639px) {
+  .stage {
+    --map-height: 476px;
   }
 }
-@media (max-width: 550px) {
-  .guide-nav {
-    display: grid;
-    grid-auto-flow: column;
-    grid-auto-columns: 1fr;
-    gap: 0;
-  }
-  .guide-nav button {
-    padding: 8px 2px;
-    font-size: 12px;
-  }
+.map-frame {
+  container: map / inline-size;
+  display: flex;
+  flex-direction: column;
+  height: calc(var(--map-height) + 2px);
+  position: relative;
+  min-width: 0;
+  overflow: clip;
+  border: 1px solid var(--border);
+  border-radius: 28px;
+  background: var(--rp-bg, var(--card));
+  box-shadow: var(--lift-card);
+  scroll-margin-top: 12px;
 }
-@media (max-width: 410px) {
-  .repo-top a[aria-label="Schemata home"] span {
+.repo-panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 28px;
+  background: var(--card);
+  box-shadow: var(--lift-card);
+  scroll-margin-top: 12px;
+}
+.panel-body {
+  position: relative;
+  min-height: 0;
+  padding: 4px;
+  overflow-wrap: anywhere;
+}
+.map-canvas {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  background-color: var(--rp-bg, var(--card));
+  background-image: linear-gradient(var(--rp-dot, transparent) 1px, transparent 1px), linear-gradient(90deg, var(--rp-dot, transparent) 1px, transparent 1px);
+  background-size: 64px 64px;
+}
+/* The server-drawn map, padded like the opening view of the interactive one (lib/repo/viewport.ts). */
+.map-still {
+  --map-min: 0.45;
+  container-type: size;
+  display: flex;
+  height: 100%;
+  padding: 16px;
+  overflow: hidden;
+}
+
+/* The controls have a row of their own under the map, so they never cover a part. */
+.map-toolbar {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  min-height: 56px;
+  padding: 7px 12px;
+  border-top: 1px solid var(--border);
+  background: var(--card);
+}
+.map-control {
+  height: 40px;
+}
+.map-zoom .map-control {
+  height: 38px;
+}
+.map-find {
+  position: relative;
+  display: flex;
+  gap: 8px;
+  width: 270px;
+  margin-right: auto;
+}
+.map-hint {
+  padding-inline: 8px;
+}
+/* A small picture of the whole map, seen through so the parts behind it stay readable. */
+.map-overview {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  opacity: 0.55;
+  transition: opacity 175ms;
+}
+.map-overview:hover {
+  opacity: 1;
+}
+.map-tip {
+  position: absolute;
+  inset: auto 0 50%;
+  z-index: 5;
+  width: fit-content;
+  max-width: calc(100% - 32px);
+  margin-inline: auto;
+  padding: 10px 16px;
+  border-radius: 14px;
+  background: var(--foreground);
+  color: var(--background);
+  font-size: 15px;
+  font-weight: 600;
+  text-align: center;
+  pointer-events: none;
+  transition: opacity 175ms;
+}
+@container map (max-width: 899px) {
+  .map-hint,
+  .map-roomy {
     display: none;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .guide-nav button {
-    transition: none !important;
+@container map (max-width: 599px) {
+  .map-still {
+    --map-min: 0.82;
+    padding: 14px;
+  }
+  .map-toolbar {
+    padding: 6px;
+  }
+  .map-control,
+  .map-zoom .map-control {
+    height: 44px;
+  }
+  .map-find {
+    flex: 1;
+    min-width: 0;
+    width: auto;
+  }
+  .map-find,
+  .map-toolbar {
+    gap: 6px;
+  }
+  .map-wide,
+  .map-full {
+    display: none;
   }
 }
-/* Repository diagram: the arrows of a hovered or selected box flow in their direction. */
+
+/* Side by side, the map and the panel share one height, and the panel scrolls inside. */
+@media (min-width: 1024px) {
+  .stage {
+    /* As tall as leaves the header, the title and the controls on one screen. */
+    --map-height: min(680px, max(460px, calc(100svh - 204px)));
+  }
+  .stage:has(> .repo-panel) {
+    grid-template-columns: minmax(0, 1fr) clamp(340px, 26.4vw, 380px);
+  }
+  .repo-panel {
+    height: calc(var(--map-height) + 2px);
+  }
+  .panel-body {
+    flex: 1;
+    padding: 4px 8px 8px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+  }
+  .ask-form {
+    position: sticky;
+    bottom: -8px;
+    margin-inline: -8px;
+    padding: 12px 8px 10px;
+    background: var(--card);
+  }
+  .map-dock {
+    display: none !important;
+  }
+  section.own-ai {
+    --aic-inline-height: calc(var(--map-height) - 148px);
+  }
+}
+.ask-form {
+  margin-top: 12px;
+}
+
+.stage-full {
+  --map-height: calc(100dvh - 26px);
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  gap: 12px;
+  padding: 12px;
+  background: var(--background);
+}
+@media (max-width: 1023px) {
+  .stage-full .repo-panel {
+    display: none;
+  }
+}
+@container map (max-width: 599px) {
+  .stage-full .map-full {
+    display: flex;
+  }
+}
+
+/* The bar that keeps the current step or part readable while the panel is below the screen. */
+.map-dock {
+  position: fixed;
+  inset: auto 10px max(10px, env(safe-area-inset-bottom));
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 640px;
+  margin-inline: auto;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 22px;
+  background: var(--card);
+  box-shadow: var(--lift-float);
+  font-size: 15px;
+  line-height: 21px;
+}
+
+/* In full screen it sits above the map's own controls. */
+.stage-full .map-dock {
+  bottom: 84px;
+}
+
+/* An embedded map has no panel, so a part's details open over it. */
+.map-sheet {
+  position: absolute;
+  inset: 12px 12px 68px auto;
+  z-index: 20;
+  width: 350px;
+  padding: 16px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--card);
+  box-shadow: var(--lift-float);
+}
+@container map (max-width: 599px) {
+  .map-sheet {
+    inset: auto 0 0;
+    width: auto;
+    max-height: 60%;
+    border-radius: 22px 22px 0 0;
+  }
+}
+.repo-embed {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 100dvh;
+  padding: 8px;
+}
+.repo-embed > div:first-of-type {
+  min-height: 32px;
+}
+.repo-embed .stage:not(.stage-full) {
+  --map-height: max(320px, calc(100dvh - 58px));
+}
+
+/* The step being read: a yellow fill in light, a yellow tint in dark. */
+.flow-now {
+  background: var(--signal);
+  color: var(--signal-ink);
+}
+.dark .flow-now {
+  background: color-mix(in srgb, var(--signal) 18%, var(--card));
+}
+.part-row {
+  list-style: none;
+}
+.part-row::-webkit-details-marker {
+  display: none;
+}
+
+/* ---------- Lit parts and arrows ---------- */
+
+.repo-paper {
+  --lit-line: var(--signal-ink);
+  --lit-halo: var(--signal);
+  --lit-pulse: var(--signal-ink);
+}
+.dark .repo-paper {
+  --lit-line: var(--signal);
+  --lit-halo: color-mix(in srgb, var(--signal) 26%, transparent);
+  --lit-pulse: #fbfcfe;
+}
+.lit-pulse {
+  stroke-dasharray: 0.16 2;
+  stroke-dashoffset: 0.16;
+  animation: lit-pulse 1.1s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+.lit-back {
+  animation-direction: reverse;
+}
+@keyframes lit-pulse {
+  from {
+    stroke-dashoffset: 0.16;
+  }
+  to {
+    stroke-dashoffset: -1;
+  }
+}
+/* The arrows of a hovered or open part run in their direction. */
 @media (prefers-reduced-motion: no-preference) {
   .repo-edge-on {
     animation: repo-edge-flow 0.9s linear infinite;
@@ -85,6 +353,17 @@ section[aria-label="Repository guide"] {
   to {
     stroke-dashoffset: -20;
   }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lit-pulse {
+    display: none;
+  }
+}
+
+/* A finger scrolls the page over the map until the map is tapped. */
+.map-canvas:not(.map-active) .react-flow__pane,
+.map-canvas:not(.map-active) .react-flow__node {
+  touch-action: pan-y;
 }
 
 /* Keep card hit targets independent of highlight state and the SVG stroke width. */

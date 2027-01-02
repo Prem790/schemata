@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { ContactLink, LegalPage, List, Section } from "@/components/LegalPage";
+import { KEEP_ACTIONS_DAYS, KEEP_ADDRESS_DAYS } from "@/lib/db/tidy";
 import { LEGAL } from "@/lib/legal";
 
 export const metadata: Metadata = {
@@ -42,7 +43,8 @@ export default function PrivacyPage() {
           </li>
           <li>
             <strong>Usage and security data:</strong> the IP address and time of each generation (to enforce usage limits and prevent abuse),
-            and standard server logs.
+            and standard server logs. We also record important account actions (signing in, wrong passwords, password resets and deleting
+            an account) with the time and network address, never a password or code.
           </li>
           <li>
             <strong>Error reports:</strong> when something breaks in the app or on our server, a technical report of the error (what failed,
@@ -140,9 +142,11 @@ export default function PrivacyPage() {
           </li>
           <li>
             Deleting your account (Settings, then Delete account) erases it at once with all its chats, including deleted ones, designs,
-            feedback, share links and sign-in methods. Records of when designs were made and from which network address stay, without your
-            account, for rate limits.
+            feedback, share links and sign-in methods. Records of when designs were made stay, without your account, for rate limits and
+            costs. So does a record that an account was deleted, with a code made from your email that cannot be turned back into it. Usage
+            statistics already sent to PostHog stay there under your former account ID, which no longer leads to a name or an email.
           </li>
+          <li>Network addresses in usage records are erased after {KEEP_ADDRESS_DAYS} days. Records of account actions are deleted after {KEEP_ACTIONS_DAYS} days.</li>
           <li>Database backups are kept for up to 14 days and then deleted.</li>
           <li>Sign-in and password-reset codes expire within minutes and are stored only as hashes.</li>
         </List>

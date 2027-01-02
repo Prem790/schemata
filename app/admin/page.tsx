@@ -8,11 +8,12 @@ import { cache } from "react";
 import { PageShell, PageTitle } from "@/components/PageShell";
 import { Button } from "@/components/ui/button";
 import { config } from "@/lib/config";
+import { type AuditAction, recentActions, recordVisit } from "@/lib/db/audit";
 import { type Totals, adminStats } from "@/lib/db/admin";
 import { dbEnabled } from "@/lib/db/pool";
 import { recentAnalyses } from "@/lib/db/repos";
 import { repoPagePath } from "@/lib/repo/names";
-import { currentUser } from "@/lib/session";
+import { clientNetwork, currentUser } from "@/lib/session";
 import { countText } from "@/lib/words";
 
 export const dynamic = "force-dynamic";
@@ -21,6 +22,15 @@ const usd = (n: number) => (n === 0 ? "$0" : n < 0.01 ? `$${n.toFixed(4)}` : `$$
 const secs = (n: number | null) => (n === null ? "–" : `${n.toFixed(1)} s`);
 const pct = (part: number, whole: number) => (whole ? `${Math.round((part / whole) * 100)}%` : "–");
 const int = countText;
+const ACTION: Record<AuditAction, string> = {
+  account_created: "Created an account",
+  signed_in: "Signed in",
+  sign_in_failed: "Wrong password",
+  password_reset: "Reset the password",
+  account_deleted: "Deleted the account",
+  admin_opened: "Opened this page",
+  feedback_exported: "Downloaded feedback",
+};
 
 /** The signed-in person, if they are listed in ADMIN_EMAILS (looked up once, for the tab's title and the page). */
 const admin = cache(async () => {
@@ -39,7 +49,8 @@ export default async function AdminPage() {
   const user = await admin();
   if (!user) notFound();
 
-  const [s, analyses, spend, feedback, accuracy] = await Promise.all([adminStats(30), recentAnalyses(30), spendLast24h(), siteFeedback(), mapAccuracy()]);
+  await recordVisit("admin_opened", { userId: user.id, email: user.email, ip: clientNetwork(new Request("http://localhost/admin", { headers: await headers() })) });
+  const [actions, s, analyses, spend, feedback, accuracy] = await Promise.all([recentActions(), adminStats(30), recentAnalyses(30), spendLast24h(), siteFeedback(), mapAccuracy()]);
   const maxCost = Math.max(...s.days.map((d) => d.costUsd), 0);
   const sentryOrg = process.env.SENTRY_ORG;
   const when = (at: Date | string) => new Date(at).toLocaleString("en-IN", { timeZone: s.timeZone, dateStyle: "medium", timeStyle: "short" });
@@ -165,6 +176,16 @@ export default async function AdminPage() {
             a.costUsd === null ? "–" : usd(a.costUsd),
           ])}
           empty="No repositories analysed yet."
+        />
+      </Panel>
+      <Panel title="Sign-ins and account actions">
+        <p className="mb-3 max-w-[80ch] text-sm text-muted-foreground">
+          The latest 50, kept for 90 days. A code stands for an email without an account here, such as a deleted one or a mistyped one; the same email always gives the same code.
+        </p>
+        <Table
+          head={["When", "What", "Who", "Network", "Details"]}
+          rows={actions.map((a) => [when(a.at), ACTION[a.action] ?? a.action, a.email ?? a.who ?? "–", a.ip ?? "–", a.detail ?? "–"])}
+          empty="Nothing recorded yet."
         />
       </Panel>
       <Panel title="Map accuracy by engine">

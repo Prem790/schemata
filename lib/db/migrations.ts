@@ -445,4 +445,19 @@ export const MIGRATIONS: { id: string; sql: string }[] = [
       UPDATE diagrams SET error = 'The diagram couldn''t be drawn.' WHERE error ~* 'openai|gemini|api key|https?://|ECONN|timed out after';
     `,
   },
+  {
+    id: "019_daily_maps",
+    sql: `
+      -- The morning run over the repositories we keep mapped ourselves (lib/repo/daily.ts): one row per repository and day.
+      CREATE TABLE daily_maps (
+        day      date NOT NULL,
+        repo     text NOT NULL,
+        outcome  text NOT NULL CHECK (outcome IN ('started', 'up_to_date', 'failed')),
+        job_id   uuid,
+        note     text,
+        at       timestamptz NOT NULL DEFAULT now(),
+        PRIMARY KEY (day, repo)
+      );
+    `,
+  },
 ];

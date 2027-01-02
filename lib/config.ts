@@ -188,6 +188,12 @@ export const config = {
       repo_chat: usd("SPEND_CAP_ASK_USD_PER_DAY", 0),
     };
   },
+  /** What the morning run may spend on new maps in a day (lib/repo/daily.ts). 0 turns it off. On only in production by
+   * default, so a worker on a laptop never spends by itself. */
+  get dailyMapsUsd(): number {
+    const v = Number(process.env.DAILY_MAPS_USD || (process.env.NODE_ENV === "production" ? 1.5 : 0));
+    return Number.isFinite(v) && v > 0 ? v : 0;
+  },
   get spendEstimates() {
     return { design: 0.10, repo: 0.05, repo_chat: 0.005 };
   },

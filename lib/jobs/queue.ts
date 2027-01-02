@@ -75,6 +75,12 @@ export async function latestJob(dedupeKey: string): Promise<Job | null> {
 }
 
 /** Takes back a run's limit record (used when the run turned out to be shared with someone else's). */
+/** How often work with this key has failed for good. */
+export async function failedRuns(dedupeKey: string): Promise<number> {
+  const { rows } = await (await db()).query<{ n: number }>("SELECT count(*)::int AS n FROM jobs WHERE dedupe_key = $1 AND status = 'failed'", [dedupeKey]);
+  return rows[0].n;
+}
+
 export async function deleteEvent(eventId: string): Promise<void> {
   await (await db()).query("DELETE FROM generation_events WHERE id = $1", [eventId]);
 }

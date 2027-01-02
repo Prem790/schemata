@@ -22,5 +22,6 @@ export async function tidy(): Promise<void> {
   await pool.query("UPDATE generation_events SET ip = NULL WHERE ip IS NOT NULL AND started_at < now() - make_interval(days => $1)", [KEEP_ADDRESS_DAYS]);
   await pool.query("DELETE FROM audit_log WHERE at < now() - make_interval(days => $1)", [KEEP_ACTIONS_DAYS]);
   await pool.query("DELETE FROM auth_verifications WHERE expires_at < now() - interval '1 hour'");
+  await pool.query("DELETE FROM daily_maps WHERE day < current_date - 30");
   await pool.query("DELETE FROM auth_sessions WHERE expires_at < now()");
 }

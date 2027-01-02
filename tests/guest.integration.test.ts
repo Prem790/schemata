@@ -46,7 +46,7 @@ describe.skipIf(!url)("guest mode (integration)", () => {
     await admin.end();
     const reset = new Pool({ connectionString: guestUrl.toString() });
     await reset.query(
-      "DROP TABLE IF EXISTS audit_log, site_feedback, repo_feedback, spend_alerts, repo_answers, jobs, repo_analyses, repos, llm_calls, share_links, auth_verifications, auth_accounts, auth_sessions, generation_events, feedback, diagrams, versions, conversations, users, schema_migrations CASCADE",
+      "DROP TABLE IF EXISTS daily_maps, audit_log, site_feedback, repo_feedback, spend_alerts, repo_answers, jobs, repo_analyses, repos, llm_calls, share_links, auth_verifications, auth_accounts, auth_sessions, generation_events, feedback, diagrams, versions, conversations, users, schema_migrations CASCADE",
     );
     await reset.end();
     process.env.DATABASE_URL = guestUrl.toString();

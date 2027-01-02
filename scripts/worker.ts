@@ -9,6 +9,7 @@ import { tidy } from "@/lib/db/tidy";
 import { scrubEvent, scrubText } from "@/lib/scrub";
 import { runWorker } from "@/lib/jobs/worker";
 import { recheckRepos } from "@/lib/repo/check";
+import { dailyMaps } from "@/lib/repo/daily";
 
 const id = `${os.hostname()}:${process.pid}`;
 const log = (msg: string) => console.log(`[worker] ${msg}`);
@@ -53,10 +54,14 @@ async function main() {
   // One round at a time; a failed round is only logged, the next minute tries again.
   let rechecking = false;
   let tidied = 0;
+  let daily = "";
   const recheck = setInterval(async () => {
     if (rechecking) return;
     rechecking = true;
     await recheckRepos().catch((err) => console.error("[worker] repository check failed:", (err as Error)?.message ?? err));
+    const step = await dailyMaps().catch((err) => (console.error("[worker] morning maps failed:", (err as Error)?.message ?? err), "error"));
+    if (step !== daily && step !== "busy") log(`morning maps: ${step}`);
+    if (step !== "busy") daily = step;
     if (Date.now() - tidied > 10 * 60_000) {
       tidied = Date.now();
       await tidy().catch((err) => console.error("[worker] housekeeping failed:", (err as Error)?.message ?? err));

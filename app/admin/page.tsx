@@ -8,10 +8,12 @@ import { cache } from "react";
 import { PageShell, PageTitle } from "@/components/PageShell";
 import { Button } from "@/components/ui/button";
 import { config } from "@/lib/config";
+import { latestDailyMaps } from "@/lib/db/dailyMaps";
 import { type AuditAction, recentActions, recordVisit } from "@/lib/db/audit";
 import { type Totals, adminStats } from "@/lib/db/admin";
 import { dbEnabled } from "@/lib/db/pool";
 import { recentAnalyses } from "@/lib/db/repos";
+import { DAILY_HOUR, DAILY_REPOS } from "@/lib/repo/daily";
 import { repoPagePath } from "@/lib/repo/names";
 import { clientNetwork, currentUser } from "@/lib/session";
 import { countText } from "@/lib/words";
@@ -22,6 +24,7 @@ const usd = (n: number) => (n === 0 ? "$0" : n < 0.01 ? `$${n.toFixed(4)}` : `$$
 const secs = (n: number | null) => (n === null ? "–" : `${n.toFixed(1)} s`);
 const pct = (part: number, whole: number) => (whole ? `${Math.round((part / whole) * 100)}%` : "–");
 const int = countText;
+const MORNING = { made: "New map", up_to_date: "No new commits", started: "Being made", failed: "Failed" };
 const ACTION: Record<AuditAction, string> = {
   account_created: "Created an account",
   signed_in: "Signed in",
@@ -50,7 +53,7 @@ export default async function AdminPage() {
   if (!user) notFound();
 
   await recordVisit("admin_opened", { userId: user.id, email: user.email, ip: clientNetwork(new Request("http://localhost/admin", { headers: await headers() })) });
-  const [actions, s, analyses, spend, feedback, accuracy] = await Promise.all([recentActions(), adminStats(30), recentAnalyses(30), spendLast24h(), siteFeedback(), mapAccuracy()]);
+  const [morning, actions, s, analyses, spend, feedback, accuracy] = await Promise.all([latestDailyMaps(), recentActions(), adminStats(30), recentAnalyses(30), spendLast24h(), siteFeedback(), mapAccuracy()]);
   const maxCost = Math.max(...s.days.map((d) => d.costUsd), 0);
   const sentryOrg = process.env.SENTRY_ORG;
   const when = (at: Date | string) => new Date(at).toLocaleString("en-IN", { timeZone: s.timeZone, dateStyle: "medium", timeStyle: "short" });
@@ -177,6 +180,13 @@ export default async function AdminPage() {
           ])}
           empty="No repositories analysed yet."
         />
+      </Panel>
+      <Panel title="Morning maps">
+        <p className="mb-3 max-w-[80ch] text-sm text-muted-foreground">
+          The latest run over the {DAILY_REPOS.length} repositories we keep mapped. It starts at {DAILY_HOUR} am and may spend {usd(config.dailyMapsUsd)} a day
+          {config.dailyMapsUsd ? "" : " (off)"}.
+        </p>
+        <Table head={["Repository", "Result", "When", "Note"]} rows={morning.map((m) => [m.repo, MORNING[m.outcome], when(m.at), m.note ?? "–"])} empty="No run yet." />
       </Panel>
       <Panel title="Sign-ins and account actions">
         <p className="mb-3 max-w-[80ch] text-sm text-muted-foreground">

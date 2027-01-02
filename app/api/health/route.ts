@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { config } from "@/lib/config";
 import { dbEnabled, dbHealthy } from "@/lib/db/pool";
+import { reportProblem } from "@/lib/problems";
 import { emailConfigured } from "@/lib/email/send";
 import { plantumlHealthy } from "@/lib/uml/render";
 
@@ -33,7 +34,7 @@ export async function GET() {
   const status = ok ? 200 : 503;
   const open = { ok, maxDiagrams: config.maxDiagrams, historyEnabled };
   if (process.env.NODE_ENV === "production") {
-    if (!ok) console.error("[health] not ok:", JSON.stringify({ plantuml, llmConfigured, db, sessionSecret }));
+    if (!ok) reportProblem("health", "not ok", JSON.stringify({ plantuml, llmConfigured, db, sessionSecret }));
     return NextResponse.json(open, { status });
   }
   return NextResponse.json(

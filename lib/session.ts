@@ -2,6 +2,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { getAuth } from "@/lib/auth/server";
 import { config } from "@/lib/config";
 import { dbEnabled } from "@/lib/db/pool";
+import { reportProblem } from "@/lib/problems";
 
 export type SessionUser = { id: string; email: string; name: string | null; image: string | null };
 
@@ -18,7 +19,7 @@ export async function currentUser(req: Request): Promise<SessionUser | null> {
     const { id, email, name, image } = session.user;
     return { id, email, name: name || null, image: image ?? null };
   } catch (err) {
-    console.error("[session] lookup failed:", (err as Error).message);
+    reportProblem("database", "session lookup failed", err);
     return null;
   }
 }

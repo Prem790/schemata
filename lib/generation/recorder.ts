@@ -1,3 +1,4 @@
+import { reportProblem } from "@/lib/problems";
 import * as store from "@/lib/db/store";
 import type { GenerationEvent } from "./orchestrator";
 
@@ -13,7 +14,7 @@ export function createRecorder(target: { conversationId: string; versionId: stri
   const run = (label: string, fn: () => Promise<void>) => {
     chain = chain.then(fn).catch((err) => {
       failed = true;
-      console.error(`[recorder] ${label} failed for version ${target.versionId}:`, (err as Error).message);
+      reportProblem("database", `could not save ${label}`, err);
     });
   };
 

@@ -50,6 +50,8 @@ const nextConfig: NextConfig = {
   experimental: {
     // `import { Dialog } from "radix-ui"` would otherwise ship every Radix component to the browser.
     optimizePackageImports: ["radix-ui"],
+    // Keep refreshed pages (the sitemap) in memory: in the container the app may not write to its own files.
+    isrFlushToDisk: false,
   },
 };
 
